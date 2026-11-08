@@ -1,0 +1,15 @@
+[project]
+name = "trading-warning"
+version = "0.1.0"
+description = "Trading market warning application."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Proprietary"
+authors = [
+    { name = "andry", email = "dohuunhatcan2000@gmail.com" },
+]
+dependencies = []
+
+[tool.uv]
+package = false
+
