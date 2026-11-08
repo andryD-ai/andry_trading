@@ -24,5 +24,6 @@ grep -q '^license = "Proprietary"$' pyproject.toml
 grep -q '^name = "trading-warning"$' uv.lock
 grep -q '^PROPRIETARY SOFTWARE LICENSE$' LICENSE
 grep -q '^\.venv/$' .gitignore
+grep -q '^/tmp/$' .gitignore
 
 echo "Project setup checks passed."
