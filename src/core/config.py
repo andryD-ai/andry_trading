@@ -8,14 +8,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(
             "env/.env.pro",
-            "env/.env",
-            ".env",
             "env/.env.dev",
+            "env/.env",
             "env/trade.setting.env",
-            "trade.setting.env",
-            "env/.env.development",
             "env/.env.example",
-            ".env.example",
         ),
         env_file_encoding="utf-8",
         extra="ignore",

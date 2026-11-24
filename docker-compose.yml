@@ -48,12 +48,12 @@ services:
       dockerfile: Dockerfile
     container_name: tw_api_dev
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    env_file:
+      - ./env/.env.dev
+      - ./env/trade.setting.env
     environment:
-      ENVIRONMENT: development
       DATABASE_URL: postgresql+asyncpg://postgres:postgrespassword@timescaledb:5432/trading_warning
       REDIS_URL: redis://redis:6379/0
-      SECRET_KEY: dev-insecure-secret-key-for-local-testing-only-32bytes
-      WALLET_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     volumes:
       - ./src:/app/src
     ports:

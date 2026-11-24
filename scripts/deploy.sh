@@ -14,19 +14,11 @@ echo " Starting Trading-Warning Production Deployment"
 echo " Time: $(date -u +"%Y-%m-%d %H:%M:%SZ")"
 echo "=========================================================="
 
-# Check for production env file in env/ or root
+# Check for production env file in env/
 if [ -f "env/.env.pro" ]; then
     export PROD_ENV_FILE="env/.env.pro"
-elif [ -f ".env.pro" ]; then
-    export PROD_ENV_FILE=".env.pro"
-elif [ -f "env/.env.production" ]; then
-    export PROD_ENV_FILE="env/.env.production"
-elif [ -f ".env.production" ]; then
-    export PROD_ENV_FILE=".env.production"
 elif [ -f "env/.env" ]; then
     export PROD_ENV_FILE="env/.env"
-elif [ -f ".env" ]; then
-    export PROD_ENV_FILE=".env"
 else
     echo "WARNING: Production env file not found in env/.env.pro! Creating from env/.env.pro.example..."
     mkdir -p env

@@ -20,12 +20,10 @@ dist/
 # Environment files and secrets
 .env
 .env.*
-!.env.example
 env/.env
 env/.env.*
 !env/.env.example
 !env/.env.dev
-!env/.env.development
 !env/.env.pro.example
 !env/trade.setting.env
 
