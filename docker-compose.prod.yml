@@ -60,7 +60,7 @@ services:
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 4
     env_file:
       - ${PROD_ENV_FILE:-./env/.env.example}
-      - ./env/trade.setting.env
+      - ./env/.env.trade.setting
     depends_on:
       timescaledb:
         condition: service_healthy

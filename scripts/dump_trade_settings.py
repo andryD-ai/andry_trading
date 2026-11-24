@@ -14,7 +14,7 @@ from src.database.base import Base
 from src.modules.settings.service import TradeSettingService
 
 async def main():
-    target_path = root_dir / "env" / "trade.setting.env"
+    target_path = root_dir / "env" / ".env.trade.setting"
     print(f"Connecting to database: {settings.database_url}...")
     
     engine = create_async_engine(settings.database_url, echo=False)

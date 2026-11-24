@@ -50,7 +50,7 @@ services:
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
     env_file:
       - ./env/.env.dev
-      - ./env/trade.setting.env
+      - ./env/.env.trade.setting
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgrespassword@timescaledb:5432/trading_warning
       REDIS_URL: redis://redis:6379/0

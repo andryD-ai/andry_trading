@@ -24,7 +24,7 @@ if [ ! -d "env" ]; then
     exit 1
 fi
 
-REQUIRED_FILES=("env/trade.setting.env" "env/.env.example" "env/.env.dev" "env/.env.pro.example")
+REQUIRED_FILES=("env/.env.trade.setting" "env/.env.example" "env/.env.dev" "env/.env.pro.example" ".env")
 for f in "${REQUIRED_FILES[@]}"; do
     if [ ! -f "$f" ]; then
         echo "ERROR: Required file $f not found!"
@@ -154,18 +154,30 @@ async def test_dump():
 asyncio.run(test_dump())
 "
 
-# 6. Verify Pydantic configuration loader with ./env
-echo "[6/6] Verifying Pydantic Settings integration with ./env..."
+# 6. Verify Pydantic configuration loader with ./env & root .env profile switching
+echo "[6/6] Verifying Pydantic Settings integration with ./env & profile switching..."
 "$PYTHON_BIN" -c "
-from src.core.config import Settings
+import os
+from pathlib import Path
+from src.core.config import Settings, resolve_active_profile
 
+# Default dev profile from root .env
+assert resolve_active_profile() == 'dev', f'Expected dev, got {resolve_active_profile()}'
 settings = Settings()
-assert settings.environment is not None
+assert settings.environment == 'dev'
 assert settings.max_daily_loss_pct == 3.0
 assert settings.max_drawdown_pct == 7.0
 assert settings.meme_portfolio_total_cap == 500.0
 assert settings.mandatory_stop_loss is True
-print('Pydantic Settings resolution with ./env: OK')
+
+# Test switching to pro via ENVIRONMENT env var
+os.environ['ENVIRONMENT'] = 'pro'
+assert resolve_active_profile() == 'pro'
+pro_settings = Settings()
+assert pro_settings.environment == 'pro'
+assert pro_settings.max_daily_loss_pct == 3.0
+
+print('Pydantic Settings resolution and profile switcher: OK')
 "
 
 echo "=========================================================="
