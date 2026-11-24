@@ -15,7 +15,11 @@ echo " Time: $(date -u +"%Y-%m-%d %H:%M:%SZ")"
 echo "=========================================================="
 
 # Check for production env file in env/ or root
-if [ -f "env/.env.production" ]; then
+if [ -f "env/.env.pro" ]; then
+    export PROD_ENV_FILE="env/.env.pro"
+elif [ -f ".env.pro" ]; then
+    export PROD_ENV_FILE=".env.pro"
+elif [ -f "env/.env.production" ]; then
     export PROD_ENV_FILE="env/.env.production"
 elif [ -f ".env.production" ]; then
     export PROD_ENV_FILE=".env.production"
@@ -24,11 +28,15 @@ elif [ -f "env/.env" ]; then
 elif [ -f ".env" ]; then
     export PROD_ENV_FILE=".env"
 else
-    echo "WARNING: Production env file not found in env/.env.production! Creating from env/.env.example..."
+    echo "WARNING: Production env file not found in env/.env.pro! Creating from env/.env.pro.example..."
     mkdir -p env
-    cp env/.env.example env/.env.production
-    export PROD_ENV_FILE="env/.env.production"
-    echo "Please configure env/.env.production with real production credentials before deploying."
+    if [ -f "env/.env.pro.example" ]; then
+        cp env/.env.pro.example env/.env.pro
+    else
+        cp env/.env.example env/.env.pro
+    fi
+    export PROD_ENV_FILE="env/.env.pro"
+    echo "Please configure env/.env.pro with real production credentials before deploying."
 fi
 
 # Pull latest commits if in git repo

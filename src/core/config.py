@@ -7,8 +7,10 @@ class Settings(BaseSettings):
     """Central configuration schema for trading-warning platform."""
     model_config = SettingsConfigDict(
         env_file=(
+            "env/.env.pro",
             "env/.env",
             ".env",
+            "env/.env.dev",
             "env/trade.setting.env",
             "trade.setting.env",
             "env/.env.development",
@@ -19,12 +21,24 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Application
-    environment: str = Field(default="development")
+    # Application Mode Profile: 'dev' or 'pro'
+    environment: str = Field(default="dev")
     log_level: str = Field(default="INFO")
     app_host: str = Field(default="0.0.0.0")
     app_port: int = Field(default=8000)
     debug: bool = Field(default=False)
+
+    @field_validator("environment", mode="before")
+    @classmethod
+    def normalize_environment(cls, v):
+        if not v:
+            return "dev"
+        val = str(v).lower().strip()
+        if val in ("dev", "development", "local"):
+            return "dev"
+        if val in ("pro", "prod", "production", "product"):
+            return "pro"
+        return val
 
     @field_validator("debug", mode="before")
     @classmethod

@@ -10,7 +10,7 @@ from src.core.exceptions import TradingWarningException
 from src.database.redis import init_redis, close_redis
 from src.modules.advisory.router import router as advisory_router
 
-setup_logging(log_level=settings.log_level, json_logs=(settings.environment == "production"))
+setup_logging(log_level=settings.log_level, json_logs=(settings.environment == "pro"))
 logger = get_logger("app")
 
 @asynccontextmanager
@@ -31,14 +31,14 @@ app = FastAPI(
     title="Trading-Warning Platform API",
     version="1.0.0",
     lifespan=lifespan,
-    docs_url="/docs" if settings.environment != "production" else None,
+    docs_url="/docs" if settings.environment != "pro" else None,
     redoc_url=None,
 )
 
 # CORS configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.environment == "development" else [],
+    allow_origins=["*"] if settings.environment == "dev" else [],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

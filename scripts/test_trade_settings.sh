@@ -24,7 +24,7 @@ if [ ! -d "env" ]; then
     exit 1
 fi
 
-REQUIRED_FILES=("env/trade.setting.env" "env/.env.example" "env/.env.development")
+REQUIRED_FILES=("env/trade.setting.env" "env/.env.example" "env/.env.dev" "env/.env.pro.example")
 for f in "${REQUIRED_FILES[@]}"; do
     if [ ! -f "$f" ]; then
         echo "ERROR: Required file $f not found!"
