@@ -1,0 +1,85 @@
+"""Telegram Bot background service for Webhook and Polling orchestration."""
+import asyncio
+from typing import Any, Dict, Optional
+from src.core.config import settings
+from src.core.logging import get_logger
+from src.integrations.telegram.client import TelegramBotClient, BOT_COMMANDS_MENU
+from src.integrations.telegram.handlers import TelegramCommandHandler
+
+logger = get_logger("telegram_service")
+
+
+class TelegramBotService:
+    """Manages Telegram Bot lifecycle, webhook updates, and polling runner."""
+
+    def __init__(self, client: Optional[TelegramBotClient] = None):
+        self.client = client or TelegramBotClient()
+        self.handler = TelegramCommandHandler(client=self.client)
+        self._polling_task: Optional[asyncio.Task] = None
+        self._is_running = False
+
+    async def initialize_commands_menu(self) -> bool:
+        """Register the official bot commands menu with Telegram UI."""
+        if not self.client.is_configured:
+            logger.info("telegram_bot_unconfigured_skipping_command_menu")
+            return False
+
+        try:
+            success = await self.client.set_my_commands(BOT_COMMANDS_MENU)
+            if success:
+                logger.info("telegram_interactive_menu_initialized_successfully", commands=len(BOT_COMMANDS_MENU))
+            return success
+        except Exception as exc:
+            logger.warning("telegram_menu_init_failed", error=str(exc))
+            return False
+
+    async def process_update(self, update: Dict[str, Any]) -> Dict[str, Any]:
+        """Entry point for incoming Telegram updates (Webhook or Polling)."""
+        # 1. Check for normal message
+        if "message" in update:
+            return await self.handler.handle_message(update["message"])
+
+        # 2. Check for inline keyboard callback query
+        elif "callback_query" in update:
+            return await self.handler.handle_callback_query(update["callback_query"])
+
+        # 3. Edited message fallback
+        elif "edited_message" in update:
+            return await self.handler.handle_message(update["edited_message"])
+
+        return {"status": "unhandled_update_type"}
+
+    async def start_polling(self, poll_interval: float = 1.0) -> None:
+        """Run async long polling loop in background for local development."""
+        if not self.client.is_configured:
+            logger.info("telegram_polling_skipped_unconfigured")
+            return
+
+        self._is_running = True
+        logger.info("telegram_polling_worker_started", interval=poll_interval)
+        last_offset = None
+
+        while self._is_running:
+            try:
+                updates = await self.client.get_updates(offset=last_offset, limit=50, timeout=3)
+                for up in updates:
+                    up_id = up.get("update_id")
+                    if up_id is not None:
+                        last_offset = up_id + 1
+                    await self.process_update(up)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("telegram_polling_error", error=str(exc))
+                await asyncio.sleep(2.0)
+                continue
+
+            await asyncio.sleep(poll_interval)
+
+        logger.info("telegram_polling_worker_stopped")
+
+    def stop_polling(self) -> None:
+        """Signal the polling worker loop to stop."""
+        self._is_running = False
+        if self._polling_task and not self._polling_task.done():
+            self._polling_task.cancel()

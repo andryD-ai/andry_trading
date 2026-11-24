@@ -71,6 +71,12 @@ class KeyRotationPool:
         except KeyRotationExhaustedException:
             return None
 
+    def stats(self) -> Dict[str, int]:
+        """Return total and healthy keys counts."""
+        total = len(self._keys)
+        healthy = sum(1 for k in self._keys if k.is_healthy)
+        return {"total_keys": total, "healthy_keys": healthy}
+
     @staticmethod
     def _mask(key: str) -> str:
         if len(key) <= 8:

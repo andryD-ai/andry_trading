@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: trading_warning
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_PASSWORD: postgres
       TIMESCALEDB_TELEMETRY: "off"
     ports:
       - "5432:5432"
@@ -52,10 +52,11 @@ services:
       - ./env/.env.dev
       - ./env/.env.trade.setting
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgrespassword@timescaledb:5432/trading_warning
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@timescaledb:5432/trading_warning
       REDIS_URL: redis://redis:6379/0
     volumes:
       - ./src:/app/src
+      - ./env:/app/env
     ports:
       - "8000:8000"
     depends_on:

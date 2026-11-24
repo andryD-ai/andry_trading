@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Application Mode Profile: 'dev' or 'pro'
     environment: str = Field(default="dev")
     log_level: str = Field(default="INFO")
+    log_dir: str = Field(default="logs")
+    log_retention_days: int = Field(default=10)
     app_host: str = Field(default="0.0.0.0")
     app_port: int = Field(default=8000)
     debug: bool = Field(default=False)

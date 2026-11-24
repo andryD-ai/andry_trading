@@ -36,7 +36,10 @@ env/.env.*
 .DS_Store
 
 # Logs and local data
+logs/*
+!logs/.gitkeep
 *.log
+*.log.*
 *.db
 *.sqlite
 *.sqlite3

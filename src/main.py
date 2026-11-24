@@ -4,26 +4,84 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import structlog
+import asyncio
 from src.core.config import settings
 from src.core.logging import setup_logging, get_logger
 from src.core.exceptions import TradingWarningException
+from src.database.base import Base
+from src.database.session import engine
+from src.database import models
 from src.database.redis import init_redis, close_redis
 from src.modules.advisory.router import router as advisory_router
+from src.modules.telegram.router import router as telegram_router, telegram_service
 
-setup_logging(log_level=settings.log_level, json_logs=(settings.environment == "pro"))
+from src.core.log_cleaner import clean_expired_logs, run_periodic_log_cleanup
+
+setup_logging(
+    log_level=settings.log_level,
+    json_logs=(settings.environment == "pro"),
+    log_dir=settings.log_dir,
+    retention_days=settings.log_retention_days,
+)
 logger = get_logger("app")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle events management."""
     logger.info("app_starting", env=settings.environment)
+
+    # 1. Run initial log cleanup for files older than retention policy (10 days)
+    try:
+        clean_res = clean_expired_logs(log_dir=settings.log_dir, max_age_days=settings.log_retention_days)
+        if clean_res["deleted_files"] > 0:
+            logger.info("startup_expired_logs_cleaned", deleted=clean_res["deleted_files"])
+    except Exception as exc:
+        logger.warning("startup_log_cleanup_failed", error=str(exc))
+
+    # 2. Launch background periodic log cleanup task
+    cleaner_task = asyncio.create_task(
+        run_periodic_log_cleanup(
+            log_dir=settings.log_dir,
+            max_age_days=settings.log_retention_days,
+            interval_hours=24.0,
+        )
+    )
+    
+    # Auto-sync database tables in dev mode
+    if settings.environment == "dev":
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            logger.info("database_schema_synced")
+        except Exception as exc:
+            logger.warning("database_schema_sync_failed", error=str(exc))
+
     # Initialize redis
     try:
         await init_redis()
     except Exception as exc:
         logger.warning("redis_connection_failed_at_startup", error=str(exc))
+
+    # Initialize Telegram Bot Command Menu if configured
+    try:
+        await telegram_service.initialize_commands_menu()
+    except Exception as exc:
+        logger.warning("telegram_commands_init_skipped", error=str(exc))
+
+    # In dev mode, auto-start Telegram polling worker for real-time interaction
+    polling_task = None
+    if settings.environment == "dev" and telegram_service.client.is_configured:
+        logger.info("starting_telegram_polling_in_dev_mode")
+        polling_task = asyncio.create_task(telegram_service.start_polling(poll_interval=1.0))
+
     yield
+
     # Cleanup resources
+    if cleaner_task:
+        cleaner_task.cancel()
+    if polling_task:
+        telegram_service.stop_polling()
+        polling_task.cancel()
     await close_redis()
     logger.info("app_stopped")
 
@@ -53,6 +111,7 @@ async def custom_exception_handler(request: Request, exc: TradingWarningExceptio
     )
 
 app.include_router(advisory_router)
+app.include_router(telegram_router)
 
 @app.get("/health")
 async def health_check():
