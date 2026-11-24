@@ -57,11 +57,17 @@ Một quyết định kiến trúc mang tính đột phá của hệ thống là
 - **Local Embeddings & Small Language Models (SLM):** `sentence-transformers` với model `BAAI/bge-small-en-v1.5` (chạy trên CPU cực nhanh, độ chính xác cao) phục vụ chống trùng lặp tin tức.
 
 ### 2.6. Nhà cung cấp LLM (LLM Provider & Abstraction)
-- **Công nghệ trừu tượng:** **LiteLLM** (Python SDK).
-- **Lý do:** Giúp hệ thống **không bị Vendor Lock-in**. Một interface duy nhất có thể chuyển đổi linh hoạt giữa các nhà cung cấp chỉ bằng cách đổi config:
-  1. **Tier 1 (Tối ưu chi phí & tốc độ):** **Google Gemini 1.5 Flash / 2.0 Flash** (Context window cực lớn, giá token rẻ nhất thị trường, tốc độ phản hồi tính bằng mili-giây).
-  2. **Tier 2 (Lập luận sâu / Sự kiện phức tạp):** **Anthropic Claude 3.5 Sonnet** hoặc **OpenAI GPT-4o**.
-  3. **Tier 3 (Local / Bảo mật tối đa):** **Ollama / vLLM** (DeepSeek-R1-Distill, Llama-3-8B) chạy offline trên máy chủ khi cần.
+- **Công nghệ trừu tượng:** **LiteLLM** (Python SDK) kết hợp **Custom API Key Rotation Pool**.
+- **Lý do & Chiến lược Lựa chọn Nhà cung cấp:**
+  1. **Nhà cung cấp Chính (Giai đoạn Đầu & Mặc định):** **Google Gemini 1.5 Flash**
+     - *Ưu điểm vượt trội:* Cửa sổ ngữ cảnh khổng lồ (1M+ tokens), chi phí rẻ nhất thị trường (\$0.075 / 1M input tokens), tốc độ phản hồi mili-giây, khả năng xuất định dạng JSON có cấu trúc (Strict JSON Schema) cực kỳ ổn định.
+     - *Cơ chế Xoay Vòng Khóa API (API Key Rotation & Failover Pool):*
+       - Hệ thống hỗ trợ nạp một danh sách các API Keys (`GEMINI_API_KEYS=["key_1", "key_2", "key_3", ...]`) qua file cấu hình hoặc bảng DB.
+       - Áp dụng thuật toán **Round-Robin** phân phối đều tải giữa các keys.
+       - Khi một key gặp sự cố (HTTP 429 Quota/Rate Limit, HTTP 403 Expired, hoặc 5xx), hệ thống **tự động chuyển ngay sang Key kế tiếp (Seamless Failover)** trong danh sách, đưa key lỗi vào hàng chờ hồi phục (Cooldown 60s) mà không làm gián đoạn tiến trình phân tích.
+  2. **Phương án Mở rộng Chi phí Siêu Rẻ (Next Phase Roadmap):**
+     - **DeepSeek API (DeepSeek-V3 / DeepSeek-R1):** Tích hợp nhanh qua chuẩn OpenAI-compatible của LiteLLM khi cần năng lực lập luận toán học / tài chính chuyên sâu với mức giá cực cạnh tranh.
+     - **Self-Hosted LLM trên GPU Vast.ai / RunPod:** Thuê GPU spot giá rẻ (RTX 3090 / 4090 khoảng \$0.15 - \$0.25/giờ trên Vast.ai) chạy **vLLM** hoặc **Ollama** phục vụ các mô hình mã nguồn mở (DeepSeek-R1-Distill-Qwen-14B, Llama 3.3). Phương án này giúp cố định trần chi phí hàng tháng khi quy mô tài sản theo dõi mở rộng lên hàng trăm coin mà không lo hóa đơn API tăng theo số lượng token.
 
 ### 2.7. Quan sát Hệ thống & Giám sát (Observability & Monitoring)
 - **Metrics Collection:** **Prometheus** kết hợp thư viện `prometheus-fastapi-instrumentator`.
@@ -78,14 +84,16 @@ Một quyết định kiến trúc mang tính đột phá của hệ thống là
 ├───────────────────────┼─────────────────────────────────────────────────────┤
 │ Ngôn ngữ Backend      │ Python 3.12+ (Package manager: uv)                  │
 │ Web Framework         │ FastAPI (Uvicorn / uvloop)                          │
-│ Giao diện Web         │ Next.js 14+ (TypeScript, TailwindCSS, Shadcn UI)    │
+│ Kênh Vận Hành Chính   │ Telegram Bot (python-telegram-bot / Telethon)       │
+│                       │ (Tín hiệu, duyệt lệnh, warning bão/cá mập, lệnh tắt)│
+│ Bảng Quản Trị Cấu Hình│ Next.js 14+ (TypeScript, TailwindCSS, Shadcn UI)    │
+│ Xác Thực & Bảo Mật    │ JWT (python-jose), Argon2id/Bcrypt, TOTP 2FA (pyotp)│
 │ Biểu đồ Tài chính     │ TradingView Lightweight Charts (Canvas-based)       │
 │ Cơ sở Dữ liệu Chính   │ PostgreSQL 16 (TimescaleDB + pgvector)              │
 │ Cache & Event Bus     │ Redis 7 (Redis Streams, Pub/Sub, Memory Cache)      │
 │ Thư viện Quant/Data   │ Polars, NumPy, pandas-ta, SciPy                     │
 │ Thư viện ML           │ LightGBM, Scikit-learn                              │
-│ Cổng Tích hợp LLM     │ LiteLLM (Gemini Flash, Claude 3.5, OpenAI)          │
-│ Bot Thông báo         │ python-telegram-bot / Telethon                      │
+│ Cổng Tích hợp LLM     │ LiteLLM + Key Rotation Pool (Gemini, DeepSeek, Vast)│
 │ Quản lý Tác vụ        │ APScheduler + AsyncIO Event Loop                    │
 │ Hạ tầng Đóng gói      │ Docker, Docker Compose (Multi-stage build)          │
 │ Giám sát & Logs       │ Prometheus, Grafana, structlog (JSON Logging)       │

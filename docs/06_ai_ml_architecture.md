@@ -100,30 +100,45 @@ flowchart TD
   │   1. Có tin vĩ mô cực lớn (CPI, FOMC vừa công bố)      │
   │   2. Biến động giá vượt 3 độ lệch chuẩn (3-Sigma Vol)  │
   │   3. Tần suất định kỳ tối đa: 1 lần mỗi 4 tiếng / mã   │
-  │ - Sử dụng: Gemini 1.5 Flash (Giá rẻ, xuất Strict JSON) │
+  │ - Nhà cung cấp chính: Gemini 1.5 Flash (Giá rẻ, JSON)  │
+  │ - Quản lý Khóa API: Key Rotation Pool (Tự xoay vòng    │
+  │   khóa khi dính 429/Hết Quota, không gián đoạn)       │
+  │ - Lộ trình giá rẻ: DeepSeek API & Self-host Vast.ai    │
   └────────────────────────────────────────────────────────┘
 ```
 
-### Prompt Template Chuẩn Hóa Xuất Dữ Liệu Cấu Trúc (Strict JSON Schema)
+### Prompt Template Chuẩn Hóa Đề Xuất Kịch Bản Hai Chiều (Dual-Scenario JSON Schema)
 ```json
 {
+  "symbol": "BTC/USDT",
   "market_regime": "TRENDING_BULLISH",
   "macro_sentiment_score": 0.65,
   "key_drivers": [
     "Dữ liệu CPI thấp hơn kỳ vọng 0.2%, giảm áp lực lãi suất",
     "Dòng tiền tổ chức tiếp tục mua ròng thông qua ETF"
   ],
-  "bullish_scenario": {
-    "probability": 0.70,
-    "target_price": 68500.0,
-    "invalidation_price": 63200.0,
+  "bullish_opportunity": {
+    "probability": 0.68,
+    "entry_range": [67200.0, 67800.0],
+    "target_tp1": 71500.0,
+    "target_tp2": 74000.0,
+    "risk_reward_ratio": 2.4,
     "thesis": "Giá giữ vững vùng hỗ trợ EMA50 khung 4h kết hợp volume breakout"
   },
-  "bearish_scenario": {
-    "probability": 0.30,
-    "target_price": 61000.0,
-    "invalidation_price": 66800.0,
-    "thesis": "Cá mập xả hàng tại vùng kháng cự tâm lý 67k"
+  "downside_risks": {
+    "probability": 0.32,
+    "resistance_zones": [68500.0, 69000.0],
+    "invalidation_price": 65800.0,
+    "mandatory_stop_loss": 65200.0,
+    "worst_case_drawdown_pct": -4.2,
+    "key_risk_factors": [
+      "Vùng cản tâm lý 69k có tường bán lớn từ thợ đào",
+      "Rủi ro quét râu thanh lý trước giờ Mỹ mở phiên"
+    ]
+  },
+  "actionable_advice": {
+    "unpositioned_trader": "Chờ nến 1h đóng nến trên 67.8k hoặc rải lệnh thăm dò 30% tại 67.2k",
+    "positioned_trader": "Nâng Stop Loss lên 66.5k để bảo toàn lợi nhuận nếu đã mua từ vùng 65k"
   }
 }
 ```

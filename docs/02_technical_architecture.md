@@ -243,8 +243,10 @@ sequenceDiagram
   - Sinh mã `clientOrderId` tất định để đảm bảo tính Idempotency.
   - Worker đối soát chạy ngầm mỗi 30 giây để đồng bộ vị thế thực tế trên sàn với cơ sở dữ liệu nội bộ.
 
-### Module 8: `Notification & Dashboard Backend`
-- **Nhiệm vụ:** Cung cấp REST API & WebSocket cho giao diện người dùng Next.js, gửi cảnh báo qua Telegram Bot và tiếp nhận các lệnh điều khiển từ xa.
+### Module 8: `TelegramOperations & AuthenticatedDashboardBackend`
+- **Nhiệm vụ:**
+  - **Telegram Interactive Bot (Kênh vận hành chính - Primary Operational Interface):** Tiếp nhận luồng sự kiện thời gian thực từ Redis Pub/Sub, gửi tín hiệu đầu tư kèm nút bấm inline `[DUYỆT]` / `[TỪ CHỐI]`, phát cảnh báo bão thị trường / cá mập xả, gửi xác nhận khớp lệnh, và lắng nghe các lệnh điều khiển từ xa bảo mật (`/kill_switch <TOKEN>`, `/status`, `/positions`, `/risk_report`).
+  - **Next.js Web Dashboard (Trung tâm quản trị cấu hình - Config & Analytics Console):** Bắt buộc đăng nhập tài khoản có xác thực bảo mật cao (JWT, Argon2id/Bcrypt, 2FA TOTP qua Google Authenticator), phân quyền RBAC (Admin, Operator, Viewer); cung cấp giao diện quản trị cấu hình rủi ro (`meme_configs`, portfolio limits), nạp danh sách API Key xoay vòng LLM, quản lý ví nóng On-chain, và biểu đồ TradingView Lightweight Charts.
 
 ---
 

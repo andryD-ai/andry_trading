@@ -161,6 +161,68 @@ class BaseTelegramListener(ABC):
     async def start_listening(self, channel_ids: List[str]) -> AsyncGenerator[StandardSocialMessage, None]:
         """Lắng nghe tin nhắn realtime từ các kênh đã đăng ký (Tuân thủ ToS)."""
         pass
+
+---
+
+### 2.5. Interface Thực thi Giao dịch DEX & Radar An Toàn Meme Coin
+
+#### A. Interface Router Giao Dịch DEX (`BaseDEXExecutionAdapter`)
+```python
+class DEXSwapRequest(BaseModel):
+    network: str                 # 'SOLANA' | 'BSC' | 'BASE'
+    dex_platform: str            # 'RAYDIUM' | 'PUMP_FUN' | 'UNISWAP_V3'
+    wallet_address: str
+    token_in: str                # SOL, USDT
+    token_out: str               # Token CA
+    amount_in_usd: float
+    max_slippage_pct: float      # Mặc định 3% - 5%
+    priority_fee_tier: str       # 'MEDIUM' | 'HIGH' | 'TURBO_JITO'
+
+class DEXSwapResponse(BaseModel):
+    tx_hash: str
+    token_out_amount: float
+    executed_price: float
+    fee_paid_usd: float
+    status: str                  # 'CONFIRMED' | 'FAILED' | 'TIMEOUT'
+
+class BaseDEXExecutionAdapter(ABC):
+    """Trừu tượng hóa việc swap token trên các sàn DEX và Bonding curve."""
+    
+    @abstractmethod
+    async def swap_exact_tokens(self, request: DEXSwapRequest) -> DEXSwapResponse:
+        """Thực thi swap token với cơ chế chống trượt giá và ưu tiên block (Jito MEV bundle)."""
+        pass
+
+    @abstractmethod
+    async def get_token_price(self, token_address: str) -> float:
+        """Lấy giá token thời gian thực từ DEX Liquidity Pool."""
+        pass
+```
+
+#### B. Interface Radar An Toàn Smart Contract (`BaseMemeSafetyAdapter`)
+```python
+class TokenSafetyAuditResult(BaseModel):
+    token_address: str
+    safety_score: int            # Thang điểm 0 - 100
+    is_safe_to_trade: bool       # True nếu score >= min_safety_score (85)
+    lp_burned_or_locked: bool
+    mint_authority_renounced: bool
+    freeze_authority_renounced: bool
+    buy_tax_pct: float
+    sell_tax_pct: float
+    top_10_holders_pct: float
+    is_honeypot: bool
+    is_sybil_dev: bool
+    audit_notes: List[str]
+
+class BaseMemeSafetyAdapter(ABC):
+    """Trừu tượng hóa bộ quét an toàn hợp đồng (GoPlus, RugCheck API)."""
+    
+    @abstractmethod
+    async def audit_token(self, network: str, token_address: str) -> TokenSafetyAuditResult:
+        """Kiểm tra toàn diện 5 chốt an toàn trước khi cho phép lập đề xuất đầu tư."""
+        pass
+```
 ```
 
 ---

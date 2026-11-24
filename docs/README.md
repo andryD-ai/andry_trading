@@ -9,7 +9,7 @@ Toàn bộ hệ thống được thiết kế theo các tiêu chuẩn kỹ thu�
 
 ---
 
-## 1. MỤC LỤC TRỌN BỘ 11 TÀI LIỆU KỸ THUẬT
+## 1. MỤC LỤC TRỌN BỘ 12 TÀI LIỆU KỸ THUẬT
 
 | STT | Tài liệu | Mô tả tóm tắt | Liên kết |
 | :---: | :--- | :--- | :--- |
@@ -24,6 +24,7 @@ Toàn bộ hệ thống được thiết kế theo các tiêu chuẩn kỹ thu�
 | **09** | **Development Backlog** | Phân rã 8 Epics lớn, danh sách User Stories và Technical Tasks chi tiết kèm mức độ ưu tiên P0/P1/P2. | [09_development_backlog.md](file:///Users/alex/Documents/trading_warning/docs/09_development_backlog.md) |
 | **10** | **Testing & Validation Strategy** | Kim tự tháp kiểm thử: Unit Test $\ge 90\%$, Integration Testcontainers, Walk-Forward Backtesting, Chaos Recovery. | [10_testing_strategy.md](file:///Users/alex/Documents/trading_warning/docs/10_testing_strategy.md) |
 | **11** | **Cost Estimation & Sizing** | Dự toán chi phí chi tiết 3 mức: MVP Tiết kiệm ($\approx \$15 - \$25$/tháng), Production Vừa phải, và Enterprise. | [11_cost_estimation.md](file:///Users/alex/Documents/trading_warning/docs/11_cost_estimation.md) |
+| **12** | **Meme Coin Intelligence & Strategy** | Săn Alpha Meme theo thông tin, Radar Anti-Rug, lá chắn bão thị trường, thu hồi vốn thần tốc và bảo vệ lãi Moonbag. | [12_meme_coin_intelligence_and_strategy.md](file:///Users/alex/Documents/trading_warning/docs/12_meme_coin_intelligence_and_strategy.md) |
 
 ---
 
@@ -34,3 +35,4 @@ Toàn bộ hệ thống được thiết kế theo các tiêu chuẩn kỹ thu�
 3. **No Look-ahead Bias:** Mọi khâu trích xuất đặc trưng và backtest định lượng đều phải tuân thủ nghiêm ngặt kỹ thuật Purged Cross-Validation.
 4. **Token Cost Discipline:** Lọc 90% dữ liệu thô qua Rule và Local Embeddings trước khi gọi Frontier LLM, giữ chi phí token dưới $\$0.05$ / tài sản / ngày.
 5. **Fail-Safe & Kill Switch:** Khi xảy ra sự cố mạng, mất heartbeat hoặc sai lệch đối soát (Reconciliation), hệ thống tự động khóa giao dịch và đưa tài khoản về trạng thái an toàn trong vòng dưới 2 giây.
+6. **Meme Risk & Capital Recycling:** Cô lập 100% ví Meme On-Chain với trần vốn cố định; tự động kích hoạt chốt rút 100% gốc khi chạm ngưỡng lãi; cấm vào lệnh khi thị trường chung biến động; bắt buộc phê duyệt 2 lớp qua Telegram.

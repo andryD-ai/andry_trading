@@ -101,17 +101,29 @@ gantt
 
 ---
 
-### Phase 5: Tự động hóa Realtime & Web Dashboard (Tuần 11 - 12: Ngày 71 - 85)
-- **Mục tiêu:** Xây dựng Dashboard hoàn chỉnh và Telegram Bot tương tác đa chiều.
+### Phase 5: Tự động hóa Realtime, Telegram Primary & Web Dashboard Cấu Hình (Tuần 11 - 12: Ngày 71 - 85)
+- **Mục tiêu:** Xây dựng Telegram Bot tương tác 2 chiều làm kênh vận hành chính và Next.js Web Dashboard quản trị cấu hình có bảo mật đăng nhập.
 - **Phạm vi (Scope):**
-  - Xây dựng giao diện Next.js 14 với TradingView Lightweight Charts, bảng Watchlist, trạng thái vị thế, PnL realtime.
-  - Widget thống kê chi phí API & token LLM thời gian thực.
-  - Telegram Bot gửi tín hiệu, nhận lệnh `/status`, `/kill_switch`, `/positions`.
-  - Kết nối WebSocket giữa Backend FastAPI và Dashboard Next.js.
+  - **Telegram Bot (Kênh vận hành chính):** Gửi cảnh báo tức thời, phát tín hiệu kèm nút bấm Duyệt/Từ chối, thông báo khớp lệnh, nhận lệnh tắt `/kill_switch <TOKEN>`, `/status`, `/meme_resume`.
+  - **Next.js Web Dashboard (Trung tâm quản trị cấu hình):** Xác thực tài khoản bằng JWT + Argon2, kích hoạt 2FA TOTP (Google Authenticator), phân quyền RBAC (Admin/Operator/Viewer).
+  - Giao diện cấu hình trực quan: Bảng quản lý tham số rủi ro Meme (`meme_configs`), bảng nạp danh sách API Key xoay vòng LLM (Gemini, DeepSeek, Vast.ai), quản lý ví On-chain (`meme_wallets`), biểu đồ TradingView Lightweight Charts, và widget theo dõi chi phí LLM.
 - **Đầu ra (Deliverables):**
-  - Web Dashboard truy cập an toàn qua HTTPS/WSS.
-  - Telegram Bot tương tác 2 chiều.
-- **Tiêu chí Nghiệm thu:** Dashboard cập nhật giá và PnL dưới 100ms khi nhận tick mới.
+  - Telegram Interactive Bot vận hành mượt mà thời gian thực.
+  - Web Dashboard truy cập an toàn qua HTTPS/WSS có phân quyền đăng nhập.
+- **Tiêu chí Nghiệm thu:** Telegram nhận cảnh báo trong $\le 1.5\text{s}$; Dashboard lưu cấu hình rủi ro có hiệu lực ngay lập tức.
+
+---
+
+### Phase 5b: Phân Hệ Săn Meme Coin & An Toàn On-Chain (Tuần 12 - 13)
+- **Mục tiêu:** Mở rộng săn Alpha Meme theo thông tin fandom, lá chắn bão thị trường, và router swap DEX bảo vệ vốn.
+- **Phạm vi (Scope):**
+  - Tích hợp GoPlus & RugCheck API (Radar Anti-Rug 5 chốt).
+  - Triển khai Lá chắn bão thị trường (`MARKET_VOLATILITY_WARNING`) tự động khóa khi BTC giảm $\ge 3\%$ trong 60m hoặc có tin vĩ mô.
+  - Xây dựng cơ chế chốt tự động rút 100% gốc (TP1) và ma trận bảo vệ Moonbag khi cá mập xả hàng.
+  - Kết nối DEX Router (Raydium / Pump.fun trên Solana với Jito MEV priority fee).
+- **Đầu ra (Deliverables):**
+  - Phân hệ Meme Coin hoàn chỉnh với cơ chế duyệt 2 lớp Human-In-The-Loop.
+- **Tiêu chí Nghiệm thu:** 100% token được duyệt có điểm an toàn $\ge 85/100$; rút gốc tự động thành công khi đạt ngưỡng lãi mục tiêu.
 
 ---
 

@@ -51,6 +51,7 @@ Toàn bộ hệ thống được chia thành 8 Epics lớn, mỗi Epic chứa c�
   - **Task 4.1.1 (P1):** Xây dựng bộ lọc 4 tầng (Regex Filter -> Semantic Deduplication -> Rolling Context -> LLM Trigger). *(Deps: 2.1.3)*
   - **Task 4.1.2 (P1):** Tích hợp LiteLLM với Gemini 1.5 Flash xuất định dạng Structured Output JSON. *(Deps: None)*
   - **Task 4.1.3 (P1):** Triển khai module đo lường số token tiêu thụ và chi phí USD tích lũy theo từng tài sản. *(Deps: 4.1.2)*
+  - **Task 4.1.4 (P1):** Xây dựng **API Key Rotation Pool** cho danh sách Gemini API Keys (tự động chuyển key khi dính 429/hết hạn), sẵn sàng kết nối DeepSeek API và Vast.ai self-hosted vLLM endpoint. *(Deps: 4.1.2)*
 
 ---
 
@@ -75,15 +76,16 @@ Toàn bộ hệ thống được chia thành 8 Epics lớn, mỗi Epic chứa c�
 
 ---
 
-### EPIC 7: Bảng điều khiển Web & Notification (Priority: P1)
-- **Feature 7.1: FastAPI Backend Server**
+### EPIC 7: Kênh Tương Tác Telegram Primary & Authenticated Dashboard (Priority: P1)
+- **Feature 7.1: FastAPI Backend Server & Security**
   - **Task 7.1.1 (P0):** Xây dựng REST API & WebSocket Server phục vụ dữ liệu nến, vị thế, lệnh và nhật ký rủi ro. *(Deps: 1.1.2)*
-  - **Task 7.1.2 (P1):** Tích hợp JWT Authentication và phân quyền người dùng (RBAC). *(Deps: 7.1.1)*
-- **Feature 7.2: Next.js Web Dashboard**
+  - **Task 7.1.2 (P1):** Tích hợp xác thực tài khoản qua JWT, mã hóa Argon2id/Bcrypt, 2FA TOTP (Google Authenticator) và phân quyền RBAC (Admin, Operator, Viewer). *(Deps: 7.1.1)*
+- **Feature 7.2: Next.js Authenticated Web Dashboard**
   - **Task 7.2.1 (P1):** Tích hợp TradingView Lightweight Charts hiển thị nến và các điểm Entry/SL/TP trực quan. *(Deps: 7.1.1)*
-  - **Task 7.2.2 (P1):** Xây dựng bảng Watchlist, bảng quản lý vị thế mở, widget thống kê chi phí LLM, và nút Kill Switch. *(Deps: 7.2.1)*
-- **Feature 7.3: Telegram Interactive Bot**
-  - **Task 7.3.1 (P1):** Bot gửi tín hiệu giao dịch kèm biểu đồ tóm tắt và nút bấm Duyệt/Từ chối. *(Deps: 7.1.1)*
+  - **Task 7.2.2 (P1):** Xây dựng giao diện đăng nhập bảo mật và bảng quản trị cấu hình: Bảng chỉnh sửa tham số `meme_configs`, bảng quản lý danh sách API Key xoay vòng, quản lý ví On-chain (`meme_wallets`), bảng Watchlist, nhật ký kiểm toán, widget chi phí LLM, và nút Kill Switch. *(Deps: 7.1.2, 7.2.1)*
+- **Feature 7.3: Telegram Interactive Bot (Kênh Vận Hành Chính)**
+  - **Task 7.3.1 (P0):** Xây dựng Telegram Bot tương tác 2 chiều: Nhận tín hiệu kèm nút bấm inline `[DUYỆT VÀO LỆNH]` và `[TỪ CHỐI]` (đếm ngược 10 phút), nhận cảnh báo lá chắn bão thị trường / cá mập xả, gửi thông báo khớp lệnh, và tiếp nhận các lệnh điều khiển từ xa bí mật (`/status`, `/positions`, `/kill_switch <TOKEN>`, `/meme_resume`). *(Deps: 7.1.1)*
+  - **Task 7.3.2 (P1):** Xây dựng module quản lý Watchlist và truy vấn phân tích theo yêu cầu: Xử lý lệnh Telegram `/watch add/remove/list`, `/predict <SYMBOL>`, `/analyze <SYMBOL>`, tự động gọi pipeline sinh bản tin đề xuất phương án hai chiều (Cơ hội Bullish vs Rủi ro Bearish giảm giá kèm Invalidation level). *(Deps: 7.3.1, 4.1.2)*
 
 ---
 
@@ -94,3 +96,17 @@ Toàn bộ hệ thống được chia thành 8 Epics lớn, mỗi Epic chứa c�
 - **Feature 8.2: Automated Testing Suite**
   - **Task 8.2.1 (P0):** Viết bộ unit tests cho Risk Engine (Coverage $\ge 90\%$). *(Deps: 5.1.1)*
   - **Task 8.2.2 (P0):** Viết bộ integration test cho chu trình đặt lệnh giả lập và đối soát. *(Deps: 6.1.1)*
+
+---
+
+### EPIC 9: Phân Hệ Săn Alpha Meme Coin & Radar An Toàn On-Chain (Priority: P1)
+- **Feature 9.1: Fandom NLP & Radar Anti-Rug**
+  - **Task 9.1.1 (P1):** Xây dựng bộ quét trích xuất Contract Address (CA) từ các kênh Telegram alpha và cộng đồng X/Twitter, lọc bot spam. *(Deps: 2.1.1)*
+  - **Task 9.1.2 (P1):** Tích hợp GoPlus & RugCheck API triển khai Radar kiểm tra 5 chốt an toàn: LP Burned/Locked, Mint/Freeze Authority, Tax $\le 1\%$, Top 10 Holders $\le 25\%$, chấm điểm an toàn $\ge 85/100$. *(Deps: 9.1.1)*
+- **Feature 9.2: Lá Chắn Bão Thị Trường & Quản Trị Vốn Quick-Win**
+  - **Task 9.2.1 (P0):** Xây dựng Macro Volatility Sensor kích hoạt cờ `is_market_warning_active = TRUE` tạm dừng tìm/vào kèo meme khi BTC giảm $\ge 3\%$ trong 60m hoặc trước/sau 2h tin vĩ mô đỏ (CPI, FOMC). *(Deps: 5.1.1)*
+  - **Task 9.2.2 (P0):** Triển khai logic giới hạn vốn ví Meme On-chain độc lập (`meme_wallets`) và trần vé mỗi lệnh (\$30 - \$50) từ bảng `meme_configs`. *(Deps: 5.1.2)*
+- **Feature 9.3: Rút 100% Gốc Thần Tốc, Thoát Lệnh Sớm & Bảo Vệ Moonbag**
+  - **Task 9.3.1 (P0):** Triển khai tính năng tự động bán phần token tương ứng để thu hồi toàn bộ 100% vốn gốc ban đầu khi giá đạt mức lãi mục tiêu (+80%), chuyển trạng thái sang `MOONBAG_ACTIVE`. *(Deps: 9.2.2)*
+  - **Task 9.3.2 (P1):** Xây dựng Live Tracker quét chu kỳ 2-5s phát hiện cộng đồng nguội lạnh / FUD để đề xuất thoát lệnh sớm trước khi dính SL cứng. *(Deps: 9.3.1)*
+  - **Task 9.3.3 (P0):** Triển khai ma trận phản ứng khi cá mập xả hàng lớn ($> 3\%$ Pool) hoặc giá tụt dốc $> 15\%$ trong 1-3m: chốt 50% số hàng Moonbag còn lại hoặc xả sạch 100% bằng lệnh Market với Jito MEV priority fee. *(Deps: 9.3.1)*

@@ -28,6 +28,13 @@ erDiagram
     
     MACRO_EVENTS ||--o{ MACRO_RECORDS : updates
     AI_PREDICTIONS ||--o{ ORDERS : triggers
+
+    PORTFOLIOS ||--o{ MEME_CONFIGS : configures
+    PORTFOLIOS ||--o{ MEME_WALLETS : controls
+    MEME_WALLETS ||--o{ MEME_POSITIONS : holds
+    MEME_TOKENS ||--o{ MEME_SAFETY_AUDITS : audited_by
+    MEME_TOKENS ||--o{ MEME_POSITIONS : targeted_by
+    MEME_TOKENS ||--o{ MEME_SOCIAL_SIGNALS : detected_in
 ```
 
 ---
@@ -38,6 +45,72 @@ Cơ sở dữ liệu được triển khai trên **PostgreSQL 16** kích hoạt 
 ```sql
 CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;
 CREATE EXTENSION IF NOT EXISTS vector CASCADE;
+CREATE EXTENSION IF NOT EXISTS pgcrypto CASCADE;
+```
+
+---
+
+### 2.0. Phân hệ Quản trị Người dùng & Xác thực Dashboard (Users & Authentication)
+
+#### Bảng `users` (Tài khoản người dùng đăng nhập Dashboard)
+```sql
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(64) NOT NULL UNIQUE,
+    email VARCHAR(128) NOT NULL UNIQUE,
+    hashed_password VARCHAR(255) NOT NULL,        -- Argon2id hoặc Bcrypt
+    role VARCHAR(32) NOT NULL DEFAULT 'TRADER',   -- ADMIN, OPERATOR, VIEWER
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    two_factor_secret VARCHAR(128),               -- Khóa bí mật TOTP (Google Authenticator)
+    is_two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    telegram_chat_id BIGINT UNIQUE,               -- Liên kết tài khoản Telegram để nhận cảnh báo và duyệt lệnh
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_users_role ON users(role, is_active);
+CREATE INDEX idx_users_telegram ON users(telegram_chat_id);
+```
+
+#### Bảng `user_sessions` (Phiên làm việc & Quản lý Token)
+```sql
+CREATE TABLE user_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    refresh_token_hash VARCHAR(255) NOT NULL,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_sessions_user ON user_sessions(user_id, expires_at);
+
+#### Bảng `watchlists` & `watchlist_items` (Danh sách theo dõi tùy chọn của người dùng)
+```sql
+CREATE TABLE watchlists (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(64) NOT NULL DEFAULT 'Default Watchlist',
+    description TEXT,
+    is_default BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE watchlist_items (
+    id BIGSERIAL PRIMARY KEY,
+    watchlist_id INT NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+    instrument_id INT REFERENCES instruments(id) ON DELETE CASCADE,
+    custom_notes TEXT,
+    alert_on_breakout BOOLEAN NOT NULL DEFAULT TRUE,
+    alert_on_volume_spike BOOLEAN NOT NULL DEFAULT TRUE,
+    alert_on_fandom_spike BOOLEAN NOT NULL DEFAULT TRUE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (watchlist_id, instrument_id)
+);
+CREATE INDEX idx_watchlist_items_active ON watchlist_items(watchlist_id, is_active);
+```
 ```
 
 ---
@@ -179,6 +252,37 @@ CREATE TABLE ai_predictions (
 CREATE INDEX idx_predictions_eval ON ai_predictions(instrument_id, created_at DESC);
 ```
 
+#### Bảng `user_coin_advisories` (Bản đề xuất phương án hai chiều Cơ hội - Rủi ro)
+Lưu trữ toàn bộ các phương án phân tích 2 chiều đã được AI tạo ra và gửi tới người dùng qua Telegram hoặc Dashboard.
+```sql
+CREATE TABLE user_coin_advisories (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id),
+    instrument_id INT NOT NULL REFERENCES instruments(id),
+    trigger_signal_type VARCHAR(64) NOT NULL,     -- BREAKOUT, VOLUME_SPIKE, RSI_DIVERGENCE, FANDOM_SPIKE, ON_DEMAND_QUERY
+    current_price NUMERIC(36, 18) NOT NULL,
+    -- Phương án 1: Cơ hội tăng giá
+    bullish_probability NUMERIC(5, 4) NOT NULL,   -- Xác suất (0.0000 - 1.0000)
+    bullish_entry_low NUMERIC(36, 18) NOT NULL,
+    bullish_entry_high NUMERIC(36, 18) NOT NULL,
+    bullish_tp1 NUMERIC(36, 18) NOT NULL,
+    bullish_tp2 NUMERIC(36, 18),
+    bullish_risk_reward_ratio NUMERIC(6, 2),      -- Ví dụ 2.40
+    bullish_thesis TEXT NOT NULL,
+    -- Phương án 2: Rủi ro giảm giá & Phòng thủ
+    bearish_risks_summary TEXT NOT NULL,
+    invalidation_price NUMERIC(36, 18) NOT NULL,  -- Mức giá hủy kịch bản
+    mandatory_stop_loss NUMERIC(36, 18) NOT NULL,
+    worst_case_drawdown_pct NUMERIC(5, 2),        -- Ví dụ -12.5%
+    -- Khuyến nghị hành động cụ thể
+    actionable_advice TEXT NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'DELIVERED', -- DELIVERED, APPROVED, REJECTED, EXPIRED
+    delivered_via VARCHAR(16) NOT NULL DEFAULT 'TELEGRAM', -- TELEGRAM, DASHBOARD
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_advisories_user_time ON user_coin_advisories(user_id, created_at DESC);
+```
+
 ---
 
 ### 2.4. Phân hệ Giao dịch & Quản lý Rủi ro (Trading & Risk Ledger)
@@ -259,6 +363,123 @@ CREATE TABLE audit_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_audit_created ON audit_logs(created_at DESC);
+
+---
+
+### 2.5. Phân hệ Meme Coin & On-Chain Intelligence (Info-Driven Strategy)
+
+#### Bảng `meme_configs` (Cấu hình thông số vốn & an toàn)
+Lưu trữ toàn bộ các tham số rủi ro, trần vốn và cơ chế chốt gốc của ví Meme, hỗ trợ cập nhật động qua API/Dashboard.
+```sql
+CREATE TABLE meme_configs (
+    id SERIAL PRIMARY KEY,
+    portfolio_id INT NOT NULL UNIQUE REFERENCES portfolios(id) ON DELETE CASCADE,
+    meme_portfolio_total_cap NUMERIC(24, 8) NOT NULL DEFAULT 500.00,  -- Trần vốn tối đa cho ví Meme
+    max_order_ticket_usd NUMERIC(24, 8) NOT NULL DEFAULT 30.00,      -- Giá trị tối đa cho 1 lệnh mua
+    capital_recovery_profit_pct NUMERIC(5, 2) NOT NULL DEFAULT 80.00, -- % Lãi đạt để bán rút 100% gốc (VD: +80%)
+    max_daily_meme_loss_usd NUMERIC(24, 8) NOT NULL DEFAULT 100.00,   -- Ngưỡng lỗ tối đa trong ngày
+    hard_stop_loss_pct NUMERIC(5, 2) NOT NULL DEFAULT 25.00,          -- Cắt lỗ cứng tối đa (-25%)
+    trailing_stop_moonbag_pct NUMERIC(5, 2) NOT NULL DEFAULT 20.00,   -- Trailing Stop cho phần Moonbag
+    max_slippage_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00,             -- Trượt giá tối đa cho phép trên DEX
+    min_safety_score INT NOT NULL DEFAULT 85,                         -- Điểm an toàn hợp đồng tối thiểu (0-100)
+    is_market_warning_active BOOLEAN NOT NULL DEFAULT FALSE,          -- Cờ khóa tự động khi thị trường vĩ mô biến động
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+#### Bảng `meme_wallets` (Quản lý ví On-Chain tách biệt)
+Quản lý các ví nóng On-chain độc lập cho từng chain (Solana, EVM/BSC, Base). Private key được mã hóa AES-256-GCM.
+```sql
+CREATE TABLE meme_wallets (
+    id SERIAL PRIMARY KEY,
+    portfolio_id INT NOT NULL REFERENCES portfolios(id),
+    network VARCHAR(32) NOT NULL,                 -- SOLANA, BSC, BASE, ETHEREUM
+    public_address VARCHAR(128) NOT NULL UNIQUE,
+    encrypted_private_key TEXT NOT NULL,          -- AES-256-GCM
+    current_sol_balance NUMERIC(24, 8) DEFAULT 0.0,
+    current_usdt_balance NUMERIC(24, 8) DEFAULT 0.0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_meme_wallets_net ON meme_wallets(network, is_active);
+```
+
+#### Bảng `meme_tokens` & `meme_safety_audits` (Quản lý Token & Radar An Toàn Anti-Rug)
+```sql
+CREATE TABLE meme_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    network VARCHAR(32) NOT NULL,
+    contract_address VARCHAR(128) NOT NULL UNIQUE,
+    symbol VARCHAR(32) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    dex_platform VARCHAR(32) NOT NULL,            -- PUMP_FUN, RAYDIUM, UNISWAP_V3
+    liquidity_pool_address VARCHAR(128),
+    initial_market_cap NUMERIC(24, 4),
+    current_market_cap NUMERIC(24, 4),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE meme_safety_audits (
+    id BIGSERIAL PRIMARY KEY,
+    meme_token_id BIGINT NOT NULL REFERENCES meme_tokens(id) ON DELETE CASCADE,
+    safety_score INT NOT NULL,                    -- Thang điểm 0 - 100
+    is_lp_burned_or_locked BOOLEAN NOT NULL,
+    lp_lock_duration_days INT DEFAULT 0,
+    is_mint_renounced BOOLEAN NOT NULL,
+    is_freeze_renounced BOOLEAN NOT NULL,
+    buy_tax_pct NUMERIC(5, 2) NOT NULL DEFAULT 0.0,
+    sell_tax_pct NUMERIC(5, 2) NOT NULL DEFAULT 0.0,
+    top_10_holders_pct NUMERIC(5, 2) NOT NULL,
+    is_honeypot BOOLEAN NOT NULL DEFAULT FALSE,
+    is_sybil_dev_detected BOOLEAN NOT NULL DEFAULT FALSE,
+    raw_audit_json JSONB,
+    audited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_safety_token ON meme_safety_audits(meme_token_id, safety_score);
+```
+
+#### Bảng `meme_positions` (Quản lý Vị thế & Vòng đời Moonbag)
+Theo dõi vị thế từ khi mua đến khi rút gốc và gồng lãi Moonbag.
+```sql
+CREATE TABLE meme_positions (
+    id BIGSERIAL PRIMARY KEY,
+    wallet_id INT NOT NULL REFERENCES meme_wallets(id),
+    meme_token_id BIGINT NOT NULL REFERENCES meme_tokens(id),
+    status VARCHAR(32) NOT NULL DEFAULT 'INITIAL_ENTRY', -- INITIAL_ENTRY, PRINCIPAL_RECOVERED, MOONBAG_ACTIVE, CLOSED
+    entry_price NUMERIC(36, 18) NOT NULL,
+    initial_quantity NUMERIC(36, 18) NOT NULL,
+    current_quantity NUMERIC(36, 18) NOT NULL,
+    invested_usd NUMERIC(24, 8) NOT NULL,
+    recovered_usd NUMERIC(24, 8) NOT NULL DEFAULT 0.0,    -- Số tiền gốc đã rút về
+    realized_profit_usd NUMERIC(24, 8) NOT NULL DEFAULT 0.0,
+    highest_price_observed NUMERIC(36, 18),               -- Phục vụ Trailing Stop
+    hard_stop_loss_price NUMERIC(36, 18) NOT NULL,
+    capital_recovery_price NUMERIC(36, 18) NOT NULL,      -- Giá kích hoạt rút 100% gốc
+    opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    capital_recovered_at TIMESTAMPTZ,
+    closed_at TIMESTAMPTZ
+);
+CREATE INDEX idx_meme_pos_status ON meme_positions(wallet_id, status);
+```
+
+#### Bảng `meme_social_signals` (Dữ liệu Động Lượng Fandom & NLP)
+```sql
+CREATE TABLE meme_social_signals (
+    id BIGSERIAL PRIMARY KEY,
+    meme_token_id BIGINT NOT NULL REFERENCES meme_tokens(id),
+    source_platform VARCHAR(32) NOT NULL,         -- TELEGRAM, TWITTER, REDDIT
+    channel_name VARCHAR(128) NOT NULL,
+    mention_count_15m INT NOT NULL DEFAULT 1,
+    velocity_spike_pct NUMERIC(8, 2) DEFAULT 0.0,
+    narrative_category VARCHAR(64),               -- AI_MEME, ANIMAL, POLITICS, TIKTOK_TREND
+    virality_score NUMERIC(5, 2) NOT NULL,        -- Điểm lan truyền (0.00 - 10.00)
+    sentiment_score NUMERIC(5, 4),
+    llm_thesis_summary TEXT,
+    detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_social_token_time ON meme_social_signals(meme_token_id, detected_at DESC);
 ```
 
 ---

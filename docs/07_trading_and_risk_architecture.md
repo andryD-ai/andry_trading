@@ -153,3 +153,17 @@ Một background worker độc lập chạy định kỳ mỗi **30 giây** đ�
 2. **Mô phỏng Trượt giá (Slippage Model):** 
    - Với các lệnh kích thước nhỏ ($< 1,000\text{ USD}$): Trượt giá cố định $0.02\% - 0.05\%$.
    - Với các lệnh kích thước lớn: Tính toán độ trượt giá dựa trên độ sâu khối lượng của 20 bước giá Orderbook thực tế tại thời điểm khớp.
+
+---
+
+## 8. QUẢN TRỊ RỦI RO ĐẶC THÙ CHO PHÂN HỆ MEME COIN (MEME RISK & VOLATILITY SHIELD)
+
+Chi tiết đặc tả tại [12_meme_coin_intelligence_and_strategy.md](file:///Users/alex/Documents/trading_warning/docs/12_meme_coin_intelligence_and_strategy.md). Đối với danh mục Meme Coin, Risk Engine áp dụng bộ quy tắc tách biệt:
+
+1. **Ví On-Chain Tách Biệt & Trần Vốn Tuyệt Đối:** Toàn bộ lệnh Meme Coin chỉ được giải ngân từ bảng `meme_wallets` với trần vốn tối đa `meme_portfolio_total_cap` (mặc định $5\% - 10\%$ NAV) và trần mỗi lệnh `max_order_ticket_usd` (\$30 - \$50), không bao giờ sử dụng tiền từ tài khoản CEX Spot chính.
+2. **Lá Chắn Bão Thị Trường (Market Volatility Shield):** Khi BTC giảm $\ge 3\%$ trong 60 phút hoặc trước/sau 2 giờ công bố tin vĩ mô lớn (CPI, FOMC, NFP), hệ thống kích hoạt cờ `is_market_warning_active = TRUE`, lập tức đóng băng việc tìm kiếm và cấm mở lệnh mua Meme mới.
+3. **Tự Động Thu Hồi 100% Vốn Gốc (Capital Recovery Trigger):** Khi giá đạt mức lợi nhuận cấu hình `capital_recovery_profit_pct` (mặc định $+80\%$), hệ thống tự động bán số lượng token tương ứng để thu hồi trọn vẹn $100\%$ tiền gốc ban đầu, chuyển số token còn lại sang trạng thái `MOONBAG_ACTIVE` (Free-Roll).
+4. **Giám Sát Sau Khi Vào Lệnh & Thoát Lệnh Sớm (Proactive Early Exit):** Nếu sau khi mua mà lượng bài thảo luận giảm $> 60\%$ hoặc phát hiện tin FUD/Dev rút thanh khoản, hệ thống phát tín hiệu cảnh báo bán thoát hàng khẩn cấp trước khi giá rơi về ngưỡng cắt lỗ cứng (-25%).
+5. **Ma Trận Bảo Vệ Moonbag Chống Cá Mập Xả:** Khi phát hiện lệnh xả lớn $> 3\%$ Pool hoặc giá tụt dốc $> 15\%$ trong 1-3 phút:
+   - *Vị thế đang lãi lớn ($> +150\%$):* Bán ngay 50% số hàng Moonbag còn lại để khóa lãi.
+   - *Dấu hiệu Rugpull / Xả sạch:* Bán sạch 100% ngay lập tức với Priority Fee cao nhất (Jito MEV bundle) để bảo toàn vốn.

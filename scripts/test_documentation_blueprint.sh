@@ -21,6 +21,7 @@ required_docs=(
   "docs/09_development_backlog.md"
   "docs/10_testing_strategy.md"
   "docs/11_cost_estimation.md"
+  "docs/12_meme_coin_intelligence_and_strategy.md"
 )
 
 for doc in "${required_docs[@]}"; do
@@ -46,5 +47,6 @@ grep -q "IMPLEMENTATION ROADMAP" docs/08_implementation_roadmap.md
 grep -q "DEVELOPMENT BACKLOG" docs/09_development_backlog.md
 grep -q "TESTING & VALIDATION STRATEGY" docs/10_testing_strategy.md
 grep -q "COST ESTIMATION" docs/11_cost_estimation.md
+grep -q "MEME COIN INTELLIGENCE & INFO-DRIVEN STRATEGY" docs/12_meme_coin_intelligence_and_strategy.md
 
-echo "All 11 architecture documents and master index verified successfully."
+echo "All 12 architecture documents and master index verified successfully."

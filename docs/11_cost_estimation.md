@@ -24,8 +24,8 @@ Hệ thống được thiết kế theo tư duy **Lean Financial Engineering**:
 | **Dữ liệu Thị trường (Market Data)** | Binance CEX API | WebSocket & REST API (Public & Private) | Miễn phí (Free Tier) |
 | **Tin tức & Lịch Vĩ mô** | RSS Feeds + Forex Factory | Tự crawl thông qua AsyncIO Scraper | Miễn phí |
 | **Mô hình Nhúng (Embeddings)** | `BGE-small-en-v1.5` | Chạy trực tiếp trên CPU của VPS | Miễn phí |
-| **Chi phí LLM Reasoning** | Google Gemini 1.5 Flash API | ~100 calls/ngày có nén context (~3M tokens/tháng) | $\$1.5 - $\$5$$ |
-| **Telegram Bot & Thông báo** | Telegram Bot API | Serverless MTProto/Bot API | Miễn phí |
+| **Chi phí LLM Reasoning** | Google Gemini 1.5 Flash (Xoay vòng danh sách Key) | Tận dụng danh sách API Keys có sẵn; nén context (~3M tokens/tháng) | $\approx \$0 - \$3$ |
+| **Telegram Bot & Thông báo** | Telegram Bot API (Kênh Vận Hành Chính) | Serverless MTProto/Bot API (Duyệt lệnh 2 chiều, warning) | Miễn phí |
 | **Domain & SSL** | Cloudflare Free + Tên miền | DNS proxy, SSL miễn phí, CDN bảo vệ | $\approx \$1$ ($12/năm) |
 | **TỔNG CHI PHÍ THÁNG (MVP)** | | | **Khoảng $15 - $25 / tháng** |
 
@@ -39,7 +39,7 @@ Hệ thống được thiết kế theo tư duy **Lean Financial Engineering**:
 | **Máy chủ Ứng dụng & ML** | Dedicated Server / Cloud VPS (Hetzner / DigitalOcean) | 8 vCPU, 32 GB RAM, 300 GB NVMe SSD | $\$50 - \$80$ |
 | **Cơ sở Dữ liệu & Backup** | Managed PostgreSQL hoặc Cấu hình Replica tự động | SSD lưu trữ Hypertables nén + Daily S3 Backups | $\$20 - \$40$ |
 | **Dữ liệu Thị trường & On-chain** | Binance VIP / CoinMarketCap API / Etherscan API | Nâng hạn mức Rate Limit và dữ liệu ví cá mập | $\$30 - $\$60$$ |
-| **Chi phí LLM (Hybrid Mode)** | Gemini 1.5 Flash (Thường xuyên) + Claude 3.5 Sonnet (Sự kiện vĩ mô lớn) | ~500 calls/ngày, tổng cộng ~20M tokens/tháng | $\$25 - $\$60$$ |
+| **Chi phí LLM (Hybrid / Vast.ai)** | Gemini Flash + DeepSeek API hoặc Vast.ai GPU (vLLM RTX 3090) | ~500 calls/ngày, thuê spot GPU ~$0.18/h chạy vLLM khi quy mô lớn | $\$15 - $\$45$$ |
 | **Hạ tầng Proxy & Anti-ban** | Residential Rotating Proxies | Phục vụ crawl tin tức và mạng xã hội không bị chặn | $\$20 - $\$40$ |
 | **Giám sát & Cảnh báo** | Tự host Grafana + Uptime Kuma + Sentry Error Tracking | Quản lý lỗi ứng dụng và cảnh báo sự cố | $\$15 - $\$30$ |
 | **TỔNG CHI PHÍ THÁNG (MEDIUM)** | | | **Khoảng $160 - $310 / tháng** |

@@ -20,6 +20,7 @@
 9. [Danh mục Công việc Phát triển (Development Backlog & Epics)](#9-danh-mục-công-việc-phát-triển-development-backlog--epics)
 10. [Chiến lược Kiểm thử Toàn diện (Testing & Verification Strategy)](#10-chiến-lược-kiểm-thử-toàn-diện-testing--verification-strategy)
 11. [Dự toán Chi phí Vận hành (Cost Estimation & Sizing)](#11-dự-toán-chi-phí-vận-hành-cost-estimation--sizing)
+12. [Phân Hệ Meme Coin & Săn Alpha Theo Thông Tin (Meme Coin Intelligence)](#12-phân-hệ-meme-coin--săn-alpha-theo-thông-tin-meme-coin-intelligence)
 
 ---
 
@@ -39,7 +40,9 @@ Xây dựng nền tảng **Trading Intelligence & Quantitative AI Platform** có
 - **FR-3 (AI/ML):** Tính toán chỉ báo kỹ thuật (EMA, ATR, Imbalance); phân loại chế độ thị trường (Regime); mô hình phân loại xu hướng LightGBM; phân tích kịch bản Bull/Bear với mức giá vô hiệu hóa (Invalidation Price).
 - **FR-4 (Risk Engine):** Kiểm tra số dư, phân bổ vốn tối đa $\le 15\%$ NAV/tài sản, lỗ tối đa trong ngày $\le 3\%$, max drawdown $\le 7\%$, lọc spread, Stop Loss bắt buộc.
 - **FR-5 (Execution):** Hỗ trợ Manual, Signal Advisory, Semi-Auto, Full-Auto; Paper Trading giả lập trượt giá và phí; sinh `clientOrderId` tất định chống trùng lệnh; Worker đối soát (Reconciliation) mỗi 30s.
-- **FR-6 (Dashboard & Alerts):** Next.js Dashboard tích hợp TradingView Lightweight Charts; widget theo dõi chi phí LLM; Telegram Bot tương tác 2 chiều và nút dừng khẩn cấp (**Kill Switch** $\le 2\text{s}$).
+- **FR-6 (Telegram Primary & Authenticated Dashboard):** Telegram Bot là kênh vận hành và tương tác chính (nhận tín hiệu, cảnh báo bão/cá mập, duyệt lệnh 2 chiều, xác nhận khớp, Kill Switch $\le 2\text{s}$); Web Dashboard Next.js là trung tâm quản trị cấu hình (tham số rủi ro, danh sách key LLM xoay vòng, quản lý ví On-chain) và bắt buộc đăng nhập tài khoản bảo mật (JWT + Argon2 + 2FA TOTP).
+- **FR-7 (Meme Alpha & Anti-Rug):** Săn Alpha Meme coin theo cộng đồng/fandom; radar GoPlus/RugCheck 5 chốt an toàn ($\ge 85/100$); lá chắn bão thị trường; tự động bán rút 100% gốc ở mốc lãi mục tiêu (+80%) và ma trận bảo vệ Moonbag chống cá mập xả.
+- **FR-8 (Custom Watchlist & Dual-Scenario Advisory):** Người dùng chủ động theo dõi coin tùy chọn (`/watch add/remove`); khi có tín hiệu hoặc khi gõ `/predict <SYMBOL>`, hệ thống sinh ngay bản phân tích hai chiều toàn diện: Cơ hội tăng giá (Entry, TP1, TP2, R:R) vs Rủi ro giảm giá (kháng cự, kịch bản xấu nhất, mức giá vô hiệu hóa Invalidation Level và Cắt lỗ cứng) kèm khuyến nghị hành động cụ thể.
 
 ---
 
@@ -144,7 +147,7 @@ graph TB
 | **In-Memory Cache & Bus** | **Redis 7** | Xử lý hàng đợi Redis Streams, Pub/Sub và bộ đệm trạng thái nến với độ trễ $< 1\text{ ms}$. |
 | **Tính toán Định lượng** | **Polars, NumPy, pandas-ta** | Polars viết bằng Rust nhanh hơn Pandas 10 - 50 lần, xử lý ma trận và chỉ báo song song đa luồng. |
 | **Machine Learning** | **LightGBM, Scikit-learn** | Huấn luyện siêu tốc trên dữ liệu dạng bảng, chống overfit chuỗi thời gian tài chính tốt hơn Deep Learning. |
-| **Cổng Tích hợp LLM** | **LiteLLM (Gemini Flash / Claude 3.5)** | Trừu tượng hóa hoàn toàn cổng gọi LLM, tránh Vendor Lock-in; ưu tiên Gemini 1.5 Flash vì chi phí rẻ nhất và context lớn. |
+| **Cổng Tích hợp LLM** | **LiteLLM + Key Rotation Pool** | Mặc định **Google Gemini 1.5 Flash** (rẻ nhất, context 1M+, tự xoay vòng danh sách key khi chết/dính 429); sẵn sàng mở rộng sang **DeepSeek API** hoặc **Self-hosted vLLM trên GPU Vast.ai** siêu tiết kiệm. |
 | **Giám sát & Logs** | **Prometheus + Grafana + structlog** | Thu thập chỉ số hiệu năng hệ thống, bảng theo dõi trực quan, log JSON có `correlation_id` xuyên suốt. |
 
 ---
@@ -329,7 +332,7 @@ BaseMarketFeedAdapter          BaseExchangeExecutionAdapter
   [Tầng 3: Rolling Market Context] ──(Nén thành tóm tắt 1 dòng theo giờ)
                      │ (Chỉ kích hoạt khi Biến động giá > 3-Sigma hoặc Tin vĩ mô lớn)
                      ▼
-  [Tầng 4: Frontier LLM Reasoning (Gemini Flash)] ──(Xuất Strict JSON Scenarios)
+  [Tầng 4: Frontier LLM Reasoning (Gemini 1.5 Flash + Key Rotation)] ──(Hỗ trợ DeepSeek & Vast.ai)
 ```
 *Kết quả:* Chi phí gọi LLM thực tế được kiểm soát chặt chẽ ở mức **dưới $\$0.05$ / tài sản / ngày** (khoảng $\$1.5 - \$5.0$ / tháng cho 10 tài sản).
 
@@ -412,6 +415,31 @@ gantt
 | **Chi phí LLM & Embeddings** | $\$1.5 - $\$5.0$$ (Gemini Flash + BGE CPU) | $\$25 - $\$60$$ (Hybrid Gemini + Claude 3.5) | $\$300 - $\$700$ (vLLM GPU + Frontier APIs) |
 | **Giám sát, Domain & An ninh** | $\approx \$1$ (Cloudflare Free) | $\$15 - \$30$ (Grafana + Sentry) | $\$250 - $\$700$ (Vault Enterprise + Datadog) |
 | **TỔNG CHI PHÍ DỰ KIẾN** | **$\mathbf{\$15 - \$25}$ / tháng** | **$\mathbf{\$160 - \$310}$ / tháng** | **$\mathbf{\$1,500 - \$3,500}$ / tháng** |
+
+---
+
+## 12. PHÂN HỆ MEME COIN & SĂN ALPHA THEO THÔNG TIN (MEME COIN INTELLIGENCE)
+
+Chi tiết hoàn chỉnh tại [12_meme_coin_intelligence_and_strategy.md](file:///Users/alex/Documents/trading_warning/docs/12_meme_coin_intelligence_and_strategy.md).
+
+### 12.1. Triết lý Quick-Win & Thu hồi Vốn (Capital Recycling)
+- **Cô lập tài khoản tuyệt đối:** Ví Meme On-Chain độc lập (`meme_wallets`), không dùng chung số dư với tài khoản CEX Spot.
+- **Trần vé vào lệnh:** Vé nhỏ cố định (\$30 - \$50 / lệnh) từ bảng `meme_configs`.
+- **Rút 100% gốc thần tốc:** Đạt ngưỡng lãi cấu hình (ví dụ: $+80\%$) $\rightarrow$ tự động bán phần tương ứng để thu hồi toàn bộ vốn gốc ban đầu, chuyển phần còn lại sang trạng thái `MOONBAG_ACTIVE` (Free-Roll).
+
+### 12.2. Lá chắn Bão Thị Trường (Market Volatility Shield)
+- Kích hoạt khi BTC giảm $\ge 3\%$ trong 60 phút hoặc trước/sau 2 giờ công bố tin vĩ mô lớn (CPI, FOMC, NFP).
+- Tự động đóng băng việc tìm kiếm và cấm mở lệnh mua Meme mới (`is_market_warning_active = TRUE`).
+
+### 12.3. Quy trình Kiểm duyệt 2 lớp (Human-In-The-Loop Advisory)
+- Radar Anti-Rug 5 chốt (LP burned/locked, no mint/freeze, tax $\le 1\%$, top 10 holders $\le 25\%$, no sybil dev).
+- Hệ thống gửi bản đề xuất đầy đủ kèm nút bấm tương tác qua Telegram Bot (`[DUYỆT VÀO LỆNH]` / `[TỪ CHỐI]`). Admin bấm duyệt thì hệ thống mới đẩy lệnh swap qua router DEX.
+
+### 12.4. Giám sát Sau Khi Vào Lệnh & Ma trận Thoát hàng Moonbag
+- Live Tracker quét 2-5s: Phát hiện FUD hoặc lượng thảo luận nguội lạnh $\rightarrow$ Khuyến nghị thoát lệnh sớm thay vì chờ chạm SL cứng (-25%).
+- Khi cá mập xả hàng lớn ($> 3\%$ Pool) hoặc giá tụt dốc $> 15\%$ trong 1-3 phút:
+  * Nếu đang lãi lớn: Bán ngay 50% số hàng Moonbag còn lại để khóa lãi.
+  * Nếu có dấu hiệu Rugpull: Bán sạch 100% bằng lệnh Market với Jito priority fee cao nhất.
 
 ---
 

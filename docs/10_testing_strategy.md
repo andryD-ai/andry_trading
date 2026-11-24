@@ -44,6 +44,9 @@
   - Từng chốt chặn của `PreTradeRiskEngine` (thử nghiệm các tình huống vi phạm: vượt quá max drawdown, vi phạm max daily loss, thiếu Stop Loss, spread quá rộng).
   - Trình phân giải và khử trùng lặp tin tức (Deduplication Logic).
   - Trình sinh mã định danh tất định `clientOrderId`.
+  - **Cơ chế Xoay Vòng Khóa API LLM (Key Rotation Pool):** Giả lập mock HTTP 429 và kiểm tra tự động chuyển key tiếp theo mượt mà không gây lỗi phân tích.
+  - **Radar An Toàn Meme Anti-Rug:** Kiểm tra 5 chốt (LP lock, Mint/Freeze authority, Tax $\le 1\%$, Top 10 holders $\le 25\%$) từ chối các token rủi ro.
+  - **Logic Thu Hồi Vốn Gốc Thần Tốc & Moonbag:** Kiểm tra lệnh bán tự động rút đúng 100% vốn ban đầu khi giá chạm ngưỡng lợi nhuận mục tiêu.
 
 ### 3.2. Integration & Contract Testing (Kiểm thử Tích hợp)
 - **Công cụ:** `testcontainers-python` (khởi chạy PostgreSQL và Redis thực trong Docker tạm thời khi chạy test).
