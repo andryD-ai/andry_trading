@@ -14,19 +14,22 @@ echo " Starting Trading-Warning Production Deployment"
 echo " Time: $(date -u +"%Y-%m-%d %H:%M:%SZ")"
 echo "=========================================================="
 
-# Check for production env file
-if [ ! -f ".env.production" ]; then
-    if [ -f ".env" ]; then
-        echo "WARNING: .env.production not found, using .env"
-        cp .env .env.production
-    else
-        echo "ERROR: Neither .env.production nor .env found! Creating from .env.example..."
-        cp .env.example .env.production
-        echo "Please configure .env.production with production credentials before deploying."
-        exit 1
-    fi
+# Check for production env file in env/ or root
+if [ -f "env/.env.production" ]; then
+    export PROD_ENV_FILE="env/.env.production"
+elif [ -f ".env.production" ]; then
+    export PROD_ENV_FILE=".env.production"
+elif [ -f "env/.env" ]; then
+    export PROD_ENV_FILE="env/.env"
+elif [ -f ".env" ]; then
+    export PROD_ENV_FILE=".env"
+else
+    echo "WARNING: Production env file not found in env/.env.production! Creating from env/.env.example..."
+    mkdir -p env
+    cp env/.env.example env/.env.production
+    export PROD_ENV_FILE="env/.env.production"
+    echo "Please configure env/.env.production with real production credentials before deploying."
 fi
-export PROD_ENV_FILE=".env.production"
 
 # Pull latest commits if in git repo
 if [ -d ".git" ]; then

@@ -121,3 +121,13 @@ class UserCoinAdvisory(Base):
     status: Mapped[str] = mapped_column(String(32), default="DELIVERED")
     delivered_via: Mapped[str] = mapped_column(String(16), default="TELEGRAM")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+class TradeSetting(Base, TimestampMixin):
+    """Dynamically configurable trading & risk parameters stored in DB."""
+    __tablename__ = "trade_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True, index=True)
+    value: Mapped[str] = mapped_column(String(512), nullable=False)
+    data_type: Mapped[str] = mapped_column(String(16), nullable=False, default="str")  # float, int, bool, str
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="general", index=True)
+    description: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)

@@ -6,9 +6,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Central configuration schema for trading-warning platform."""
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(
+            "env/.env",
+            ".env",
+            "env/trade.setting.env",
+            "trade.setting.env",
+            "env/.env.development",
+            "env/.env.example",
+            ".env.example",
+        ),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
 
     # Application
@@ -62,6 +70,11 @@ class Settings(BaseSettings):
     meme_max_order_ticket_usd: float = Field(default=30.0)
     meme_capital_recovery_profit_pct: float = Field(default=80.0)
     meme_hard_stop_loss_pct: float = Field(default=25.0)
+    meme_trailing_stop_moonbag_pct: float = Field(default=20.0)
+    meme_max_slippage_pct: float = Field(default=5.0)
+
+    # Exchange & Execution
+    binance_use_testnet: bool = Field(default=True)
 
     @property
     def parsed_gemini_keys(self) -> List[str]:
