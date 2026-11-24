@@ -13,21 +13,21 @@ def resolve_active_profile() -> str:
         val = env_os.lower().strip()
         return "pro" if val in ("pro", "prod", "production", "product") else "dev"
 
-    # 2. Root .env switcher check
-    root_env_path = Path(".env")
-    if root_env_path.exists():
-        try:
-            for line in root_env_path.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    if k.strip().upper() in ("ENVIRONMENT", "PROFILE", "MODE"):
-                        val = v.strip().strip("'\"").lower()
-                        return "pro" if val in ("pro", "prod", "production", "product") else "dev"
-        except Exception:
-            pass
+    # 2. Root .env switcher check (falls back to .env.example)
+    for p in (Path(".env"), Path(".env.example")):
+        if p.exists():
+            try:
+                for line in p.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    if "=" in line:
+                        k, v = line.split("=", 1)
+                        if k.strip().upper() in ("ENVIRONMENT", "PROFILE", "MODE"):
+                            val = v.strip().strip("'\"").lower()
+                            return "pro" if val in ("pro", "prod", "production", "product") else "dev"
+            except Exception:
+                pass
     return "dev"
 
 _ACTIVE_PROFILE = resolve_active_profile()
@@ -44,9 +44,11 @@ class Settings(BaseSettings):
             active_prof = resolve_active_profile()
             kwargs["_env_file"] = (
                 "env/.env.example",
+                "env/.env.trade.setting.example",
                 "env/.env.trade.setting",
                 f"env/.env.{active_prof}.example",
                 f"env/.env.{active_prof}",
+                ".env.example",
                 ".env",
             )
         super().__init__(*args, **kwargs)

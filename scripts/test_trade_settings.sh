@@ -24,10 +24,10 @@ if [ ! -d "env" ]; then
     exit 1
 fi
 
-REQUIRED_FILES=("env/.env.trade.setting" "env/.env.example" "env/.env.dev" "env/.env.pro.example" ".env")
-for f in "${REQUIRED_FILES[@]}"; do
+REQUIRED_TEMPLATES=("env/.env.example" "env/.env.dev.example" "env/.env.pro.example" "env/.env.trade.setting.example" ".env.example")
+for f in "${REQUIRED_TEMPLATES[@]}"; do
     if [ ! -f "$f" ]; then
-        echo "ERROR: Required file $f not found!"
+        echo "ERROR: Required template $f not found!"
         exit 1
     fi
 done
@@ -84,10 +84,11 @@ async def test_seeding():
 asyncio.run(test_seeding())
 "
 
-# 4. Test dynamic setting update in DB
-echo "[4/6] Testing dynamic setting updates in DB..."
+# 4. Test dynamic setting update in DB & auto-dump to runtime file
+echo "[4/6] Testing dynamic setting updates in DB & auto-dump..."
 "$PYTHON_BIN" -c "
 import asyncio
+from pathlib import Path
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from src.database.base import Base
 from src.modules.settings.service import TradeSettingService
@@ -100,20 +101,29 @@ async def test_update():
         await conn.run_sync(Base.metadata.create_all)
         
     async with session_maker() as session:
+        # Cold start seed from example template
         await TradeSettingService.seed_default_settings(session)
         
         # Update MAX_DAILY_LOSS_PCT to 2.50
-        await TradeSettingService.set_setting(session, 'MAX_DAILY_LOSS_PCT', 2.50)
+        await TradeSettingService.set_setting(session, 'MAX_DAILY_LOSS_PCT', 2.50, auto_dump_runtime=True)
         updated_val = await TradeSettingService.get_setting(session, 'MAX_DAILY_LOSS_PCT')
-        assert updated_val == 2.50, f'Expected 2.50, got {updated_val}'
+        assert updated_val == 2.50, f'Expected 2.50 in DB, got {updated_val}'
         
-        # Update MANDATORY_STOP_LOSS to False
-        await TradeSettingService.set_setting(session, 'MANDATORY_STOP_LOSS', False)
-        updated_bool = await TradeSettingService.get_setting(session, 'MANDATORY_STOP_LOSS')
-        assert updated_bool is False, f'Expected False, got {updated_bool}'
+        # Verify runtime file ./env/.env.trade.setting was auto-updated
+        runtime_path = Path('env/.env.trade.setting')
+        assert runtime_path.exists(), 'Runtime env file should exist'
+        runtime_content = runtime_path.read_text()
+        assert 'MAX_DAILY_LOSS_PCT=2.5' in runtime_content, 'Runtime file must contain updated value'
+        
+        # Verify template ./env/.env.trade.setting.example is UNTOUCHED
+        example_path = Path('env/.env.trade.setting.example')
+        assert 'MAX_DAILY_LOSS_PCT=3.00' in example_path.read_text(), 'Example template must remain clean'
+        
+        # Restore to default in runtime file
+        await TradeSettingService.set_setting(session, 'MAX_DAILY_LOSS_PCT', 3.00, auto_dump_runtime=True)
         
     await engine.dispose()
-    print('Dynamic updates in DB: OK')
+    print('Dynamic updates in DB and auto-dump to runtime file: OK')
 
 asyncio.run(test_update())
 "

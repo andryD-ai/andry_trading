@@ -17,15 +17,18 @@ build/
 dist/
 *.egg-info/
 
-# Environment files and secrets
+# Environment files and secrets (all runtime env files are ignored)
+.env
 .env.*
-!.env
 env/.env
 env/.env.*
+
+# Only example templates are committed to git
+!.env.example
 !env/.env.example
-!env/.env.dev
+!env/.env.dev.example
 !env/.env.pro.example
-!env/.env.trade.setting
+!env/.env.trade.setting.example
 
 # Editors and operating systems
 .idea/

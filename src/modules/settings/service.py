@@ -150,6 +150,9 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
 class TradeSettingService:
     """Manages reading, caching, updating, and exporting DB-backed trade parameters."""
 
+    RUNTIME_ENV_PATH = Path("env/.env.trade.setting")
+    EXAMPLE_ENV_PATH = Path("env/.env.trade.setting.example")
+
     @classmethod
     def cast_value(cls, val_str: str, data_type: str) -> Any:
         """Parse raw string value into python typed object."""
@@ -163,14 +166,89 @@ class TradeSettingService:
         return str(val_str)
 
     @classmethod
-    async def seed_default_settings(cls, session: AsyncSession) -> int:
-        """Seed default trade settings if not already present in the database."""
+    def infer_data_type(cls, val_str: str) -> str:
+        """Infer type string from literal."""
+        val = val_str.strip().lower()
+        if val in ("true", "false"):
+            return "bool"
+        try:
+            int(val_str)
+            return "int"
+        except ValueError:
+            pass
+        try:
+            float(val_str)
+            return "float"
+        except ValueError:
+            pass
+        return "str"
+
+    @classmethod
+    def load_settings_from_example_file(cls, example_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+        """Parse .env.trade.setting.example into structured setting definitions."""
+        target = example_path or cls.EXAMPLE_ENV_PATH
+        if not target.exists():
+            return DEFAULT_TRADE_SETTINGS
+
+        items: List[Dict[str, Any]] = []
+        current_category = "general"
+        current_description: Optional[str] = None
+
+        for line in target.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+
+            # Header / category detection
+            if line.startswith("#"):
+                comment = line.lstrip("#").strip()
+                if "risk" in comment.lower():
+                    current_category = "risk"
+                elif "meme" in comment.lower():
+                    current_category = "meme"
+                elif "execution" in comment.lower():
+                    current_category = "execution"
+                elif "advisory" in comment.lower():
+                    current_category = "advisory"
+                elif not comment.startswith("="):
+                    current_description = comment
+                continue
+
+            if "=" in line:
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip()
+                items.append({
+                    "key": k,
+                    "value": v,
+                    "data_type": cls.infer_data_type(v),
+                    "category": current_category,
+                    "description": current_description,
+                })
+                current_description = None
+
+        return items or DEFAULT_TRADE_SETTINGS
+
+    @classmethod
+    async def seed_default_settings(
+        cls,
+        session: AsyncSession,
+        example_path: Optional[Path] = None,
+        auto_dump_runtime: bool = True,
+    ) -> int:
+        """
+        Seed trade settings on first run when DB has no data.
+        Reads from .env.trade.setting.example and seeds into database.
+        Optionally dumps out to runtime env/.env.trade.setting.
+        """
         stmt = select(TradeSetting)
         result = await session.execute(stmt)
         existing = {row.key: row for row in result.scalars().all()}
 
+        seed_source = cls.load_settings_from_example_file(example_path)
+
         inserted_count = 0
-        for item in DEFAULT_TRADE_SETTINGS:
+        for item in seed_source:
             if item["key"] not in existing:
                 new_setting = TradeSetting(
                     key=item["key"],
@@ -184,18 +262,20 @@ class TradeSettingService:
 
         if inserted_count > 0:
             await session.commit()
-            logger.info("seeded_default_trade_settings", count=inserted_count)
+            logger.info("seeded_trade_settings_from_example", count=inserted_count)
+            if auto_dump_runtime:
+                await cls.dump_to_env_file(session, cls.RUNTIME_ENV_PATH)
         return inserted_count
 
     @classmethod
     async def get_all_settings(cls, session: AsyncSession) -> Dict[str, Any]:
-        """Fetch all trade settings from DB, returning typed dictionary."""
+        """Fetch all trade settings directly from DB. If empty, seeds from example file first."""
         stmt = select(TradeSetting)
         result = await session.execute(stmt)
         rows = result.scalars().all()
 
         if not rows:
-            # Table is empty, seed defaults and re-fetch
+            # First cold start: Table is empty, seed from example file and create runtime env
             await cls.seed_default_settings(session)
             stmt = select(TradeSetting)
             result = await session.execute(stmt)
@@ -208,10 +288,18 @@ class TradeSettingService:
 
     @classmethod
     async def get_setting(cls, session: AsyncSession, key: str, default: Any = None) -> Any:
-        """Retrieve a single typed setting from the database."""
+        """Retrieve a single typed setting directly from the database."""
         stmt = select(TradeSetting).where(TradeSetting.key == key)
         result = await session.execute(stmt)
         row = result.scalar_one_or_none()
+        if row is None:
+            # Check if seeding needed
+            stmt_count = select(TradeSetting).limit(1)
+            any_row = (await session.execute(stmt_count)).scalar_one_or_none()
+            if any_row is None:
+                await cls.seed_default_settings(session)
+                row = (await session.execute(stmt)).scalar_one_or_none()
+
         if row is None:
             return default
         return cls.cast_value(row.value, row.data_type)
@@ -225,8 +313,12 @@ class TradeSettingService:
         data_type: Optional[str] = None,
         category: Optional[str] = None,
         description: Optional[str] = None,
+        auto_dump_runtime: bool = True,
     ) -> TradeSetting:
-        """Insert or update a dynamic trade setting in the database."""
+        """
+        Insert or update a trade setting in DB, and automatically sync
+        the change to the runtime ./env/.env.trade.setting file.
+        """
         stmt = select(TradeSetting).where(TradeSetting.key == key)
         result = await session.execute(stmt)
         row = result.scalar_one_or_none()
@@ -257,7 +349,11 @@ class TradeSettingService:
 
         await session.commit()
         await session.refresh(row)
-        logger.info("trade_setting_updated", key=key, value=val_str)
+        logger.info("trade_setting_updated_in_db", key=key, value=val_str)
+
+        if auto_dump_runtime:
+            await cls.dump_to_env_file(session, cls.RUNTIME_ENV_PATH)
+
         return row
 
     @classmethod
