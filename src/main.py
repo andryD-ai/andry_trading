@@ -8,6 +8,7 @@ from src.core.config import settings
 from src.core.logging import setup_logging, get_logger
 from src.core.exceptions import TradingWarningException
 from src.database.redis import init_redis, close_redis
+from src.modules.advisory.router import router as advisory_router
 
 setup_logging(log_level=settings.log_level, json_logs=(settings.environment == "production"))
 logger = get_logger("app")
@@ -50,6 +51,8 @@ async def custom_exception_handler(request: Request, exc: TradingWarningExceptio
         status_code=400,
         content={"error": exc.code, "message": exc.message}
     )
+
+app.include_router(advisory_router)
 
 @app.get("/health")
 async def health_check():
