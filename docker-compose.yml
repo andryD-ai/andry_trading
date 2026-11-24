@@ -1,0 +1,70 @@
+services:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL 16 + TimescaleDB + pgvector Multi-Engine
+  # ----------------------------------------------------------------------------
+  timescaledb:
+    image: timescale/timescaledb-ha:pg16
+    container_name: tw_timescaledb_dev
+    environment:
+      POSTGRES_DB: trading_warning
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      TIMESCALEDB_TELEMETRY: "off"
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d trading_warning"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ----------------------------------------------------------------------------
+  # Redis 7 In-Memory Cache & Streams
+  # ----------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: tw_redis_dev
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata_dev:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # ----------------------------------------------------------------------------
+  # FastAPI Backend (Development mode with hot reload)
+  # ----------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tw_api_dev
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+asyncpg://postgres:postgrespassword@timescaledb:5432/trading_warning
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: dev-insecure-secret-key-for-local-testing-only-32bytes
+      WALLET_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    volumes:
+      - ./src:/app/src
+    ports:
+      - "8000:8000"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata_dev:
+  redisdata_dev:

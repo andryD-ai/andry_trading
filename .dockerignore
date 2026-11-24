@@ -1,0 +1,35 @@
+# Git & IDE
+.git
+.gitignore
+.idea
+.vscode
+*.swp
+*.swo
+
+# Python cache & virtual environments
+__pycache__
+*.py[cod]
+*$py.class
+.venv
+venv
+env
+*.egg-info
+dist
+build
+.pytest_cache
+.coverage
+htmlcov
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+private_keys/
+
+# Database & local data
+*.sqlite
+*.sqlite3
+data/
+backups/
