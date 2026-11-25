@@ -18,6 +18,7 @@ from src.modules.market.router import router as market_router
 from src.modules.settings.router import router as settings_router
 from src.modules.settings.service import TradeSettingsService
 from src.modules.advisory.router import router as advisory_router
+from src.modules.market.watchlist_router import router as watchlist_router
 from src.modules.plan_tracking.router import router as plan_tracking_router
 from src.modules.scraper.router import router as scraper_router
 from src.modules.telegram.router import router as telegram_router, telegram_service
@@ -61,6 +62,23 @@ async def lifespan(app: FastAPI):
         try:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+                # Auto-sync columns for watchlist_items if needed
+                for col_sql in [
+                    "ALTER TABLE watchlist_items ALTER COLUMN symbol TYPE VARCHAR(64);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS token_name VARCHAR(128);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS network VARCHAR(32);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS contract_address VARCHAR(128);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS source_exchange VARCHAR(64);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS cached_price_usd NUMERIC(36, 18);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS cached_change_24h_pct NUMERIC(8, 4);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS volume_24h_usd NUMERIC(36, 18);",
+                    "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS liquidity_usd NUMERIC(36, 18);",
+                ]:
+                    try:
+                        from sqlalchemy import text
+                        await conn.execute(text(col_sql))
+                    except Exception:
+                        pass
             logger.info("database_schema_synced")
 
             # Seed default users & settings
@@ -135,6 +153,7 @@ async def custom_exception_handler(request: Request, exc: TradingWarningExceptio
 app.include_router(web_router)
 app.include_router(auth_router)
 app.include_router(market_router)
+app.include_router(watchlist_router)
 app.include_router(settings_router)
 app.include_router(advisory_router)
 app.include_router(plan_tracking_router)

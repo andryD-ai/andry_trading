@@ -78,7 +78,7 @@ class Watchlist(Base, TimestampMixin):
     is_default: Mapped[bool] = mapped_column(Boolean, default=True)
 
 class WatchlistItem(Base):
-    """Individual coin subscribed in a watchlist."""
+    """Individual coin or meme token subscribed in a watchlist."""
     __tablename__ = "watchlist_items"
     __table_args__ = (
         UniqueConstraint("watchlist_id", "symbol", name="uq_watchlist_symbol"),
@@ -86,7 +86,15 @@ class WatchlistItem(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     watchlist_id: Mapped[int] = mapped_column(Integer, ForeignKey("watchlists.id", ondelete="CASCADE"), nullable=False)
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    token_name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    network: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    contract_address: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    source_exchange: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    cached_price_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
+    cached_change_24h_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), nullable=True)
+    volume_24h_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
+    liquidity_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
     alert_on_breakout: Mapped[bool] = mapped_column(Boolean, default=True)
     alert_on_volume_spike: Mapped[bool] = mapped_column(Boolean, default=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

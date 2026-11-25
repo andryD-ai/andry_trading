@@ -109,6 +109,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span>📊 Biểu Đồ & Sổ Lệnh L2</span>
       </button>
 
+      <button id="mainTabWatchlist" onclick="switchMainTab('WATCHLIST')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="star" class="w-3.5 h-3.5 text-yellow-400"></i>
+        <span>⭐ Watchlist Meme & Coin</span>
+      </button>
+
       <button id="mainTabAccuracy" onclick="switchMainTab('ACCURACY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
         <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-400"></i>
         <span>📈 Theo Dõi Lệnh & Hiệu Suất</span>
@@ -361,6 +366,71 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </aside>
   </main>
 
+  <!-- WATCHLIST & MEME COIN REAL-TIME TRACKER SECTION -->
+  <section id="watchlistSection" class="hidden px-3 pb-4 space-y-3">
+    <div class="bg-panelDark border border-borderDark rounded-lg p-3 space-y-3">
+      <!-- Header -->
+      <div class="flex flex-wrap items-center justify-between pb-2.5 border-b border-borderDark gap-2">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="star" class="w-4 h-4 text-yellow-400"></i>
+          <span class="text-xs font-bold text-white tracking-wide">DANH SÁCH THEO DÕI GIÁ MEME COIN & TIỀN MÃ HÓA REALTIME (OKX, DEXSCREENER & BINANCE)</span>
+        </div>
+        <div class="flex items-center space-x-2">
+          <span class="text-[11px] text-slate-400">Cập nhật: <strong class="text-emerald-400">Liên tục 4s</strong></span>
+          <button onclick="loadWatchlistData()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-2.5 py-1 rounded flex items-center gap-1 font-medium">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Làm Mới Giá</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Add / Search Bar -->
+      <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800 space-y-2">
+        <div class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-indigo-400"></i>
+          <span>Thêm Coin / Meme Mới Vào Danh Sách Theo Dõi:</span>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="text" id="watchlistSearchInput" placeholder="Nhập mã coin (WIF, DOGE, PEPE, PNUT...) hoặc dán Contract Address (CA Solana / Base / ETH)..." class="flex-1 bg-bgDark border border-borderDark rounded px-3 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500">
+          <div class="flex items-center space-x-1.5">
+            <button onclick="quickPreviewQuote()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded border border-slate-700 font-medium">
+              🔍 Tra Cứu Trước
+            </button>
+            <button onclick="addCurrentInputToWatchlist()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-1.5 rounded font-bold flex items-center gap-1 shadow">
+              <span>+ Thêm Vào Watchlist</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Preview Card -->
+        <div id="quotePreviewCard" class="hidden mt-2 p-2.5 rounded bg-slate-950 border border-indigo-900/80 text-xs space-y-1">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+
+      <!-- Watchlist Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs font-mono">
+          <thead class="text-slate-400 bg-slate-900/60 uppercase text-[10px] border-b border-borderDark">
+            <tr>
+              <th class="py-2.5 px-3">Token & Tên</th>
+              <th class="py-2.5 px-2">Nguồn Sàn</th>
+              <th class="py-2.5 px-2">Mạng Lưới / CA</th>
+              <th class="py-2.5 px-2 text-right">Giá Realtime (USD)</th>
+              <th class="py-2.5 px-2 text-right">Biến Động 24h</th>
+              <th class="py-2.5 px-2 text-right">Thanh Khoản (USD)</th>
+              <th class="py-2.5 px-2 text-right">Volume 24h</th>
+              <th class="py-2.5 px-2.5 text-center">Hành Động</th>
+            </tr>
+          </thead>
+          <tbody id="watchlistTableBody" class="divide-y divide-borderDark text-[11px]">
+            <!-- Rendered via JS -->
+            <tr><td colspan="8" class="py-4 text-center text-slate-500">Đang tải danh sách theo dõi...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- ACCURACY REPORT & TRACKED PLANS DASHBOARD SECTION -->
   <section id="accuracyReportSection" class="px-3 pb-4 space-y-3">
     <!-- Top Stats Cards -->
@@ -536,6 +606,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <th class="py-2 px-2">Tốc Độ Bàn Tán</th>
                 <th class="py-2 px-2">Nguồn Bắt Gặp</th>
                 <th class="py-2 px-2">Hạn Lưu Trữ</th>
+                <th class="py-2 px-2 text-right">Theo Dõi</th>
               </tr>
             </thead>
             <tbody id="memeSignalsTableBody" class="divide-y divide-borderDark text-[11px]">
@@ -547,13 +618,35 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       <!-- TAB 3: COMMUNITY DIRECTORY (FORUMS & ALPHA GROUPS) -->
       <div id="scraperTabCommunity" class="hidden space-y-3">
-        <div class="text-[11px] text-slate-400 mb-1 flex items-center justify-between">
-          <span>Hệ thống các Diễn Đàn, Group Telegram Alpha, Subreddit & KOLs Memecoin đang được rà soát liên tục</span>
-          <span class="text-indigo-400 font-semibold flex items-center gap-1">
+        <!-- Recommended Alpha Highlight Banner -->
+        <div class="p-3 rounded-lg bg-gradient-to-r from-indigo-950/90 via-slate-900 to-amber-950/40 border border-indigo-700/60 flex items-start gap-3">
+          <span class="text-xl">💡</span>
+          <div class="text-xs">
+            <div class="font-bold text-amber-300 flex items-center gap-2">
+              <span>Khuyến Nghị Săn Alpha Meme & On-Chain (Top 3 Bắt Đầu):</span>
+              <span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-mono">BẮT BUỘC THEO DÕI</span>
+            </div>
+            <p class="text-slate-300 mt-1 leading-relaxed text-[11px]">
+              Để đón đầu narrative trước khi retail FOMO: <b class="text-emerald-400">1. GMGN.ai</b> (theo dõi ví thông minh, snipe token mới) · <b class="text-cyan-400">2. Birdeye Discord</b> (thảo luận wallet flow, trading setup chất lượng cao) · <b class="text-indigo-300">3. Twitter/X On-Chain Whales</b> (@EmberCN, @0xSunNFT, @ai_9684xtpa, @haze0x).
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderDark pb-2.5">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="text-slate-400 text-[11px] font-medium mr-1">Phân Nhóm:</span>
+            <button onclick="filterCommunityCategory('ALL')" class="comm-cat-btn px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Tất Cả (18)</button>
+            <button onclick="filterCommunityCategory('GROUP_A_ONCHAIN_TOOLS')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm A: On-Chain & Sớm</button>
+            <button onclick="filterCommunityCategory('GROUP_B_GLOBAL_TRADERS')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm B: Trader Quốc Tế</button>
+            <button onclick="filterCommunityCategory('GROUP_C_TWITTER_ALPHA')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm C: Twitter Alpha & Whales</button>
+            <button onclick="filterCommunityCategory('GROUP_D_DISCORD_RESEARCH')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm D: Discord Research</button>
+          </div>
+          <span class="text-indigo-400 font-semibold text-[11px] flex items-center gap-1">
             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            10 Kênh Trọng Điểm Đang Quét 24/7
+            18 Kênh Trọng Điểm Đang Quét 24/7
           </span>
         </div>
+
         <div id="communityDirectoryContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
           <!-- Rendered via JS -->
           <div class="text-slate-500 py-3 text-center col-span-3">Đang tải danh mục cộng đồng...</div>
@@ -759,6 +852,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       await loadMacroNews();
       await loadMemeSignals();
       await loadStorageStats();
+      await loadWatchlistData();
 
       // Periodic auto-refreshes
       setInterval(loadMarketData, 5000);
@@ -771,6 +865,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setInterval(loadTrackedPlans, 15000);
       setInterval(loadMacroNews, 20000);
       setInterval(loadMemeSignals, 20000);
+      setInterval(loadWatchlistData, 4000);
 
       // Start on compact Terminal tab
       switchMainTab('TERMINAL');
@@ -1161,6 +1256,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const tabConfig = {
         'TERMINAL': { id: 'mainTabTerminal', activeColor: 'bg-indigo-600 text-white font-bold shadow' },
+        'WATCHLIST': { id: 'mainTabWatchlist', activeColor: 'bg-yellow-600 text-white font-bold shadow' },
         'ACCURACY': { id: 'mainTabAccuracy', activeColor: 'bg-emerald-600 text-white font-bold shadow' },
         'MACRO': { id: 'mainTabMacro', activeColor: 'bg-cyan-600 text-white font-bold shadow' },
         'MEME': { id: 'mainTabMeme', activeColor: 'bg-amber-600 text-white font-bold shadow' },
@@ -1181,18 +1277,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const terminalEl = document.getElementById('mainSectionTerminal');
       const layersToolbarEl = document.getElementById('terminalLayersToolbar');
+      const watchlistEl = document.getElementById('watchlistSection');
       const accuracyEl = document.getElementById('accuracyReportSection');
       const scraperEl = document.getElementById('scraperCenterSection');
 
       if (tab === 'TERMINAL') {
         if (terminalEl) terminalEl.style.display = 'flex';
         if (layersToolbarEl) layersToolbarEl.style.display = 'flex';
+        if (watchlistEl) watchlistEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
         setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 60);
+      } else if (tab === 'WATCHLIST') {
+        if (terminalEl) terminalEl.style.display = 'none';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (watchlistEl) watchlistEl.style.display = 'block';
+        if (accuracyEl) accuracyEl.style.display = 'none';
+        if (scraperEl) scraperEl.style.display = 'none';
+        loadWatchlistData();
       } else if (tab === 'ACCURACY') {
         if (terminalEl) terminalEl.style.display = 'none';
         if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (watchlistEl) watchlistEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'block';
         if (scraperEl) scraperEl.style.display = 'none';
         loadAccuracyReport();
@@ -1201,6 +1307,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         // Scraper Sub-sections: MACRO | MEME | COMMUNITY | RETENTION
         if (terminalEl) terminalEl.style.display = 'none';
         if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (watchlistEl) watchlistEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'block';
         switchScraperTab(tab);
@@ -1440,7 +1547,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const d = await resp.json();
         const tbody = document.getElementById('memeSignalsTableBody');
         if (!d.signals || d.signals.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500">Chưa bắt được tín hiệu Meme token nào phù hợp</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-slate-500">Chưa bắt được tín hiệu Meme token nào phù hợp</td></tr>';
           return;
         }
 
@@ -1458,6 +1565,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <td class="py-2.5 px-2 text-bullGreen font-bold">+${s.velocity_pct}%</td>
               <td class="py-2.5 px-2 text-slate-400 text-[10px]">${s.source_platform}</td>
               <td class="py-2.5 px-2 font-mono text-slate-400 text-[10px]">Còn ${s.days_until_purge} ngày</td>
+              <td class="py-2.5 px-2 text-right">
+                <button onclick="quickAddMemeToWatchlist('${s.contract_address || s.token_symbol}')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800 text-[10px] font-semibold flex items-center gap-0.5 ml-auto">
+                  ⭐ + Watchlist
+                </button>
+              </td>
             </tr>
           `;
         }).join('');
@@ -1466,54 +1578,101 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    let cachedCommunities = [];
+    let currentCommunityCat = 'ALL';
+
+    function filterCommunityCategory(cat) {
+      currentCommunityCat = cat;
+      document.querySelectorAll('.comm-cat-btn').forEach(b => {
+        b.className = 'comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]';
+      });
+      if (event && event.target) {
+        event.target.className = 'comm-cat-btn px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]';
+      }
+      renderCommunityDirectory();
+    }
+
+    function renderCommunityDirectory() {
+      const container = document.getElementById('communityDirectoryContainer');
+      if (!cachedCommunities || cachedCommunities.length === 0) {
+        container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-3">Chưa có danh mục cộng đồng nào</div>';
+        return;
+      }
+
+      let filtered = cachedCommunities;
+      if (currentCommunityCat !== 'ALL') {
+        filtered = cachedCommunities.filter(c => c.category === currentCommunityCat);
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-3">Không có kênh nào trong phân mục này</div>';
+        return;
+      }
+
+      const platBadges = {
+        'TELEGRAM': '<span class="badge-pill bg-sky-950 text-sky-400 border border-sky-800">✈️ Telegram</span>',
+        'REDDIT': '<span class="badge-pill bg-orange-950 text-orange-400 border border-orange-800">🔴 Reddit</span>',
+        '4CHAN': '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🍀 4chan /biz/</span>',
+        'TWITTER': '<span class="badge-pill bg-slate-800 text-slate-200 border border-slate-600">🐦 Twitter/X</span>',
+        'DISCORD': '<span class="badge-pill bg-indigo-950 text-indigo-400 border border-indigo-800">👾 Discord</span>',
+        'FARCASTER': '<span class="badge-pill bg-purple-950 text-purple-400 border border-purple-800">🟣 Farcaster</span>'
+      };
+
+      container.innerHTML = filtered.map(c => {
+        const badge = platBadges[c.platform] || `<span class="badge-pill bg-slate-800 text-slate-300">${c.platform}</span>`;
+        const tagsHtml = (c.tags || []).map(t => `<span class="text-[9px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">${t}</span>`).join(' ');
+        
+        const priorityColor = (c.priority && c.priority.includes('🔥'))
+          ? 'bg-rose-950/80 text-rose-300 border-rose-800'
+          : (c.priority && c.priority.includes('⭐'))
+            ? 'bg-amber-950/80 text-amber-300 border-amber-800'
+            : 'bg-slate-800 text-slate-300 border-slate-700';
+
+        return `
+          <div class="p-3.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-indigo-600/60 transition flex flex-col justify-between space-y-2.5 shadow-sm">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-1.5">
+                  ${badge}
+                  ${c.rating ? `<span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 text-[10px] font-bold">⭐ ${c.rating}</span>` : ''}
+                </div>
+                ${c.priority ? `<span class="px-2 py-0.5 rounded border text-[9px] font-bold uppercase ${priorityColor}">${c.priority}</span>` : ''}
+              </div>
+              
+              <div class="font-bold text-white text-xs line-clamp-1">${c.name}</div>
+              <div class="flex items-center justify-between text-[10px] mt-0.5">
+                <span class="text-cyan-400 font-mono">${c.handle}</span>
+                <span class="text-slate-400 font-mono">${c.members || ''}</span>
+              </div>
+              
+              ${c.chains ? `<div class="text-[10px] text-amber-400/90 font-medium mt-1">🌐 Hệ: ${c.chains}</div>` : ''}
+              <p class="text-[11px] text-slate-300 mt-1.5 leading-relaxed line-clamp-2">${c.focus}</p>
+              
+              <div class="text-[10px] text-slate-500 mt-1 flex items-center justify-between">
+                <span>Tốc độ: <span class="text-indigo-300">${c.speed}</span></span>
+              </div>
+              <div class="flex flex-wrap gap-1 mt-2">${tagsHtml}</div>
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-1">
+              <a href="${c.url}" target="_blank" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-indigo-300 hover:text-indigo-200 flex items-center gap-1 border border-slate-700 font-medium">
+                <span>Mở Nền Tảng</span> ↗
+              </a>
+              <button onclick="viewSignalsFromCommunity('${c.platform}')" class="px-2.5 py-1 rounded bg-indigo-900/70 hover:bg-indigo-800 text-indigo-200 text-[10px] font-medium border border-indigo-700 flex items-center gap-1">
+                <span>⚡ Xem Tín Hiệu</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     async function loadCommunityDirectory() {
       try {
         const resp = await fetch('/api/v1/scraper/community_directory');
         const d = await resp.json();
-        const container = document.getElementById('communityDirectoryContainer');
-        if (!d.communities || d.communities.length === 0) {
-          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-3">Chưa có danh mục cộng đồng nào</div>';
-          return;
-        }
-
-        const platBadges = {
-          'TELEGRAM': '<span class="badge-pill bg-sky-950 text-sky-400 border border-sky-800">✈️ Telegram</span>',
-          'REDDIT': '<span class="badge-pill bg-orange-950 text-orange-400 border border-orange-800">🔴 Reddit</span>',
-          '4CHAN': '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🍀 4chan /biz/</span>',
-          'TWITTER': '<span class="badge-pill bg-slate-800 text-slate-200 border border-slate-600">🐦 Twitter/X</span>',
-          'DISCORD': '<span class="badge-pill bg-indigo-950 text-indigo-400 border border-indigo-800">👾 Discord</span>',
-          'FARCASTER': '<span class="badge-pill bg-purple-950 text-purple-400 border border-purple-800">🟣 Farcaster</span>'
-        };
-
-        container.innerHTML = d.communities.map(c => {
-          const badge = platBadges[c.platform] || `<span class="badge-pill bg-slate-800 text-slate-300">${c.platform}</span>`;
-          const tagsHtml = (c.tags || []).map(t => `<span class="text-[9px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">${t}</span>`).join(' ');
-
-          return `
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-indigo-600/60 transition flex flex-col justify-between space-y-2">
-              <div>
-                <div class="flex items-center justify-between mb-1.5">
-                  ${badge}
-                  <span class="text-[10px] text-emerald-400 font-mono font-medium">${c.members}</span>
-                </div>
-                <div class="font-bold text-white text-xs line-clamp-1">${c.name}</div>
-                <div class="text-[10px] text-cyan-400 font-mono mt-0.5">${c.handle}</div>
-                <p class="text-[11px] text-slate-300 mt-1.5 line-clamp-2">${c.focus}</p>
-                <div class="text-[10px] text-slate-500 mt-1">Tốc độ: <span class="text-amber-300">${c.speed}</span></div>
-                <div class="flex flex-wrap gap-1 mt-2">${tagsHtml}</div>
-              </div>
-
-              <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-1">
-                <a href="${c.url}" target="_blank" class="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5">
-                  <span>Mở Kênh</span> ↗
-                </a>
-                <button onclick="viewSignalsFromCommunity('${c.platform}')" class="px-2 py-1 rounded bg-indigo-900/60 hover:bg-indigo-800 text-indigo-200 text-[10px] font-medium border border-indigo-700">
-                  Xem Tín Hiệu Token
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
+        cachedCommunities = d.communities || [];
+        renderCommunityDirectory();
       } catch (e) {
         console.error('loadCommunityDirectory error', e);
       }
@@ -1583,6 +1742,150 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     async function purgeByDays() {
       const days = parseInt(document.getElementById('customPurgeDays').value) || 3;
       await quickPurgeDays(days);
+    }
+
+    // WATCHLIST & REAL-TIME MEME COIN LOGIC (OKX, DEXSCREENER, BINANCE)
+    async function loadWatchlistData() {
+      try {
+        const resp = await fetch('/api/v1/watchlist');
+        const data = await resp.json();
+        const tbody = document.getElementById('watchlistTableBody');
+        if (!data.items || data.items.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-slate-500">Chưa có coin hoặc meme token nào trong danh sách theo dõi</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = data.items.map(item => {
+          const isPos = item.change_24h_pct >= 0;
+          const changeSign = isPos ? '+' : '';
+          const changeColor = isPos ? 'text-bullGreen' : 'text-bearRed';
+          const exchangeBadge = item.source_exchange && item.source_exchange.includes('OKX') ?
+            '<span class="badge-pill bg-sky-950 text-sky-300 border border-sky-700 font-bold">OKX SPOT</span>' :
+            (item.source_exchange && item.source_exchange.includes('DEX') ?
+              `<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-700 font-bold">${item.source_exchange}</span>` :
+              `<span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">${item.source_exchange || 'BINANCE'}</span>`);
+
+          const caDisplay = item.contract_address ?
+            `<div class="flex items-center space-x-1"><span class="text-indigo-400 font-mono text-[10px]">${item.contract_address.substring(0, 6)}...${item.contract_address.substring(item.contract_address.length - 4)}</span><button onclick="navigator.clipboard.writeText('${item.contract_address}'); alert('Đã sao chép CA: ${item.contract_address}');" class="text-slate-400 hover:text-white" title="Sao chép CA">📋</button></div>` :
+            '<span class="text-slate-500 text-[10px] italic">CEX Token</span>';
+
+          const formattedPrice = item.price_usd >= 1 ? `$${item.price_usd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})}` :
+            (item.price_usd >= 0.0001 ? `$${item.price_usd.toFixed(6)}` : `$${item.price_usd.toFixed(9)}`);
+
+          return `
+            <tr class="hover:bg-slate-800/40 transition">
+              <td class="py-2.5 px-3">
+                <div class="font-bold text-white text-xs">${item.symbol}</div>
+                <div class="text-[10px] text-slate-400">${item.token_name || ''}</div>
+              </td>
+              <td class="py-2.5 px-2">${exchangeBadge}</td>
+              <td class="py-2.5 px-2">
+                <div class="badge-pill bg-slate-900 text-slate-300 border border-slate-700 text-[10px] mb-0.5 inline-block">${item.network || 'CRYPTO'}</div>
+                ${caDisplay}
+              </td>
+              <td class="py-2.5 px-2 text-right font-mono font-bold text-white">${formattedPrice}</td>
+              <td class="py-2.5 px-2 text-right font-mono font-bold ${changeColor}">${changeSign}${item.change_24h_pct}%</td>
+              <td class="py-2.5 px-2 text-right font-mono text-slate-300 text-[10px]">${item.liquidity_usd ? '$' + (item.liquidity_usd / 1000).toFixed(0) + 'K' : '--'}</td>
+              <td class="py-2.5 px-2 text-right font-mono text-slate-300 text-[10px]">${item.volume_24h_usd ? '$' + (item.volume_24h_usd / 1000).toFixed(0) + 'K' : '--'}</td>
+              <td class="py-2.5 px-2.5 text-center">
+                <div class="flex items-center justify-center space-x-1">
+                  <button onclick="openChartForWatchlist('${item.symbol}')" class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700 hover:bg-indigo-900 text-[10px] font-medium" title="Xem biểu đồ nến">📈 Chart</button>
+                  <button onclick="removeWatchlistItem('${item.symbol}')" class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 hover:bg-rose-900 text-[10px]" title="Xóa khỏi theo dõi">🗑️</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('loadWatchlistData error', err);
+      }
+    }
+
+    async function quickPreviewQuote() {
+      const q = document.getElementById('watchlistSearchInput').value.trim();
+      if (!q) {
+        alert('Vui lòng nhập mã coin hoặc dán địa chỉ Contract Address (CA)');
+        return;
+      }
+      const card = document.getElementById('quotePreviewCard');
+      card.innerHTML = '<div class="text-slate-400 py-2 text-center">Đang tra cứu giá trên OKX, DexScreener & Binance...</div>';
+      card.classList.remove('hidden');
+
+      try {
+        const resp = await fetch(`/api/v1/watchlist/quote?query=${encodeURIComponent(q)}`);
+        if (!resp.ok) {
+          card.innerHTML = `<div class="text-rose-400 py-1">Không tìm thấy dữ liệu cho "${q}". Vui lòng kiểm tra lại mã hoặc CA.</div>`;
+          return;
+        }
+        const data = await resp.json();
+        const t = data.quote;
+        const isPos = t.change_24h_pct >= 0;
+        card.innerHTML = `
+          <div class="flex items-center justify-between pb-1 border-b border-indigo-900/60">
+            <div class="flex items-center space-x-2">
+              <span class="font-bold text-white text-sm">${t.symbol}</span>
+              <span class="text-slate-300 text-xs">(${t.token_name})</span>
+              <span class="badge-pill bg-sky-950 text-sky-300 border border-sky-700">${t.source_exchange}</span>
+              <span class="badge-pill bg-slate-800 text-slate-300">${t.network}</span>
+            </div>
+            <div class="font-mono text-xs font-bold text-white">
+              Giá: $${t.price_usd} <span class="${isPos ? 'text-bullGreen' : 'text-bearRed'}">(${isPos ? '+' : ''}${t.change_24h_pct}%)</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+            <span>Thanh khoản: <strong class="text-slate-200">$${(t.liquidity_usd || 0).toLocaleString()}</strong> • Vol 24h: <strong class="text-slate-200">$${(t.volume_24h_usd || 0).toLocaleString()}</strong></span>
+            ${t.contract_address ? `<span class="font-mono text-indigo-400">CA: ${t.contract_address.substring(0, 8)}...</span>` : ''}
+          </div>
+        `;
+      } catch (err) {
+        card.innerHTML = `<div class="text-rose-400 py-1">Lỗi tra cứu: ${err.message}</div>`;
+      }
+    }
+
+    async function addCurrentInputToWatchlist() {
+      const q = document.getElementById('watchlistSearchInput').value.trim();
+      if (!q) {
+        alert('Vui lòng nhập mã token hoặc dán Contract Address!');
+        return;
+      }
+      await quickAddMemeToWatchlist(q);
+      document.getElementById('watchlistSearchInput').value = '';
+      document.getElementById('quotePreviewCard').classList.add('hidden');
+    }
+
+    async function quickAddMemeToWatchlist(queryOrCa) {
+      try {
+        const resp = await fetch('/api/v1/watchlist/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: queryOrCa })
+        });
+        const res = await resp.json();
+        alert(res.message || 'Đã thêm vào danh sách theo dõi!');
+        loadWatchlistData();
+      } catch (err) {
+        alert('Lỗi: ' + err.message);
+      }
+    }
+
+    async function removeWatchlistItem(target) {
+      if (!confirm(`Xác nhận xóa ${target} khỏi danh sách theo dõi?`)) return;
+      try {
+        const resp = await fetch(`/api/v1/watchlist/${encodeURIComponent(target)}`, {
+          method: 'DELETE'
+        });
+        const res = await resp.json();
+        alert(res.message || 'Đã xóa thành công!');
+        loadWatchlistData();
+      } catch (err) {
+        alert('Lỗi: ' + err.message);
+      }
+    }
+
+    function openChartForWatchlist(symbol) {
+      const cleanSym = symbol.startsWith('$') ? `${symbol.substring(1)}/USDT` : symbol;
+      changeSymbol(cleanSym);
+      switchMainTab('TERMINAL');
     }
 
     function changeSymbol(newSym) {
