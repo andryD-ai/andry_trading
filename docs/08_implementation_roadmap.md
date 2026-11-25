@@ -9,19 +9,18 @@ Lộ trình được chia làm 7 giai đoạn nối tiếp nhau, đảm bảo m�
 
 ```mermaid
 gantt
-    title Lộ trình Triển khai AI Trading Platform
+    title Lộ trình Triển khai AI Trading Platform (Cập nhật Thực tế)
     dateFormat  YYYY-MM-DD
-    section Phase 0 & 1
-    Phase 0: Research & Foundation       :done, p0, 2026-11-24, 7d
-    Phase 1: MVP Core (Data & Paper)    :active, p1, after p0, 18d
-    section Phase 2 & 3
-    Phase 2: Market Intelligence & News :p2, after p1, 15d
-    Phase 3: AI & Quant Models          :p3, after p2, 15d
-    section Phase 4 & 5
-    Phase 4: Trading & Risk Integration :p4, after p3, 15d
-    Phase 5: Realtime & Dashboard       :p5, after p4, 15d
-    section Phase 6
-    Phase 6: Optimization & Scaling     :p6, after p5, 15d
+    section Đã hoàn thành (Done)
+    Phase 0: Research & Foundation       :done, p0, 2026-11-24, 2d
+    Phase 1: Market Feeds & L2 Depth     :done, p1, 2026-11-24, 2d
+    Phase 2: Scrapers & 5-Day Retention  :done, p2, 2026-11-25, 2d
+    Phase 3: AI Dual-Scenario & Planner  :done, p3, 2026-11-25, 2d
+    Phase 5: Realtime Dashboard & Settings:done, p5, 2026-11-25, 2d
+    Phase 5b: Meme Radar & Anti-Wick     :done, p5b, 2026-11-25, 2d
+    section Đang triển khai / Kế tiếp
+    Phase 4: Paper Trading & Risk Engine :active, p4, 2026-11-26, 7d
+    Phase 6: Exchange Execution & Audit  :p6, after p4, 7d
 ```
 
 ---

@@ -83,3 +83,32 @@ class TelegramBotService:
         self._is_running = False
         if self._polling_task and not self._polling_task.done():
             self._polling_task.cancel()
+
+    async def broadcast_alert(
+        self,
+        text: str,
+        reply_markup: Optional[Dict[str, Any]] = None,
+        parse_mode: str = "HTML",
+    ) -> bool:
+        """Send an urgent investment warning or plan alert to the configured Telegram admin."""
+        if not self.client.is_configured:
+            logger.info("telegram_broadcast_skipped_bot_unconfigured")
+            return False
+
+        admin_chat_id = settings.telegram_admin_chat_id
+        if not admin_chat_id:
+            logger.info("telegram_broadcast_skipped_no_admin_chat_id")
+            return False
+
+        try:
+            res = await self.client.send_message(
+                chat_id=admin_chat_id,
+                text=text,
+                reply_markup=reply_markup,
+                parse_mode=parse_mode,
+            )
+            logger.info("telegram_broadcast_sent_successfully", chat_id=admin_chat_id)
+            return bool(res)
+        except Exception as exc:
+            logger.warning("telegram_broadcast_failed", error=str(exc))
+            return False

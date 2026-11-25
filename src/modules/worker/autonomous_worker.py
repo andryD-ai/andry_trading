@@ -1,12 +1,15 @@
 """Autonomous background worker executing price evaluations, plan lifecycle tracking,
 and periodic AI forecasting with dynamic settings stored in database."""
 import asyncio
+import time
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 import httpx
+from sqlalchemy import select, desc
 
 from src.core.logging import get_logger
 from src.database.session import async_session_factory
+from src.database.models import MemeSocialSignal, MarketIntelligenceArticle
 from src.modules.settings.service import TradeSettingsService
 from src.modules.plan_tracking.service import PlanTrackingService
 from src.modules.advisory.service import AdvisoryService
@@ -22,11 +25,18 @@ class AutonomousTradingWorker:
         self._is_running = False
         self._scan_task: Optional[asyncio.Task] = None
         self._predict_task: Optional[asyncio.Task] = None
+        self._radar_task: Optional[asyncio.Task] = None
         self.advisory_service = AdvisoryService()
+
+        # Cooldown tracker (symbol -> timestamp) to avoid re-alerting within cooldown window (e.g. 2 hours)
+        self._alert_cooldown_tracker: Dict[str, float] = {}
+        # In-memory buffer storing recent broadcasted alerts for UI display and REST API
+        self.recent_broadcasted_alerts: List[Dict[str, Any]] = []
 
         # Default fallback intervals (in seconds)
         self.default_scan_interval = 30  # Scan open plans every 30 seconds
         self.default_predict_interval = 3600  # Generate fresh plans every 1 hour (3600s)
+        self.default_radar_interval = 60  # Scan for new market opportunities every 60 seconds
 
     async def _get_worker_setting(self, key: str, default_val: Any) -> Any:
         """Fetch dynamic interval configuration from database trade_settings."""
@@ -40,6 +50,28 @@ class AutonomousTradingWorker:
             logger.debug("worker_setting_fetch_fallback", key=key, error=str(exc))
         return default_val
 
+    def _upsert_recent_alert(self, alert_record: Dict[str, Any]):
+        """Upsert alert record by symbol so 1 coin only has 1 active alert on the Dashboard."""
+        sym = alert_record.get("symbol")
+        existing_idx = None
+        for idx, a in enumerate(self.recent_broadcasted_alerts):
+            if a.get("symbol") == sym:
+                existing_idx = idx
+                break
+
+        if existing_idx is not None:
+            # Modify existing alert in-place rather than creating duplicate
+            old_alert = self.recent_broadcasted_alerts.pop(existing_idx)
+            old_alert.update(alert_record)
+            old_alert["is_updated"] = True
+            self.recent_broadcasted_alerts.insert(0, old_alert)
+            logger.info("opportunity_radar_alert_modified_in_place", symbol=sym)
+        else:
+            self.recent_broadcasted_alerts.insert(0, alert_record)
+
+        if len(self.recent_broadcasted_alerts) > 30:
+            self.recent_broadcasted_alerts.pop()
+
     async def start(self):
         """Start the autonomous worker tasks."""
         if self._is_running:
@@ -50,6 +82,7 @@ class AutonomousTradingWorker:
         logger.info("autonomous_trading_worker_started")
         self._scan_task = asyncio.create_task(self._run_price_and_plan_monitor_loop())
         self._predict_task = asyncio.create_task(self._run_periodic_prediction_loop())
+        self._radar_task = asyncio.create_task(self._run_market_opportunity_radar_loop())
 
     def stop(self):
         """Stop worker tasks."""
@@ -58,6 +91,8 @@ class AutonomousTradingWorker:
             self._scan_task.cancel()
         if self._predict_task:
             self._predict_task.cancel()
+        if self._radar_task:
+            self._radar_task.cancel()
         logger.info("autonomous_trading_worker_stopped")
 
     async def _run_price_and_plan_monitor_loop(self):
@@ -103,6 +138,167 @@ class AutonomousTradingWorker:
                 logger.error("worker_periodic_prediction_error", error=str(exc))
                 await asyncio.sleep(30)
 
+    async def _run_market_opportunity_radar_loop(self):
+        """Loop 3: Continuously scans for high-conviction investment opportunities (Meme Breakouts & Whale Flows) and alerts the user."""
+        logger.info("worker_opportunity_radar_loop_active")
+        # Initial small delay to let scraper/db initialize
+        await asyncio.sleep(6)
+
+        while self._is_running:
+            try:
+                enabled = await self._get_worker_setting("worker.enabled", "true")
+                radar_enabled = await self._get_worker_setting("worker.radar_enabled", "true")
+
+                if str(enabled).lower() in ["true", "1", "yes"] and str(radar_enabled).lower() in ["true", "1", "yes"]:
+                    await self._scan_and_alert_market_opportunities()
+
+                # Dynamic radar interval (default 60s)
+                interval_sec = int(float(await self._get_worker_setting("worker.radar_interval_seconds", self.default_radar_interval)))
+                await asyncio.sleep(max(interval_sec, 15))
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("worker_opportunity_radar_error", error=str(exc))
+                await asyncio.sleep(20)
+
+    async def _scan_and_alert_market_opportunities(self):
+        """Evaluate fresh meme signals and onchain CEX flows, formulate plans, and send warnings."""
+        now_ts = time.time()
+        cooldown_seconds = 7200  # 2 hours cooldown per coin to avoid spam
+
+        async with async_session_factory() as session:
+            # 1. Scan Top Meme Breakout Tokens
+            stmt_meme = select(MemeSocialSignal).where(
+                MemeSocialSignal.is_high_value.is_(True),
+                MemeSocialSignal.hype_score >= 80,
+                MemeSocialSignal.contract_address.isnot(None),
+            ).order_by(desc(MemeSocialSignal.detected_at)).limit(3)
+            res_meme = await session.execute(stmt_meme)
+            top_memes = res_meme.scalars().all()
+
+            for m in top_memes:
+                sym_key = f"MEME:{m.token_symbol.upper()}"
+                last_alerted = self._alert_cooldown_tracker.get(sym_key, 0.0)
+                if (now_ts - last_alerted) < cooldown_seconds:
+                    continue  # Cooldown active
+
+                try:
+                    plan = await self.advisory_service.generate_investment_plan(
+                        symbol=m.token_symbol,
+                        asset_class="MEME_COIN",
+                        contract_address=m.contract_address,
+                        session=session,
+                    )
+
+                    alert_record = {
+                        "id": f"alert_meme_{m.id}_{int(now_ts)}",
+                        "symbol": plan["symbol"],
+                        "token_name": plan.get("token_name") or m.token_name,
+                        "action": plan.get("action", "BUY"),
+                        "asset_class": "MEME",
+                        "execution_strategy": "FAST_SNIPING",
+                        "current_price": plan["current_price"],
+                        "entry_range": f"${plan['entry_low']} - ${plan['entry_high']}",
+                        "take_profit_1": plan["take_profit_1"],
+                        "take_profit_2": plan.get("take_profit_2"),
+                        "take_profit_3": plan.get("take_profit_3"),
+                        "stop_loss": plan["stop_loss"],
+                        "risk_reward_ratio": plan["risk_reward_ratio"],
+                        "suggested_allocation_pct": plan["suggested_allocation_pct"],
+                        "invalidation_condition": plan["invalidation_condition"],
+                        "trigger_headline": f"Hype Score {m.hype_score}/100 từ {m.source_platform}",
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "plan_payload": plan,
+                    }
+
+                    # Upsert to recent in-memory alerts by symbol (modifies existing alert if present)
+                    self._upsert_recent_alert(alert_record)
+
+                    # Record cooldown
+                    self._alert_cooldown_tracker[sym_key] = now_ts
+
+                    # Send Telegram Alert
+                    price_dec = 8 if plan["current_price"] < 0.001 else 6
+                    tg_msg = (
+                        f"🚨 <b>[CẢNH BÁO TÍN HIỆU MEME ĐẦU TƯ: {plan['symbol']}]</b> 🚀\n\n"
+                        f"• Tên token: <b>{m.token_name}</b> ({m.network})\n"
+                        f"• Chiến lược: ⚡ <b>FAST SNIPING (MOONSHOT)</b>\n"
+                        f"• Động lượng Hype: <b>{m.hype_score}/100</b> (+{m.velocity_pct}% volume)\n"
+                        f"• Contract Address: <code>{m.contract_address}</code>\n"
+                        f"• Giá Realtime: <b>${plan['current_price']:.{price_dec}f}</b>\n\n"
+                        f"🎯 <b>KẾ HOẠCH ĐẦU TƯ & CHỐT LỜI ĐỀ XUẤT:</b>\n"
+                        f"• Vùng gom Entry: <b>${plan['entry_low']} - ${plan['entry_high']}</b>\n"
+                        f"• Chốt lời TP1 (+50%): <b>${plan['take_profit_1']}</b> <i>(Thu hồi vốn gốc)</i>\n"
+                        f"• Chốt lời TP2 (2x): <b>${plan.get('take_profit_2')}</b>\n"
+                        f"• Chốt lời TP3 (Moonbag): <b>${plan.get('take_profit_3')}</b>\n"
+                        f"• Cắt lỗ cứng (SL): <b>${plan['stop_loss']}</b> (R:R 1:{plan['risk_reward_ratio']})\n"
+                        f"• Phân bổ an toàn: <b>{plan['suggested_allocation_pct']}% NAV</b>\n\n"
+                        f"⚠️ <i>Điều kiện hủy kèo: {plan['invalidation_condition']}</i>\n\n"
+                        f"👉 <i>Đăng nhập Dashboard để duyệt đặt lệnh hoặc xem biểu đồ trực tiếp!</i>"
+                    )
+                    await telegram_service.broadcast_alert(tg_msg)
+                    logger.info("opportunity_radar_meme_alerted", symbol=m.token_symbol, hype=m.hype_score)
+
+                except Exception as exc:
+                    logger.warning("opportunity_radar_meme_failed", symbol=m.token_symbol, error=str(exc))
+
+            # 2. Scan High-Impact On-chain CEX Whale Flows
+            stmt_flow = select(MarketIntelligenceArticle).where(
+                MarketIntelligenceArticle.category == "ONCHAIN_FLOW",
+                MarketIntelligenceArticle.impact_level == "HIGH",
+            ).order_by(desc(MarketIntelligenceArticle.published_at)).limit(2)
+            res_flow = await session.execute(stmt_flow)
+            top_flows = res_flow.scalars().all()
+
+            for flow in top_flows:
+                flow_sym = flow.symbols_mentioned.split(",")[0].strip().upper() if flow.symbols_mentioned else "BTC"
+                if flow_sym in ["USDT", "USDC", "USD", "DAI", "FDUSD"]:
+                    flow_sym = "BTC"
+                pair_sym = f"{flow_sym}/USDT" if not flow_sym.endswith("/USDT") else flow_sym
+                # Cooldown tracked by pair_sym so 1 coin in a short timeframe is only alerted/updated once
+                sym_key = f"FLOW:{pair_sym}"
+
+                last_alerted = self._alert_cooldown_tracker.get(sym_key, 0.0)
+                if (now_ts - last_alerted) < cooldown_seconds:
+                    continue  # Cooldown active
+
+                try:
+                    plan = await self.advisory_service.generate_investment_plan(
+                        symbol=pair_sym,
+                        asset_class="MAINSTREAM_ALTCOIN",
+                        session=session,
+                    )
+
+                    alert_record = {
+                        "id": f"alert_flow_{flow.id}_{int(now_ts)}",
+                        "symbol": plan["symbol"],
+                        "token_name": flow_sym,
+                        "action": plan.get("action", "BUY"),
+                        "asset_class": "MAINSTREAM",
+                        "execution_strategy": plan.get("execution_strategy", "SWING_TRADE"),
+                        "current_price": plan["current_price"],
+                        "entry_range": f"${plan['entry_low']} - ${plan['entry_high']}",
+                        "take_profit_1": plan["take_profit_1"],
+                        "take_profit_2": plan.get("take_profit_2"),
+                        "take_profit_3": plan.get("take_profit_3"),
+                        "stop_loss": plan["stop_loss"],
+                        "risk_reward_ratio": plan["risk_reward_ratio"],
+                        "suggested_allocation_pct": plan["suggested_allocation_pct"],
+                        "invalidation_condition": plan["invalidation_condition"],
+                        "trigger_headline": flow.title,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "plan_payload": plan,
+                    }
+
+                    # Upsert to recent in-memory alerts by symbol (modifies existing alert if present)
+                    self._upsert_recent_alert(alert_record)
+
+                    self._alert_cooldown_tracker[sym_key] = now_ts
+                    logger.info("opportunity_radar_flow_captured_dashboard_only", symbol=pair_sym, title=flow.title)
+
+                except Exception as exc:
+                    logger.warning("opportunity_radar_flow_failed", symbol=pair_sym, error=str(exc))
+
     async def _evaluate_open_plans(self):
         """Fetch current prices for tracked symbols and update execution, TP/SL, and Expiry."""
         async with async_session_factory() as session:
@@ -134,38 +330,46 @@ class AutonomousTradingWorker:
 
             for sym in symbols:
                 try:
-                    # Run full advisory pipeline with Technical, Sentiment, and News
-                    adv = await self.advisory_service.analyze_coin(symbol=sym, timeframe="1h")
-                    bull = adv.get("bullish_opportunity", {})
-                    bear = adv.get("downside_risks", {})
-                    reasoning = adv.get("reasoning", {}) or {}
-                    curr_p = float(adv.get("current_price", 0.0))
-
-                    if curr_p <= 0 or not bull:
+                    # Generate institutional-grade investment plan with dynamic direction & proper geometry
+                    plan_data = await self.advisory_service.generate_investment_plan(
+                        symbol=sym,
+                        asset_class="MAINSTREAM_ALTCOIN",
+                        timeframe="1h",
+                        session=session,
+                    )
+                    curr_p = float(plan_data.get("current_price", 0.0))
+                    if curr_p <= 0:
                         continue
 
                     # Create and track plan
                     plan = await service.create_plan(
                         symbol=sym,
-                        title=f"Kế Hoạch Tự Động {sym} (Chu kỳ {datetime.now(timezone.utc).strftime('%H:%M')})",
+                        title=f"Kế Hoạch Tự Động {sym} ({plan_data.get('execution_strategy')})",
                         initial_price=curr_p,
-                        entry_low=float(bull.get("entry_low", curr_p * 0.99)),
-                        entry_high=float(bull.get("entry_high", curr_p * 1.002)),
-                        take_profit_1=float(bull.get("target_tp1", curr_p * 1.03)),
-                        take_profit_2=float(bull.get("target_tp2", curr_p * 1.05)),
-                        stop_loss=float(bear.get("mandatory_stop_loss", curr_p * 0.97)),
-                        invalidation_price=float(bear.get("invalidation_price", curr_p * 0.985)),
-                        direction="BULLISH",
+                        entry_low=float(plan_data["entry_low"]),
+                        entry_high=float(plan_data["entry_high"]),
+                        take_profit_1=float(plan_data["take_profit_1"]),
+                        take_profit_2=float(plan_data["take_profit_2"]) if plan_data.get("take_profit_2") else None,
+                        take_profit_3=float(plan_data["take_profit_3"]) if plan_data.get("take_profit_3") else None,
+                        stop_loss=float(plan_data["stop_loss"]),
+                        invalidation_price=float(plan_data["invalidation_price"]),
+                        direction=plan_data.get("direction", "BULLISH"),
                         timeframe="1h",
                         expires_in_hours=expires_hrs,
-                        risk_reward_ratio=float(bull.get("risk_reward_ratio", 2.2)),
-                        thesis=bull.get("thesis", "Tín hiệu xu hướng định lượng AI kết hợp"),
-                        technical_reason=reasoning.get("technical_reason"),
-                        sentiment_reason=reasoning.get("sentiment_reason"),
-                        news_catalyst_reason=reasoning.get("news_catalyst_reason"),
-                        news_sources_cited=", ".join(reasoning.get("sources_cited", ["CoinDesk", "CoinTelegraph"])),
+                        risk_reward_ratio=float(plan_data.get("risk_reward_ratio", 2.2)),
+                        thesis=plan_data.get("bullish_thesis") or "Tín hiệu xu hướng định lượng AI kết hợp",
+                        technical_reason=plan_data.get("technical_reason"),
+                        sentiment_reason=plan_data.get("sentiment_reason"),
+                        news_catalyst_reason=plan_data.get("news_catalyst_reason"),
+                        news_sources_cited=", ".join(plan_data.get("sources_cited", ["CoinDesk", "CoinTelegraph"])),
+                        asset_class=plan_data.get("asset_class", "MAINSTREAM_ALTCOIN"),
+                        execution_strategy=plan_data.get("execution_strategy", "SWING_TRADE"),
+                        allocation_pct=float(plan_data.get("suggested_allocation_pct", 15.0)),
+                        onchain_flow_context=plan_data.get("onchain_flow_context"),
+                        etf_macro_context=plan_data.get("etf_macro_context"),
+                        meme_hype_context=plan_data.get("meme_hype_context"),
                     )
-                    logger.info("worker_auto_plan_generated", plan_code=plan.plan_code, symbol=sym)
+                    logger.info("worker_auto_plan_generated", plan_code=plan.plan_code, symbol=sym, direction=plan.direction, strategy=plan.execution_strategy)
 
                 except Exception as exc:
                     logger.warning("worker_coin_predict_failed", symbol=sym, error=str(exc))

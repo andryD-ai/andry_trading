@@ -25,6 +25,7 @@ Toàn bộ hệ thống được thiết kế theo các tiêu chuẩn kỹ thu�
 | **10** | **Testing & Validation Strategy** | Kim tự tháp kiểm thử: Unit Test $\ge 90\%$, Integration Testcontainers, Walk-Forward Backtesting, Chaos Recovery. | [10_testing_strategy.md](file:///Users/alex/Documents/trading_warning/docs/10_testing_strategy.md) |
 | **11** | **Cost Estimation & Sizing** | Dự toán chi phí chi tiết 3 mức: MVP Tiết kiệm ($\approx \$15 - \$25$/tháng), Production Vừa phải, và Enterprise. | [11_cost_estimation.md](file:///Users/alex/Documents/trading_warning/docs/11_cost_estimation.md) |
 | **12** | **Meme Coin Intelligence & Strategy** | Săn Alpha Meme theo thông tin, Radar Anti-Rug, lá chắn bão thị trường, thu hồi vốn thần tốc và bảo vệ lãi Moonbag. | [12_meme_coin_intelligence_and_strategy.md](file:///Users/alex/Documents/trading_warning/docs/12_meme_coin_intelligence_and_strategy.md) |
+| **13** | **System Progress & Verification Report** | Báo cáo tiến độ chi tiết, ma trận trạng thái các phân hệ, danh sách 8 bộ test tự động và đột phá kỹ thuật. | [13_system_progress_and_verification_report.md](file:///Users/alex/Documents/trading_warning/docs/13_system_progress_and_verification_report.md) |
 
 ---
 

@@ -104,15 +104,28 @@ class PreTradeRiskEngine:
 
 ## 4. QUY TẮC ĐỊNH KÍCH THƯỚC VỊ THẾ DỰA TRÊN BIẾN ĐỘNG (POSITION SIZING)
 
-Hệ thống tính toán khối lượng vị thế dựa trên **Khoảng cách Cắt lỗ (Stop Loss Distance)** và **Mức chịu lỗ cố định (Fixed Risk Amount)**, kết hợp chỉ số biến động thực tế ATR:
+Hệ thống tính toán khối lượng vị thế và hình học dừng lỗ phân tách theo 2 động cơ chuyên biệt (**Dual-Engine Sizing & Risk Protection**):
 
-$$\text{Risk Amount (\USD)} = \text{Tổng Vốn Danh Mục (NAV)} \times \text{Tỷ lệ Rủi ro Tối đa (ví dụ: 1\%)}$$
+### 4.1. Phân hệ Coin Top & Mainstream Altcoin (`MAINSTREAM_ALTCOIN`)
+* Áp dụng tính toán Stop Loss động theo biến động thực tế ATR (Average True Range):
+  $$\text{Stop Loss}_{\text{Long}} = \text{Entry} - (2.5 \times \text{ATR}_{14})$$
+  $$\text{Stop Loss}_{\text{Short}} = \text{Entry} + (2.5 \times \text{ATR}_{14})$$
+* **Hành lang thở:** Hệ số $\ge 2.5 \times \text{ATR}$ giúp loại trừ các cú quét râu nến H1/H4 thông thường của Bitcoin và coin top.
+* **Tỷ lệ phân bổ vốn:** $10.0\% - 25.0\%$ NAV danh mục.
+* **Công thức khối lượng lệnh:**
+  $$\text{Khối lượng vào lệnh (Quantity)} = \min\left(\frac{\text{NAV} \times 1\%}{|\text{Entry} - \text{Stop Loss}|}, \frac{\text{NAV} \times 25\%}{\text{Entry}}\right)$$
 
-$$\text{Khoảng cách SL} = \text{Giá Vào Lệnh (Entry)} - \text{Giá Cắt Lỗ (Stop Loss)}$$
-
-$$\text{Khối lượng vào lệnh (Quantity)} = \frac{\text{Risk Amount}}{\text{Khoảng cách SL}}$$
-
-*Ràng buộc bổ sung:* Nếu giá trị lệnh tính ra vượt quá giới hạn phân bổ tối đa cho 1 tài sản (Max Asset Weight, ví dụ 15% NAV), khối lượng sẽ tự động bị giảm về mức trần cho phép.
+### 4.2. Phân hệ Meme Coin & Microcap On-Chain (`MEME_COIN`)
+Do độ trượt giá (slippage) cao và râu nến quét thanh khoản DEX cực mạnh:
+* **Stop Loss Cố Định Chống Quét Râu:** $\text{Stop Loss} = \text{Price} \times 0.75$ (Khoảng thở $-25\%$).
+* **Vùng Gom Entry Chiết Khấu (Dip Retest):** $[\text{Price} \times 0.88, \text{Price} \times 0.98]$ (từ $-2\%$ đến $-12\%$, không mua đuổi đỉnh).
+* **Phân Bổ Vốn Siêu Nhỏ (Micro Allocation):** $1.0\% - 3.0\%$ NAV danh mục (Mặc định $2.0\%$).
+  $$\text{Tổn Thất Tối Đa Trên Danh Mục} = 2.0\% \times 25\% = 0.5\% \text{ NAV}$$
+* **Chốt Lời 3 Nấc Rút Gốc Free-Roll:**
+  - $\text{TP1} = +50\%$ (Chốt $50\%$ số token để thu hồi $100\%$ tiền gốc ban đầu).
+  - $\text{TP2} = +120\%$ (Chốt tiếp $30\%$ lợi nhuận).
+  - $\text{TP3} = +350\%$ (Gồng $20\%$ Moonbag theo đà tăng).
+* **Thoát Lệnh Chủ Động (On-Chain Invalidation):** Kích hoạt cảnh báo thoát hàng khẩn cấp ngay khi thanh khoản Pool bị rút $> 25\%$ hoặc phát hiện Top 10 ví xả hàng mà không chờ quét Stop Loss.
 
 ---
 

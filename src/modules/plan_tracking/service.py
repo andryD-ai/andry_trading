@@ -1,6 +1,7 @@
 """Service for tracking advisory plans, checking activation, expiration, PnL and prediction accuracy."""
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
+import uuid
 from typing import Dict, Any, List, Optional
 import httpx
 from sqlalchemy import select, update, desc, func
@@ -44,11 +45,66 @@ class PlanTrackingService:
         sentiment_reason: Optional[str] = None,
         news_catalyst_reason: Optional[str] = None,
         news_sources_cited: Optional[str] = None,
+        asset_class: str = "MAINSTREAM_ALTCOIN",
+        execution_strategy: str = "SWING_TRADE",
+        allocation_pct: Optional[float] = 5.0,
+        take_profit_3: Optional[float] = None,
+        onchain_flow_context: Optional[str] = None,
+        etf_macro_context: Optional[str] = None,
+        meme_hype_context: Optional[str] = None,
+        update_if_open: bool = True,
     ) -> TrackedTradingPlan:
-        """Register a newly generated plan into the tracking database with an expiration deadline."""
+        """Register a newly generated plan into the tracking database, or update in-place if an open plan already exists."""
         now = datetime.now(timezone.utc)
         expires_at = now + timedelta(hours=expires_in_hours)
-        plan_code = f"PLAN-{symbol.replace('/', '')[:4]}-{int(now.timestamp())}"
+
+        if update_if_open:
+            stmt_open = (
+                select(TrackedTradingPlan)
+                .where(
+                    TrackedTradingPlan.symbol == symbol,
+                    TrackedTradingPlan.status.in_(["WAITING_ENTRY", "ACTIVE"]),
+                )
+                .order_by(desc(TrackedTradingPlan.created_at))
+            )
+            existing = (await self.session.execute(stmt_open)).scalars().first()
+            if existing:
+                if existing.status == "WAITING_ENTRY":
+                    existing.title = title
+                    existing.direction = direction.upper()
+                    existing.timeframe = timeframe
+                    existing.initial_price = Decimal(str(round(initial_price, 8)))
+                    existing.entry_low = Decimal(str(round(entry_low, 8)))
+                    existing.entry_high = Decimal(str(round(entry_high, 8)))
+                    existing.take_profit_1 = Decimal(str(round(take_profit_1, 8)))
+                    existing.take_profit_2 = Decimal(str(round(take_profit_2, 8))) if take_profit_2 else None
+                    existing.take_profit_3 = Decimal(str(round(take_profit_3, 8))) if take_profit_3 else None
+                    existing.stop_loss = Decimal(str(round(stop_loss, 8)))
+                    existing.invalidation_price = Decimal(str(round(invalidation_price, 8)))
+                    existing.risk_reward_ratio = Decimal(str(round(risk_reward_ratio, 2)))
+                    existing.asset_class = asset_class
+                    existing.execution_strategy = execution_strategy
+                    existing.allocation_pct = Decimal(str(round(allocation_pct, 2))) if allocation_pct else Decimal("5.0")
+                    existing.thesis = thesis or existing.thesis
+                    existing.technical_reason = technical_reason or existing.technical_reason
+                    existing.sentiment_reason = sentiment_reason or existing.sentiment_reason
+                    existing.news_catalyst_reason = news_catalyst_reason or existing.news_catalyst_reason
+                    existing.news_sources_cited = news_sources_cited or existing.news_sources_cited
+                    existing.onchain_flow_context = onchain_flow_context or existing.onchain_flow_context
+                    existing.etf_macro_context = etf_macro_context or existing.etf_macro_context
+                    existing.meme_hype_context = meme_hype_context or existing.meme_hype_context
+                    existing.expires_at = expires_at
+                    await self.session.commit()
+                    await self.session.refresh(existing)
+                    logger.info("trading_plan_updated_in_place", plan_code=existing.plan_code, symbol=symbol)
+                    return existing
+                else:
+                    # ACTIVE plan currently running: skip creating duplicate, keep position
+                    logger.info("trading_plan_already_active_skipped", plan_code=existing.plan_code, symbol=symbol)
+                    return existing
+
+        clean_prefix = symbol.replace("/", "").replace("$", "")[:4].upper()
+        plan_code = f"PLAN-{clean_prefix}-{int(now.timestamp())}-{uuid.uuid4().hex[:4].upper()}"
 
         plan = TrackedTradingPlan(
             plan_code=plan_code,
@@ -61,9 +117,16 @@ class PlanTrackingService:
             entry_high=Decimal(str(round(entry_high, 8))),
             take_profit_1=Decimal(str(round(take_profit_1, 8))),
             take_profit_2=Decimal(str(round(take_profit_2, 8))) if take_profit_2 else None,
+            take_profit_3=Decimal(str(round(take_profit_3, 8))) if take_profit_3 else None,
             stop_loss=Decimal(str(round(stop_loss, 8))),
             invalidation_price=Decimal(str(round(invalidation_price, 8))),
             risk_reward_ratio=Decimal(str(round(risk_reward_ratio, 2))),
+            asset_class=asset_class,
+            execution_strategy=execution_strategy,
+            allocation_pct=Decimal(str(round(allocation_pct, 2))) if allocation_pct else Decimal("5.0"),
+            onchain_flow_context=onchain_flow_context,
+            etf_macro_context=etf_macro_context,
+            meme_hype_context=meme_hype_context,
             expires_at=expires_at,
             status="WAITING_ENTRY",
             prediction_result="PENDING",
@@ -109,7 +172,7 @@ class PlanTrackingService:
                     continue
 
                 # Check if invalidated before even entering
-                if p.direction == "BULLISH" and curr_dec <= p.invalidation_price:
+                if p.direction == "BULLISH" and p.invalidation_price and curr_dec <= p.invalidation_price:
                     p.status = "INVALIDATED"
                     p.prediction_result = "PRE_ENTRY_INVALIDATED"
                     p.closed_at = now
@@ -118,13 +181,30 @@ class PlanTrackingService:
                     logger.info("plan_invalidated_pre_entry", plan_code=p.plan_code)
                     updated.append(p)
                     continue
+                elif p.direction == "BEARISH" and p.invalidation_price and curr_dec >= p.invalidation_price:
+                    p.status = "INVALIDATED"
+                    p.prediction_result = "PRE_ENTRY_INVALIDATED"
+                    p.closed_at = now
+                    p.realized_pnl_pct = Decimal("0.0")
+                    p.holding_duration_seconds = 0
+                    logger.info("plan_invalidated_pre_entry_bearish", plan_code=p.plan_code)
+                    updated.append(p)
+                    continue
 
                 # Check if triggered into Entry Zone
-                if p.entry_low <= curr_dec <= p.entry_high or (p.direction == "BULLISH" and curr_dec <= p.entry_high and curr_dec >= p.entry_low * Decimal("0.99")):
+                is_triggered = False
+                if p.entry_low <= curr_dec <= p.entry_high:
+                    is_triggered = True
+                elif p.direction == "BULLISH" and curr_dec <= p.entry_high and curr_dec >= p.entry_low * Decimal("0.99"):
+                    is_triggered = True
+                elif p.direction == "BEARISH" and curr_dec >= p.entry_low and curr_dec <= p.entry_high * Decimal("1.01"):
+                    is_triggered = True
+
+                if is_triggered:
                     p.status = "ACTIVE"
                     p.activated_at = now
                     p.entry_executed_price = curr_dec
-                    logger.info("plan_activated_into_entry", plan_code=p.plan_code, price=float(curr_dec))
+                    logger.info("plan_activated_into_entry", plan_code=p.plan_code, price=float(curr_dec), direction=p.direction)
                     updated.append(p)
 
             # Case 2: Active Plan - evaluate TP, SL, or current floating PnL
@@ -158,6 +238,34 @@ class PlanTrackingService:
                     else:
                         # Floating PnL while active
                         p.realized_pnl_pct = ((curr_dec - entry_p) / entry_p) * Decimal("100")
+
+                elif p.direction == "BEARISH":
+                    # For Short/Bearish, profit is made when price drops below entry price
+                    # Check TP2 Hit
+                    if p.take_profit_2 and curr_dec <= p.take_profit_2:
+                        p.status = "HIT_TP2"
+                        p.prediction_result = "ACCURATE_WIN"
+                        p.closed_at = now
+                        p.realized_pnl_pct = ((entry_p - p.take_profit_2) / entry_p) * Decimal("100")
+                        logger.info("plan_hit_tp2_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                    # Check TP1 Hit
+                    elif curr_dec <= p.take_profit_1:
+                        p.status = "HIT_TP1"
+                        p.prediction_result = "ACCURATE_WIN"
+                        p.closed_at = now
+                        p.realized_pnl_pct = ((entry_p - p.take_profit_1) / entry_p) * Decimal("100")
+                        logger.info("plan_hit_tp1_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                    # Check Stop Loss Hit (price rose above stop loss)
+                    elif curr_dec >= p.stop_loss:
+                        p.status = "HIT_STOP_LOSS"
+                        p.prediction_result = "INACCURATE_LOSS"
+                        p.closed_at = now
+                        p.realized_pnl_pct = ((entry_p - p.stop_loss) / entry_p) * Decimal("100")
+                        logger.info("plan_hit_sl_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                    else:
+                        # Floating PnL while active
+                        p.realized_pnl_pct = ((entry_p - curr_dec) / entry_p) * Decimal("100")
+
                 updated.append(p)
 
         if updated:
@@ -234,9 +342,16 @@ class PlanTrackingService:
                 "entry_executed_price": float(p.entry_executed_price) if p.entry_executed_price else None,
                 "take_profit_1": float(p.take_profit_1),
                 "take_profit_2": float(p.take_profit_2) if p.take_profit_2 else None,
+                "take_profit_3": float(p.take_profit_3) if p.take_profit_3 else None,
                 "stop_loss": float(p.stop_loss),
                 "invalidation_price": float(p.invalidation_price),
                 "risk_reward_ratio": float(p.risk_reward_ratio or 2.0),
+                "asset_class": p.asset_class or "MAINSTREAM_ALTCOIN",
+                "execution_strategy": p.execution_strategy or "SWING_TRADE",
+                "allocation_pct": float(p.allocation_pct) if p.allocation_pct else 5.0,
+                "onchain_flow_context": p.onchain_flow_context,
+                "etf_macro_context": p.etf_macro_context,
+                "meme_hype_context": p.meme_hype_context,
                 "expires_at": p.expires_at.isoformat(),
                 "time_to_expire_display": time_to_expire_str,
                 "is_expired": is_expired_flag,

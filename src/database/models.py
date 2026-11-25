@@ -195,6 +195,15 @@ class TrackedTradingPlan(Base, TimestampMixin):
     news_catalyst_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     news_sources_cited: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON or comma-separated list of cited sources
 
+    # Investment Strategy & Multi-Pillar Context
+    asset_class: Mapped[str] = mapped_column(String(32), nullable=False, default="MAINSTREAM_ALTCOIN", index=True)  # MEME_COIN | MAINSTREAM_ALTCOIN
+    execution_strategy: Mapped[str] = mapped_column(String(32), nullable=False, default="SWING_TRADE")  # FAST_SNIPING | SWING_TRADE | DCA_ACCUMULATION
+    allocation_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), nullable=True, default=Decimal("5.0"))  # Suggested capital allocation (% of NAV)
+    take_profit_3: Mapped[Optional[Decimal]] = mapped_column(Numeric(24, 8), nullable=True)  # Extended Moonbag target
+    onchain_flow_context: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Whale CEX Inflow/Outflow summary
+    etf_macro_context: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Forex and Institutional ETF summary
+    meme_hype_context: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Hype score, CA, and volume velocity summary
+
 class MarketIntelligenceArticle(Base, TimestampMixin):
     """Scraped news, Macro economic releases (ForexFactory), and Institutional ETF flows with retention policies."""
     __tablename__ = "market_intelligence_articles"

@@ -87,6 +87,32 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div id="liveChangeText" class="text-xs text-slate-400">Cập nhật thời gian thực</div>
       </div>
 
+      <!-- Notification Bell with Live Alerts Dropdown -->
+      <div class="relative">
+        <button id="btnAlertBell" onclick="toggleAlertDropdown()" class="relative p-1.5 sm:p-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition focus:outline-none border border-slate-700 flex items-center gap-1" title="Cảnh Báo Tín Hiệu Đầu Tư Tự Động">
+          <i data-lucide="bell" class="w-4 h-4 text-amber-400"></i>
+          <span class="hidden sm:inline text-[11px] font-semibold text-slate-300">Cảnh Báo</span>
+          <span id="alertBadgeCount" class="hidden absolute -top-1 -right-1 bg-rose-600 text-white font-bold text-[10px] w-4 h-4 rounded-full flex items-center justify-center animate-pulse">0</span>
+        </button>
+
+        <!-- Dropdown Panel -->
+        <div id="alertDropdownPanel" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-slate-900 border border-borderDark rounded-lg shadow-2xl z-50 overflow-hidden">
+          <div class="p-2.5 bg-slate-850 border-b border-borderDark flex items-center justify-between text-xs">
+            <span class="font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>CẢNH BÁO TÍN HIỆU ĐẦU TƯ TỰ ĐỘNG</span>
+            </span>
+            <div class="flex items-center gap-2">
+              <button onclick="triggerManualRadarScan()" class="text-[10px] text-cyan-400 hover:underline">Quét lại 🔄</button>
+              <button onclick="toggleAlertDropdown()" class="text-slate-400 hover:text-white text-xs px-1">✕</button>
+            </div>
+          </div>
+          <div id="alertDropdownList" class="max-h-80 overflow-y-auto divide-y divide-borderDark text-xs">
+            <div class="p-4 text-center text-slate-500">Đang kiểm tra tín hiệu từ Radar...</div>
+          </div>
+        </div>
+      </div>
+
       <!-- Settings button -->
       <button onclick="openSettingsModal()" class="flex items-center space-x-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded border border-slate-700">
         <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
@@ -112,6 +138,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button id="mainTabWatchlist" onclick="switchMainTab('WATCHLIST')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
         <i data-lucide="star" class="w-3.5 h-3.5 text-yellow-400"></i>
         <span>⭐ Watchlist Meme & Coin</span>
+      </button>
+
+      <button id="mainTabPlanner" onclick="switchMainTab('PLANNER')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="compass" class="w-3.5 h-3.5 text-blue-400"></i>
+        <span>🎯 Lập Plan Đầu Tư (AI Planner)</span>
       </button>
 
       <button id="mainTabAccuracy" onclick="switchMainTab('ACCURACY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
@@ -427,6 +458,86 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <tr><td colspan="8" class="py-4 text-center text-slate-500">Đang tải danh sách theo dõi...</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- INVESTMENT PLANNER SECTION (DUAL-ENGINE: MEME MOONSHOT & MAINSTREAM SWING) -->
+  <section id="investmentPlannerSection" class="hidden px-3 pb-4 space-y-3">
+    <!-- Generator Bar -->
+    <div class="bg-panelDark border border-borderDark rounded-lg p-3.5 space-y-3 shadow-md">
+      <div class="flex flex-wrap items-center justify-between pb-2.5 border-b border-borderDark gap-2">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="compass" class="w-4 h-4 text-blue-400"></i>
+          <span class="text-xs font-bold text-white tracking-wide">HỆ THỐNG PHÂN TÍCH & LÊN KẾ HOẠCH ĐẦU TƯ (DUAL-ENGINE AI PLANNER)</span>
+        </div>
+        <div class="flex items-center space-x-2 text-[11px]">
+          <span class="text-slate-400">Chế độ phân tích:</span>
+          <button id="btnPlannerModeMainstream" onclick="setPlannerMode('MAINSTREAM_ALTCOIN')" class="px-2.5 py-1 rounded bg-blue-600 text-white font-bold transition">🏛️ Mainstream & Swing</button>
+          <button id="btnPlannerModeMeme" onclick="setPlannerMode('MEME_COIN')" class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 transition">🐕 Meme Coin & Sniping</button>
+        </div>
+      </div>
+
+      <!-- Input and Controls -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <div class="md:col-span-6 space-y-1">
+          <label class="text-[11px] font-semibold text-slate-300 flex items-center justify-between">
+            <span id="plannerInputLabel">Mã Cặp Giao Dịch (Ví dụ: BTC/USDT, ETH/USDT, SOL):</span>
+            <span class="text-slate-500 font-normal">Hỗ trợ CEX Symbol hoặc Contract Address CA</span>
+          </label>
+          <div class="relative">
+            <input id="plannerQueryInput" type="text" placeholder="Nhập BTC/USDT, PEPE, WIF hoặc dán Contract Address..." class="w-full bg-slate-900 border border-borderDark rounded px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono" value="BTC/USDT">
+          </div>
+          <!-- Quick Chips -->
+          <div class="flex items-center space-x-1.5 pt-1 text-[10px] overflow-x-auto">
+            <span class="text-slate-500">Mẫu nhanh:</span>
+            <button onclick="setPlannerInput('BTC/USDT', 'MAINSTREAM_ALTCOIN')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">BTC/USDT</button>
+            <button onclick="setPlannerInput('ETH/USDT', 'MAINSTREAM_ALTCOIN')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">ETH/USDT</button>
+            <button onclick="setPlannerInput('SOL/USDT', 'MAINSTREAM_ALTCOIN')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">SOL/USDT</button>
+            <button onclick="setPlannerInput('PEPE', 'MEME_COIN')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800/60">🐸 PEPE</button>
+            <button onclick="setPlannerInput('WIF', 'MEME_COIN')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800/60">🐕 WIF</button>
+            <button onclick="setPlannerInput('$CHILLGUY', 'MEME_COIN')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800/60">☕ $CHILLGUY</button>
+          </div>
+        </div>
+
+        <div class="md:col-span-3 space-y-1">
+          <label class="text-[11px] font-semibold text-slate-300">Khung thời gian (Timeframe):</label>
+          <select id="plannerTimeframeSelect" class="w-full bg-slate-900 border border-borderDark rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500">
+            <option value="1h" selected>1 Giờ (1h) - Phù hợp Swing & Đột phá</option>
+            <option value="4h">4 Giờ (4h) - Định hướng trung hạn</option>
+            <option value="15m">15 Phút (15m) - Sniping Meme tốc độ cao</option>
+          </select>
+        </div>
+
+        <div class="md:col-span-3 flex items-center gap-2">
+          <button id="btnExecutePlanGen" onclick="executePlanGeneration()" class="w-full bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-2 rounded flex items-center justify-center gap-1.5 font-bold shadow transition">
+            <i data-lucide="zap" class="w-4 h-4"></i>
+            <span>⚡ Phân Tích & Sinh Plan</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Generated Plan Result Container -->
+    <div id="plannerResultCard" class="hidden bg-panelDark border border-blue-900/60 rounded-lg p-3.5 space-y-3 shadow-lg">
+      <!-- Dynamic JS Content -->
+    </div>
+
+    <!-- Curated Active Opportunities Section -->
+    <div class="bg-panelDark border border-borderDark rounded-lg p-3.5 space-y-3">
+      <div class="flex items-center justify-between pb-2 border-b border-borderDark">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+          <span class="text-xs font-bold text-white tracking-wide">TOP 5 CƠ HỘI ĐẦU TƯ TIỀM NĂNG NHẤT THỊ TRƯỜNG HIỆN TẠI</span>
+        </div>
+        <button onclick="loadCuratedOpportunities()" class="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 font-medium">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span>Làm mới cơ hội</span>
+        </button>
+      </div>
+
+      <div id="curatedOpportunitiesList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+        <div class="text-slate-500 py-3 text-center col-span-3">Đang quét cơ hội thị trường từ Radar Meme và Dòng tiền CEX...</div>
       </div>
     </div>
   </section>
@@ -757,18 +868,45 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <!-- MODAL: SETTINGS CONFIGURATION -->
   <div id="settingsModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-panelDark border border-borderDark rounded-xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-2xl w-full p-5 shadow-2xl space-y-4 max-h-[92vh] flex flex-col">
       <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
-          <i data-lucide="sliders" class="w-4 h-4 text-indigo-400"></i>
-          <span>CẤU HÌNH THÔNG SỐ ĐẦU TƯ & RỦI RO</span>
-        </h3>
-        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white">✕</button>
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+            <i data-lucide="sliders" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span>BẢNG QUẢN TRỊ THAM SỐ GIAO DỊCH ĐỘNG</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-800 flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Hot-Reload Live
+              </span>
+            </h3>
+            <p class="text-[11px] text-slate-400">Cập nhật tham số rủi ro & giao dịch thời gian thực (Zero-restart)</p>
+          </div>
+        </div>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white p-1 rounded hover:bg-slate-800 transition">✕</button>
       </div>
 
       <!-- Role Permission Banner in Modal -->
       <div id="settingsRoleBanner" class="text-xs p-2.5 rounded border">
         <!-- Rendered via JS -->
+      </div>
+
+      <!-- Tab Navigation -->
+      <div class="flex items-center gap-1.5 border-b border-borderDark pb-2 text-xs overflow-x-auto" id="settingsTabNav">
+        <button onclick="switchSettingsTab('risk')" id="tab-btn-risk" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-indigo-600 text-white">
+          <span>🛡️</span> <span>Quản Trị Rủi Ro</span>
+        </button>
+        <button onclick="switchSettingsTab('meme')" id="tab-btn-meme" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white">
+          <span>🚀</span> <span>Meme Coin Fund</span>
+        </button>
+        <button onclick="switchSettingsTab('execution')" id="tab-btn-execution" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white">
+          <span>⚡</span> <span>Chế Độ Khớp Lệnh</span>
+        </button>
+        <button onclick="switchSettingsTab('advisory')" id="tab-btn-advisory" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white">
+          <span>🎯</span> <span>Bộ Lọc Tín Hiệu</span>
+        </button>
       </div>
 
       <!-- Settings Form Fields -->
@@ -778,10 +916,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       <!-- Modal Footer -->
       <div class="border-t border-borderDark pt-3 flex justify-between items-center">
-        <button id="resetDefaultsBtn" onclick="resetDefaultSettings()" class="text-xs text-rose-400 hover:underline">Khôi phục mặc định</button>
+        <button id="resetDefaultsBtn" onclick="resetDefaultSettings()" class="text-xs text-rose-400 hover:text-rose-300 hover:underline flex items-center gap-1">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>Khôi phục mặc định</span>
+        </button>
         <div class="space-x-2">
-          <button onclick="closeSettingsModal()" class="px-3 py-1.5 rounded bg-slate-800 text-slate-300 text-xs hover:bg-slate-700">Đóng</button>
-          <button id="saveSettingsBtn" onclick="saveSettings()" class="px-4 py-1.5 rounded bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500">💾 Lưu Cấu Hình Vào DB</button>
+          <button onclick="closeSettingsModal()" class="px-3 py-1.5 rounded bg-slate-800 text-slate-300 text-xs hover:bg-slate-700 transition">Đóng</button>
+          <button id="saveSettingsBtn" onclick="saveSettings()" class="px-4 py-1.5 rounded bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500 shadow-lg shadow-indigo-600/30 transition inline-flex items-center gap-1.5">
+            <span>💾</span> <span>Lưu Cấu Hình (Hot-Reload)</span>
+          </button>
         </div>
       </div>
     </div>
@@ -922,6 +1065,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       await loadMemeSignals();
       await loadStorageStats();
       await loadWatchlistData();
+      await pollLiveAlerts();
 
       // Periodic auto-refreshes
       setInterval(loadMarketData, 5000);
@@ -935,6 +1079,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setInterval(loadMacroNews, 20000);
       setInterval(loadMemeSignals, 20000);
       setInterval(loadWatchlistData, 4000);
+      setInterval(pollLiveAlerts, 10000);
 
       // Start on compact Terminal tab
       switchMainTab('TERMINAL');
@@ -1326,6 +1471,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const tabConfig = {
         'TERMINAL': { id: 'mainTabTerminal', activeColor: 'bg-indigo-600 text-white font-bold shadow' },
         'WATCHLIST': { id: 'mainTabWatchlist', activeColor: 'bg-yellow-600 text-white font-bold shadow' },
+        'PLANNER': { id: 'mainTabPlanner', activeColor: 'bg-blue-600 text-white font-bold shadow' },
         'ACCURACY': { id: 'mainTabAccuracy', activeColor: 'bg-emerald-600 text-white font-bold shadow' },
         'MACRO': { id: 'mainTabMacro', activeColor: 'bg-cyan-600 text-white font-bold shadow' },
         'MEME': { id: 'mainTabMeme', activeColor: 'bg-amber-600 text-white font-bold shadow' },
@@ -1347,6 +1493,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const terminalEl = document.getElementById('mainSectionTerminal');
       const layersToolbarEl = document.getElementById('terminalLayersToolbar');
       const watchlistEl = document.getElementById('watchlistSection');
+      const plannerEl = document.getElementById('investmentPlannerSection');
       const accuracyEl = document.getElementById('accuracyReportSection');
       const scraperEl = document.getElementById('scraperCenterSection');
 
@@ -1354,6 +1501,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (terminalEl) terminalEl.style.display = 'flex';
         if (layersToolbarEl) layersToolbarEl.style.display = 'flex';
         if (watchlistEl) watchlistEl.style.display = 'none';
+        if (plannerEl) plannerEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
         setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 60);
@@ -1361,13 +1509,23 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (terminalEl) terminalEl.style.display = 'none';
         if (layersToolbarEl) layersToolbarEl.style.display = 'none';
         if (watchlistEl) watchlistEl.style.display = 'block';
+        if (plannerEl) plannerEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
         loadWatchlistData();
+      } else if (tab === 'PLANNER') {
+        if (terminalEl) terminalEl.style.display = 'none';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (watchlistEl) watchlistEl.style.display = 'none';
+        if (plannerEl) plannerEl.style.display = 'block';
+        if (accuracyEl) accuracyEl.style.display = 'none';
+        if (scraperEl) scraperEl.style.display = 'none';
+        loadCuratedOpportunities();
       } else if (tab === 'ACCURACY') {
         if (terminalEl) terminalEl.style.display = 'none';
         if (layersToolbarEl) layersToolbarEl.style.display = 'none';
         if (watchlistEl) watchlistEl.style.display = 'none';
+        if (plannerEl) plannerEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'block';
         if (scraperEl) scraperEl.style.display = 'none';
         loadAccuracyReport();
@@ -1377,10 +1535,396 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (terminalEl) terminalEl.style.display = 'none';
         if (layersToolbarEl) layersToolbarEl.style.display = 'none';
         if (watchlistEl) watchlistEl.style.display = 'none';
+        if (plannerEl) plannerEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'block';
         switchScraperTab(tab);
       }
+    }
+
+    // === DUAL-ENGINE INVESTMENT PLANNER LOGIC ===
+    let currentPlannerMode = 'MAINSTREAM_ALTCOIN';
+    let currentGeneratedPlan = null;
+
+    function setPlannerMode(mode) {
+      currentPlannerMode = mode;
+      const btnMain = document.getElementById('btnPlannerModeMainstream');
+      const btnMeme = document.getElementById('btnPlannerModeMeme');
+      const label = document.getElementById('plannerInputLabel');
+      const input = document.getElementById('plannerQueryInput');
+
+      if (mode === 'MAINSTREAM_ALTCOIN') {
+        if (btnMain) btnMain.className = 'px-2.5 py-1 rounded bg-blue-600 text-white font-bold transition';
+        if (btnMeme) btnMeme.className = 'px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
+        if (label) label.innerText = 'Mã Cặp Giao Dịch (Ví dụ: BTC/USDT, ETH/USDT, SOL):';
+        if (input && (input.value === 'PEPE' || input.value === 'WIF' || input.value.startsWith('$'))) {
+          input.value = 'BTC/USDT';
+        }
+      } else {
+        if (btnMeme) btnMeme.className = 'px-2.5 py-1 rounded bg-amber-600 text-white font-bold transition';
+        if (btnMain) btnMain.className = 'px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
+        if (label) label.innerText = 'Mã Meme Token hoặc Contract Address (CA):';
+        if (input && (input.value === 'BTC/USDT' || input.value === 'ETH/USDT')) {
+          input.value = 'PEPE';
+        }
+      }
+    }
+
+    function setPlannerInput(sym, mode) {
+      setPlannerMode(mode);
+      const input = document.getElementById('plannerQueryInput');
+      if (input) input.value = sym;
+      executePlanGeneration();
+    }
+
+    async function executePlanGeneration(overrideSymbol = null, overrideAssetClass = null) {
+      const sym = overrideSymbol || document.getElementById('plannerQueryInput').value.trim();
+      const assetClass = overrideAssetClass || currentPlannerMode;
+      const tf = document.getElementById('plannerTimeframeSelect') ? document.getElementById('plannerTimeframeSelect').value : '1h';
+      const btn = document.getElementById('btnExecutePlanGen');
+      const resultCard = document.getElementById('plannerResultCard');
+
+      if (!sym) {
+        alert('Vui lòng nhập mã coin hoặc Contract Address (CA)!');
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳ Đang phân tích đa tầng...</span>';
+      }
+      if (resultCard) {
+        resultCard.classList.remove('hidden');
+        resultCard.innerHTML = `
+          <div class="py-8 text-center text-slate-400 space-y-2">
+            <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+            <div class="text-xs">Hệ thống đang quét giá realtime, chỉ báo định lượng, dòng tiền CEX & tín hiệu mạng xã hội...</div>
+          </div>
+        `;
+      }
+
+      try {
+        const resp = await fetch('/api/v1/advisory/generate_plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol: sym,
+            asset_class: assetClass,
+            timeframe: tf,
+            auto_track: false
+          })
+        });
+
+        const d = await resp.json();
+        if (!resp.ok || d.status !== 'success' || !d.plan) {
+          throw new Error(d.detail || 'Không thể tạo plan đầu tư');
+        }
+
+        currentGeneratedPlan = d.plan;
+        renderGeneratedPlan(d.plan);
+      } catch (err) {
+        if (resultCard) {
+          resultCard.innerHTML = `<div class="p-3 bg-rose-950/80 border border-rose-800 text-rose-300 rounded text-xs">Lỗi: ${err.message}</div>`;
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="zap" class="w-4 h-4"></i><span>⚡ Phân Tích & Sinh Plan</span>';
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    function renderGeneratedPlan(plan) {
+      const isMeme = plan.asset_class === 'MEME_COIN';
+      const isBearish = plan.direction === 'BEARISH' || plan.action === 'SELL';
+      const stratColor = isMeme ? 'bg-amber-950 text-amber-300 border-amber-800' : (isBearish ? 'bg-rose-950 text-rose-300 border-rose-800' : 'bg-blue-950 text-blue-300 border-blue-800');
+      const stratTitle = isMeme ? '⚡ FAST SNIPING (MOONSHOT PLAY)' : (isBearish ? '🔻 SWING SHORT (BÁN KHỐNG / HẠ TỶ TRỌNG)' : '🎯 SWING TRADE (VÙNG TÍCH LŨY)');
+      const dirBadge = isBearish ? '<span class="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">🔻 SHORT</span>' : '<span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">🟢 LONG</span>';
+      const allocColor = isMeme ? 'text-amber-400' : 'text-emerald-400';
+      const priceDecimals = plan.current_price < 0.001 ? 8 : (plan.current_price < 1 ? 6 : 4);
+
+      const html = `
+        <div class="space-y-3">
+          <!-- Plan Header -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-borderDark">
+            <div class="flex items-center space-x-2">
+              <span class="text-base font-bold text-white font-mono">${plan.symbol}</span>
+              <span class="text-xs text-slate-400">${plan.token_name || ''}</span>
+              ${dirBadge}
+              <span class="badge-pill border ${stratColor} text-[10px] font-bold">${stratTitle}</span>
+              <span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700 text-[10px]">${plan.exchange || 'Auto'}</span>
+            </div>
+            <div class="flex items-center space-x-2 text-xs">
+              <span class="text-slate-400">Giá Realtime:</span>
+              <span class="font-bold text-white font-mono text-sm">$${plan.current_price.toLocaleString('en-US', {maximumFractionDigits: priceDecimals})}</span>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-semibold ${allocColor}">
+                💰 Khuyến nghị phân bổ: <strong class="text-white">${plan.suggested_allocation_pct}% NAV</strong>
+              </span>
+            </div>
+          </div>
+
+          <!-- Target Price Ladder -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs font-mono">
+            <!-- Entry Zone -->
+            <div class="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1">
+              <div class="text-[10px] text-slate-400 font-sans flex items-center justify-between">
+                <span>${isBearish ? 'VÙNG CANH BÁN (SHORT)' : 'VÙNG MUA (ENTRY)'}</span>
+                <span class="${isBearish ? 'text-rose-400' : 'text-cyan-400'} font-bold">${isBearish ? 'Chờ hồi kháng cự' : 'Rải 2 nhịp'}</span>
+              </div>
+              <div class="text-xs font-bold ${isBearish ? 'text-rose-300' : 'text-cyan-300'}">$${plan.entry_low} - $${plan.entry_high}</div>
+              <div class="text-[10px] text-slate-500 font-sans">${isBearish ? 'Chiến lược Short tại kháng cự' : 'Chiến lược DCA tối ưu vị thế'}</div>
+            </div>
+
+            <!-- TP1 -->
+            <div class="p-2.5 rounded bg-slate-900 border border-emerald-900/60 space-y-1">
+              <div class="text-[10px] text-emerald-400 font-sans flex items-center justify-between">
+                <span>CHỐT LỜI 1 (TP1)</span>
+                <span class="text-emerald-300 font-bold">${isMeme ? '+50%' : 'R:R >= 2'}</span>
+              </div>
+              <div class="text-xs font-bold text-emerald-300">$${plan.take_profit_1}</div>
+              <div class="text-[10px] text-slate-400 font-sans">${isMeme ? 'Bán 50% thu vốn gốc (Free-roll)' : 'Chốt 40% vị thế ngắn hạn'}</div>
+            </div>
+
+            <!-- TP2 -->
+            <div class="p-2.5 rounded bg-slate-900 border border-emerald-900/60 space-y-1">
+              <div class="text-[10px] text-emerald-400 font-sans flex items-center justify-between">
+                <span>CHỐT LỜI 2 (TP2)</span>
+                <span class="text-emerald-300 font-bold">${isMeme ? '2x' : 'Fib 1.618'}</span>
+              </div>
+              <div class="text-xs font-bold text-emerald-300">$${plan.take_profit_2 || 'N/A'}</div>
+              <div class="text-[10px] text-slate-400 font-sans">${isMeme ? 'Chốt 50% phần còn lại' : 'Chốt 30% vị thế mở rộng'}</div>
+            </div>
+
+            <!-- TP3 (Moonbag) -->
+            <div class="p-2.5 rounded bg-slate-900 border border-purple-900/60 space-y-1">
+              <div class="text-[10px] text-purple-400 font-sans flex items-center justify-between">
+                <span>CHỐT LỜI 3 (MOONBAG)</span>
+                <span class="text-purple-300 font-bold">${isMeme ? '4.5x - 5x' : 'Đỉnh chu kỳ'}</span>
+              </div>
+              <div class="text-xs font-bold text-purple-300">$${plan.take_profit_3 || 'N/A'}</div>
+              <div class="text-[10px] text-slate-400 font-sans">Giữ 10-20% gồng theo trend lớn</div>
+            </div>
+
+            <!-- Stop Loss -->
+            <div class="p-2.5 rounded bg-slate-900 border border-rose-900/60 space-y-1">
+              <div class="text-[10px] text-rose-400 font-sans flex items-center justify-between">
+                <span>CẮT LỖ (STOP LOSS)</span>
+                <span class="text-rose-300 font-bold">R:R 1 : ${plan.risk_reward_ratio}</span>
+              </div>
+              <div class="text-xs font-bold text-rose-300">$${plan.stop_loss}</div>
+              <div class="text-[10px] text-slate-400 font-sans">Vô hiệu hóa: $${plan.invalidation_price}</div>
+            </div>
+          </div>
+
+          <!-- Invalidation Banner -->
+          <div class="p-2.5 rounded bg-slate-900/80 border border-amber-900/40 text-[11px] flex items-center justify-between gap-2">
+            <span class="text-amber-400 font-semibold flex items-center gap-1.5">
+              <span>⚠️</span>
+              <span>ĐIỀU KIỆN HỦY KÈO (INVALIDATION):</span>
+            </span>
+            <span class="text-slate-300">${plan.invalidation_condition}</span>
+          </div>
+
+          <!-- 3-Pillar Multi-Context Analysis -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+            <!-- Technical -->
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
+              <div class="font-bold text-cyan-400 text-[11px] flex items-center gap-1">
+                <span>📈</span>
+                <span>PHÂN TÍCH KỸ THUẬT & THANH KHOẢN</span>
+              </div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">${plan.technical_reason}</p>
+            </div>
+
+            <!-- Sentiment & Hype -->
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
+              <div class="font-bold text-amber-400 text-[11px] flex items-center gap-1">
+                <span>🧠</span>
+                <span>TÂM LÝ & ĐỘNG LƯỢNG MẠNG XÃ HỘI</span>
+              </div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">${plan.sentiment_reason}</p>
+              ${plan.meme_hype_context ? `<div class="text-[10px] text-slate-400 font-mono mt-1 pt-1 border-t border-slate-800">${plan.meme_hype_context}</div>` : ''}
+            </div>
+
+            <!-- Flow & Macro -->
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
+              <div class="font-bold text-purple-400 text-[11px] flex items-center gap-1">
+                <span>🏛️</span>
+                <span>DÒNG TIỀN CÁ MẬP CEX & SPOT ETF</span>
+              </div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">${plan.onchain_flow_context || plan.news_catalyst_reason}</p>
+              ${plan.etf_macro_context ? `<div class="text-[10px] text-slate-400 font-mono mt-1 pt-1 border-t border-slate-800">${plan.etf_macro_context}</div>` : ''}
+            </div>
+          </div>
+
+          <!-- Actionable Advice & Decision -->
+          <div class="p-3 rounded bg-slate-950/80 border border-slate-800 text-xs space-y-1.5">
+            <div class="font-bold text-white text-[11px] flex items-center gap-1">
+              <span>💡</span>
+              <span>HƯỚNG DẪN HÀNH ĐỘNG CỤ THỂ:</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+              <div class="p-2 rounded bg-slate-900/60 border border-slate-800">
+                <span class="text-cyan-400 font-semibold block mb-0.5">Chưa có vị thế (Unpositioned):</span>
+                <span class="text-slate-300">${plan.advice_unpositioned}</span>
+              </div>
+              <div class="p-2 rounded bg-slate-900/60 border border-slate-800">
+                <span class="text-emerald-400 font-semibold block mb-0.5">Đang nắm giữ (Positioned):</span>
+                <span class="text-slate-300">${plan.advice_positioned}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Action Buttons -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderDark text-xs">
+            <div class="flex items-center space-x-2">
+              <button onclick="saveGeneratedPlanToTracking()" class="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 shadow transition">
+                <i data-lucide="check-circle" class="w-4 h-4"></i>
+                <span>💾 Kích Hoạt & Lưu Vào Hệ Thống Bám Sát Lệnh</span>
+              </button>
+              <button onclick="switchMainTab('TERMINAL')" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center gap-1 border border-slate-700 transition">
+                <span>📊 Xem Biểu Đồ L2</span>
+              </button>
+            </div>
+            <span class="text-[11px] text-slate-400">R:R Tối thiểu: <strong class="text-emerald-400">1 : ${plan.risk_reward_ratio}</strong> | Khung thời gian: <strong class="text-white">${plan.timeframe}</strong></span>
+          </div>
+        </div>
+      `;
+
+      const resultCard = document.getElementById('plannerResultCard');
+      if (resultCard) {
+        resultCard.innerHTML = html;
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    async function saveGeneratedPlanToTracking() {
+      if (!currentGeneratedPlan) {
+        alert('Chưa có plan nào được tạo!');
+        return;
+      }
+
+      const p = currentGeneratedPlan;
+      try {
+        const resp = await fetch('/api/v1/advisory/save_to_tracked_plans', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol: p.symbol,
+            title: `Plan ${p.execution_strategy} ${p.symbol}`,
+            direction: p.direction || (p.action === 'SELL' ? 'BEARISH' : 'BULLISH'),
+            initial_price: p.current_price,
+            entry_low: p.entry_low,
+            entry_high: p.entry_high,
+            take_profit_1: p.take_profit_1,
+            take_profit_2: p.take_profit_2,
+            take_profit_3: p.take_profit_3,
+            stop_loss: p.stop_loss,
+            invalidation_price: p.invalidation_price,
+            risk_reward_ratio: p.risk_reward_ratio,
+            asset_class: p.asset_class,
+            execution_strategy: p.execution_strategy,
+            allocation_pct: p.suggested_allocation_pct,
+            thesis: p.bullish_thesis,
+            technical_reason: p.technical_reason,
+            sentiment_reason: p.sentiment_reason,
+            news_catalyst_reason: p.news_catalyst_reason,
+            onchain_flow_context: p.onchain_flow_context,
+            etf_macro_context: p.etf_macro_context,
+            meme_hype_context: p.meme_hype_context,
+            timeframe: p.timeframe,
+            expires_in_hours: 48.0,
+          })
+        });
+
+        const d = await resp.json();
+        if (!resp.ok || d.status !== 'success') {
+          throw new Error(d.detail || 'Lưu thất bại');
+        }
+
+        if (confirm(`${d.message}\n\nBạn có muốn chuyển sang tab "Theo Dõi Lệnh & Hiệu Suất" để kiểm tra ngay bây giờ?`)) {
+          switchMainTab('ACCURACY');
+        }
+      } catch (err) {
+        alert('Lỗi lưu kế hoạch: ' + err.message);
+      }
+    }
+
+    async function loadCuratedOpportunities() {
+      const container = document.getElementById('curatedOpportunitiesList');
+      if (!container) return;
+
+      try {
+        const resp = await fetch('/api/v1/advisory/active_opportunities');
+        const d = await resp.json();
+        const opps = d.opportunities || [];
+
+        if (opps.length === 0) {
+          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-3">Chưa có cơ hội nổi bật nào</div>';
+          return;
+        }
+
+        container.innerHTML = opps.map(p => {
+          const isMeme = p.asset_class === 'MEME_COIN';
+          const badgeClass = isMeme ? 'bg-amber-950 text-amber-300 border-amber-800' : 'bg-blue-950 text-blue-300 border-blue-800';
+          const badgeText = isMeme ? '🐕 MEME MOONSHOT' : '🏛️ SWING TRADE';
+          const priceDecimals = p.current_price < 0.001 ? 8 : (p.current_price < 1 ? 6 : 4);
+
+          return `
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-blue-700/80 transition flex flex-col justify-between space-y-2 shadow-sm">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-bold text-white text-xs font-mono flex items-center gap-1.5">
+                    <span>${p.symbol}</span>
+                    <span class="text-[10px] text-slate-400 font-sans">${p.token_name || ''}</span>
+                  </span>
+                  <span class="px-1.5 py-0.5 rounded border text-[9px] font-bold ${badgeClass}">${badgeText}</span>
+                </div>
+
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-300 mt-1">
+                  <span>Giá: <strong class="text-white">$${p.current_price.toLocaleString('en-US', {maximumFractionDigits: priceDecimals})}</strong></span>
+                  <span class="text-cyan-400">R:R 1:${p.risk_reward_ratio}</span>
+                </div>
+
+                <div class="mt-2 p-1.5 rounded bg-slate-950/80 border border-slate-800 font-mono text-[10px] space-y-0.5">
+                  <div class="flex justify-between text-slate-400">
+                    <span>Vùng Mua:</span>
+                    <span class="text-cyan-300 font-semibold">$${p.entry_low} - $${p.entry_high}</span>
+                  </div>
+                  <div class="flex justify-between text-slate-400">
+                    <span>Mục Tiêu TP1:</span>
+                    <span class="text-emerald-300 font-semibold">$${p.take_profit_1} (${isMeme ? '+50%' : 'R:R 2'})</span>
+                  </div>
+                  <div class="flex justify-between text-slate-400">
+                    <span>Cắt Lỗ SL:</span>
+                    <span class="text-rose-300 font-semibold">$${p.stop_loss}</span>
+                  </div>
+                </div>
+
+                <p class="text-[11px] text-slate-400 mt-1.5 line-clamp-2 leading-relaxed">${p.bullish_thesis}</p>
+              </div>
+
+              <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+                <span class="text-[10px] text-slate-400">Vốn: <strong class="text-white">${p.suggested_allocation_pct}% NAV</strong></span>
+                <button onclick="selectOpportunityPlan('${p.symbol}', '${p.asset_class}')" class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold transition flex items-center gap-1">
+                  <span>⚡ Xem & Phân Tích</span> ↗
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        container.innerHTML = `<div class="text-slate-500 py-3 text-center col-span-3">Lỗi tải cơ hội: ${err.message}</div>`;
+      }
+    }
+
+    function selectOpportunityPlan(sym, assetClass) {
+      const input = document.getElementById('plannerQueryInput');
+      if (input) input.value = sym;
+      setPlannerMode(assetClass);
+      executePlanGeneration(sym, assetClass);
+      window.scrollTo({ top: 100, behavior: 'smooth' });
     }
 
     function toggleAccuracyReportLayer(show) {
@@ -2197,6 +2741,39 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('settingsModal').classList.add('hidden');
     }
 
+    let currentSettingsData = null;
+    let activeSettingsCategory = 'risk';
+    let isSettingsAdmin = false;
+
+    function openSettingsModal() {
+      if (!currentAuthToken) {
+        alert('Vui lòng đăng nhập trước để xem hoặc chỉnh sửa cấu hình!');
+        openLoginModal();
+        return;
+      }
+      document.getElementById('settingsModal').classList.remove('hidden');
+      loadSettingsData();
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    function switchSettingsTab(category) {
+      activeSettingsCategory = category;
+      const categories = ['risk', 'meme', 'execution', 'advisory'];
+      categories.forEach(cat => {
+        const btn = document.getElementById(`tab-btn-${cat}`);
+        if (!btn) return;
+        if (cat === category) {
+          btn.className = 'settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-indigo-600 text-white shadow-sm';
+        } else {
+          btn.className = 'settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white';
+        }
+      });
+      renderSettingsFields();
+    }
+
     async function loadSettingsData() {
       try {
         const resp = await fetch('/api/v1/settings', {
@@ -2207,16 +2784,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           closeSettingsModal();
           return;
         }
-        const data = await resp.json();
-        const isAdmin = data.is_editable;
+        currentSettingsData = await resp.json();
+        isSettingsAdmin = currentSettingsData.is_editable;
         
         // Update banner
         const banner = document.getElementById('settingsRoleBanner');
-        if (isAdmin) {
-          banner.className = 'text-xs p-2.5 rounded border bg-amber-950/60 text-amber-300 border-amber-800';
-          banner.innerHTML = '👑 <strong>Quyền ADMIN:</strong> Bạn có toàn quyền chỉnh sửa và bấm lưu trực tiếp vào cơ sở dữ liệu!';
-          document.getElementById('saveSettingsBtn').style.display = 'inline-block';
-          document.getElementById('resetDefaultsBtn').style.display = 'inline-block';
+        if (isSettingsAdmin) {
+          banner.className = 'text-xs p-2.5 rounded border bg-amber-950/60 text-amber-300 border-amber-800 flex items-center justify-between';
+          banner.innerHTML = '<span>👑 <strong>Quyền ADMIN:</strong> Bạn có quyền chỉnh sửa trực tiếp. Khi lưu, tham số sẽ <strong>Hot-Reload ngay lập tức</strong> mà không cần restart server!</span>';
+          document.getElementById('saveSettingsBtn').style.display = 'inline-flex';
+          document.getElementById('resetDefaultsBtn').style.display = 'inline-flex';
         } else {
           banner.className = 'text-xs p-2.5 rounded border bg-blue-950/60 text-blue-300 border-blue-800';
           banner.innerHTML = '🔒 <strong>Quyền USER (Chỉ xem):</strong> Bạn chỉ có quyền theo dõi. Chức năng lưu cấu hình yêu cầu tài khoản ADMIN.';
@@ -2224,24 +2801,93 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           document.getElementById('resetDefaultsBtn').style.display = 'none';
         }
 
-        // Render form fields
-        const container = document.getElementById('settingsFormContainer');
-        const settings = data.settings || {};
-        
-        container.innerHTML = Object.keys(settings).map(key => {
-          const val = settings[key];
-          return `
-            <div class="bg-slate-900 p-2.5 rounded border border-slate-800">
-              <label class="block text-slate-300 font-mono font-semibold mb-1">${key}</label>
-              <input type="text" data-setting-key="${key}" value="${val}" ${isAdmin ? '' : 'disabled'}
-                     class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
-            </div>
-          `;
-        }).join('');
-
+        renderSettingsFields();
       } catch (err) {
         console.error('loadSettingsData error', err);
       }
+    }
+
+    function renderSettingsFields() {
+      if (!currentSettingsData) return;
+      const container = document.getElementById('settingsFormContainer');
+      const categories = currentSettingsData.categories || {};
+      const activeList = categories[activeSettingsCategory] || [];
+
+      const fieldMetadata = {
+        'MAX_DAILY_LOSS_PCT': { title: 'Tổn Thất Tối Đa Trong Ngày', unit: '% NAV', step: '0.1' },
+        'MAX_DRAWDOWN_PCT': { title: 'Giới Hạn Drawdown Tối Đa', unit: '% NAV', step: '0.1' },
+        'MAX_WEIGHT_PER_ASSET_PCT': { title: 'Tỷ Trọng Vốn Tối Đa / Tài Sản', unit: '% NAV', step: '1.0' },
+        'MAX_ALLOWED_SPREAD_PCT': { title: 'Spread Giá Mua/Bán Tối Đa', unit: '%', step: '0.01' },
+        'MANDATORY_STOP_LOSS': { title: 'Bắt Buộc Cắt Lỗ (Stop Loss)', unit: 'Bool', is_bool: true },
+        'MEME_PORTFOLIO_TOTAL_CAP': { title: 'Hạn Mức Trần Quỹ Meme', unit: 'USD', step: '50' },
+        'MEME_MAX_ORDER_TICKET_USD': { title: 'Giá Trị Lệnh Tối Đa / Token', unit: 'USD', step: '5' },
+        'MEME_CAPITAL_RECOVERY_PROFIT_PCT': { title: 'Mục Tiêu Lãi Rút Gốc (TP1)', unit: '% Lãi', step: '5' },
+        'MEME_HARD_STOP_LOSS_PCT': { title: 'Cắt Lỗ Cứng Chống Quét Râu', unit: '% SL', step: '1' },
+        'MEME_TRAILING_STOP_MOONBAG_PCT': { title: 'Trailing Stop Cho Moonbag', unit: '% Đỉnh', step: '1' },
+        'MEME_MAX_SLIPPAGE_PCT': { title: 'Trượt Giá DEX Tối Đa Cho Phép', unit: '% Trượt', step: '0.5' },
+        'BINANCE_USE_TESTNET': { title: 'Sử Dụng Binance Testnet', unit: 'Bool', is_bool: true },
+        'DEFAULT_EXECUTION_MODE': { title: 'Chế Độ Thực Thi Giao Dịch', unit: 'Mode', is_mode: true },
+        'ADVISORY_MIN_RR_RATIO': { title: 'Tỷ Lệ Lợi Nhuận/Rủi Ro Tối Thiểu (R:R)', unit: 'R:R', step: '0.1' },
+        'ADVISORY_ATR_MULTIPLIER': { title: 'Hệ Số Nhân Biến Động ATR', unit: 'x ATR', step: '0.1' },
+        'ADVISORY_RSI_OVERSOLD': { title: 'Ngưỡng RSI Quá Bán', unit: 'Điểm', step: '1' },
+        'ADVISORY_RSI_OVERBOUGHT': { title: 'Ngưỡng RSI Quá Mua', unit: 'Điểm', step: '1' },
+        'ADVISORY_VOLUME_SPIKE_THRESHOLD': { title: 'Ngưỡng Đột Biến Khối Lượng', unit: 'Lần MA20', step: '0.1' },
+      };
+
+      if (!activeList.length) {
+        container.innerHTML = '<div class="text-center text-slate-500 py-6">Không có tham số nào trong nhóm này.</div>';
+        return;
+      }
+
+      container.innerHTML = activeList.map(item => {
+        const meta = fieldMetadata[item.key] || { title: item.key, unit: item.data_type, step: '0.1' };
+        const val = String(item.value).trim();
+        const desc = item.description || '';
+
+        let inputHtml = '';
+        if (meta.is_bool) {
+          const isTrue = val.toLowerCase() === 'true' || val === '1';
+          inputHtml = `
+            <select data-setting-key="${item.key}" ${isSettingsAdmin ? '' : 'disabled'}
+                    class="bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
+              <option value="true" ${isTrue ? 'selected' : ''}>🟢 BẬT (Enabled)</option>
+              <option value="false" ${!isTrue ? 'selected' : ''}>🔴 TẮT (Disabled)</option>
+            </select>
+          `;
+        } else if (meta.is_mode) {
+          inputHtml = `
+            <select data-setting-key="${item.key}" ${isSettingsAdmin ? '' : 'disabled'}
+                    class="bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
+              <option value="DRY_RUN" ${val === 'DRY_RUN' ? 'selected' : ''}>🛡️ DRY_RUN (Mô phỏng an toàn - Mặc định)</option>
+              <option value="CANARY" ${val === 'CANARY' ? 'selected' : ''}>🐤 CANARY (Thử nghiệm vốn nhỏ)</option>
+              <option value="FULL_LIVE" ${val === 'FULL_LIVE' ? 'selected' : ''}>⚡ FULL_LIVE (Giao dịch thật)</option>
+            </select>
+          `;
+        } else {
+          inputHtml = `
+            <div class="flex items-center gap-1.5">
+              <input type="number" step="${meta.step || '0.1'}" data-setting-key="${item.key}" value="${val}" ${isSettingsAdmin ? '' : 'disabled'}
+                     class="w-36 bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-right font-bold">
+              <span class="text-[11px] font-mono px-2 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700">${meta.unit}</span>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="bg-slate-900/90 hover:bg-slate-900 p-3 rounded-lg border border-slate-800 transition flex items-center justify-between gap-4">
+            <div class="flex-1">
+              <div class="flex items-center gap-2 mb-0.5">
+                <span class="text-white font-medium text-xs">${meta.title}</span>
+                <code class="text-[10px] bg-slate-800 text-indigo-300 px-1.5 py-0.5 rounded font-mono">${item.key}</code>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">${desc}</p>
+            </div>
+            <div>
+              ${inputHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
     }
 
     async function saveSettings() {
@@ -2265,13 +2911,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         });
         const res = await resp.json();
         if (resp.ok) {
-          alert(res.message || 'Lưu cấu hình thành công!');
-          closeSettingsModal();
+          alert('✅ ' + (res.message || 'Lưu cấu hình thành công! Tham số đã được cập nhật thời gian thực qua Hot-Reload.'));
+          // Reload settings and keep modal updated
+          await loadSettingsData();
         } else {
-          alert('Lỗi lưu cấu hình: ' + (res.detail || res.message));
+          alert('❌ Lỗi lưu cấu hình: ' + (res.detail || res.message));
         }
       } catch (e) {
-        alert('Lỗi: ' + e.message);
+        alert('❌ Lỗi: ' + e.message);
       }
     }
 
@@ -2284,16 +2931,222 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         });
         const res = await resp.json();
         if (resp.ok) {
-          alert(res.message);
-          loadSettingsData();
+          alert('✅ ' + res.message);
+          await loadSettingsData();
         } else {
-          alert('Lỗi: ' + res.detail);
+          alert('❌ Lỗi: ' + res.detail);
         }
       } catch (e) {
-        alert('Lỗi: ' + e.message);
+        alert('❌ Lỗi: ' + e.message);
+      }
+    }
+
+    // ==========================================
+    // AUTONOMOUS SIGNAL RADAR & LIVE ALERTS
+    // ==========================================
+    let cachedLiveAlerts = [];
+    let knownAlertIds = new Set();
+    let isFirstAlertPoll = true;
+
+    function toggleAlertDropdown() {
+      const panel = document.getElementById('alertDropdownPanel');
+      if (!panel) return;
+      const isHidden = panel.classList.contains('hidden');
+      if (isHidden) {
+        panel.classList.remove('hidden');
+        pollLiveAlerts();
+      } else {
+        panel.classList.add('hidden');
+      }
+    }
+
+    async function triggerManualRadarScan() {
+      const listEl = document.getElementById('alertDropdownList');
+      if (listEl) {
+        listEl.innerHTML = '<div class="p-4 text-center text-amber-400 font-semibold animate-pulse">⚡ Đang kích hoạt Radar quét tín hiệu thị trường...</div>';
+      }
+      try {
+        const resp = await fetch('/api/v1/advisory/trigger_radar_scan', { method: 'POST' });
+        const res = await resp.json();
+        await pollLiveAlerts();
+      } catch (err) {
+        if (listEl) {
+          listEl.innerHTML = `<div class="p-3 text-center text-rose-400 text-xs">Lỗi quét: ${err.message}</div>`;
+        }
+      }
+    }
+
+    async function pollLiveAlerts() {
+      try {
+        const resp = await fetch('/api/v1/advisory/live_alerts');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const alerts = data.alerts || [];
+        cachedLiveAlerts = alerts;
+
+        // Update badge count
+        const badge = document.getElementById('alertBadgeCount');
+        if (badge) {
+          if (alerts.length > 0) {
+            badge.innerText = alerts.length > 99 ? '99+' : alerts.length;
+            badge.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+          }
+        }
+
+        renderAlertDropdown(alerts);
+
+        // Check for new alerts to show floating toast
+        alerts.forEach(alertItem => {
+          if (!knownAlertIds.has(alertItem.id)) {
+            knownAlertIds.add(alertItem.id);
+            if (!isFirstAlertPoll) {
+              showLiveAlertToast(alertItem);
+            }
+          }
+        });
+        isFirstAlertPoll = false;
+      } catch (err) {
+        console.error('pollLiveAlerts error', err);
+      }
+    }
+
+    function renderAlertDropdown(alerts) {
+      const listEl = document.getElementById('alertDropdownList');
+      if (!listEl) return;
+
+      if (!alerts || alerts.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-6 text-center text-slate-500">
+            <i data-lucide="shield-check" class="w-8 h-8 mx-auto mb-2 text-slate-600 opacity-60"></i>
+            <div>Chưa có tín hiệu rủi ro/đầu tư đột biến mới</div>
+            <div class="text-[11px] text-slate-600 mt-1">Radar quét tự động mỗi 60s qua Telegram & Dashboard</div>
+          </div>
+        `;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      listEl.innerHTML = alerts.map(a => {
+        const isMeme = a.asset_class === 'MEME';
+        const badgeColor = isMeme ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-blue-500/20 text-blue-300 border-blue-500/40';
+        const badgeIcon = isMeme ? '⚡ MEME SNIPING' : '🏛️ CEX WHALE / SWING';
+        const actionBadge = a.action === 'BUY' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white';
+        const priceStr = a.current_price < 0.001 ? `$${a.current_price.toFixed(8)}` : `$${a.current_price.toLocaleString()}`;
+
+        return `
+          <div class="p-3 hover:bg-slate-800/80 transition flex flex-col gap-1.5 border-b border-borderDark/60">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${badgeColor}">${badgeIcon}</span>
+                <span class="text-xs font-black text-white">${a.symbol}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.2 rounded ${actionBadge}">${a.action}</span>
+              </div>
+              <button onclick="dismissAlert('${a.id}', event)" class="text-slate-400 hover:text-rose-400 text-xs px-1" title="Bỏ qua cảnh báo">✕</button>
+            </div>
+            <div class="text-[11px] text-slate-300 line-clamp-2 leading-relaxed">
+              ${a.trigger_headline || 'Tín hiệu breakout vượt ngưỡng hype/dòng tiền cá mập'}
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+              <span>Giá: <strong class="text-white">${priceStr}</strong> | R:R: <strong class="text-emerald-400">1:${a.risk_reward_ratio}</strong></span>
+              <button onclick="viewAlertPlan('${a.id}')" class="text-cyan-400 hover:text-cyan-300 font-bold flex items-center gap-1 text-[11px] bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800/50">
+                <span>Xem Plan</span> 🎯
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function showLiveAlertToast(alertItem) {
+      const container = document.getElementById('liveAlertToastContainer');
+      if (!container) return;
+
+      const isMeme = alertItem.asset_class === 'MEME';
+      const borderCol = isMeme ? 'border-amber-500/80 shadow-amber-950/50' : 'border-blue-500/80 shadow-blue-950/50';
+      const title = isMeme ? '🚀 CẢNH BÁO TÍN HIỆU MEME' : '🏛️ CẢNH BÁO CÁ MẬP ON-CHAIN';
+      const toastId = 'toast_' + Math.random().toString(36).substring(2, 9);
+
+      const toast = document.createElement('div');
+      toast.id = toastId;
+      toast.className = `pointer-events-auto w-80 sm:w-96 p-3 bg-slate-900 border ${borderCol} rounded-lg shadow-2xl transition transform duration-300 translate-y-2 opacity-0 text-xs`;
+      toast.innerHTML = `
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-bold text-amber-400 flex items-center gap-1 text-[11px]">
+            <span>🔔</span> <span>${title}</span>
+          </span>
+          <button onclick="document.getElementById('${toastId}').remove()" class="text-slate-400 hover:text-white text-xs">✕</button>
+        </div>
+        <div class="text-white font-bold mb-1">${alertItem.symbol} - ${alertItem.action} @ $${alertItem.current_price < 0.001 ? alertItem.current_price.toFixed(8) : alertItem.current_price.toLocaleString()}</div>
+        <div class="text-slate-300 text-[11px] line-clamp-2 mb-2">${alertItem.trigger_headline}</div>
+        <div class="flex items-center justify-end gap-2">
+          <button onclick="viewAlertPlan('${alertItem.id}'); document.getElementById('${toastId}').remove();" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-2.5 py-1 rounded text-[11px] transition">
+            Mở Plan Đầu Tư 🎯
+          </button>
+        </div>
+      `;
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      // Auto dismiss after 12 seconds
+      setTimeout(() => {
+        if (toast && toast.parentNode) {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }
+      }, 12000);
+    }
+
+    async function dismissAlert(alertId, e) {
+      if (e) e.stopPropagation();
+      try {
+        await fetch('/api/v1/advisory/dismiss_alert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ alert_id: alertId })
+        });
+        cachedLiveAlerts = cachedLiveAlerts.filter(a => a.id !== alertId);
+        const badge = document.getElementById('alertBadgeCount');
+        if (badge) {
+          if (cachedLiveAlerts.length > 0) {
+            badge.innerText = cachedLiveAlerts.length;
+            badge.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+          }
+        }
+        renderAlertDropdown(cachedLiveAlerts);
+      } catch (err) {
+        console.error('dismissAlert error', err);
+      }
+    }
+
+    function viewAlertPlan(alertId) {
+      const panel = document.getElementById('alertDropdownPanel');
+      if (panel) panel.classList.add('hidden');
+
+      const found = cachedLiveAlerts.find(a => a.id === alertId);
+      if (found) {
+        switchMainTab('PLANNER');
+        if (found.plan_payload) {
+          currentGeneratedPlan = found.plan_payload;
+          currentPlannerMode = found.asset_class || 'MAINSTREAM';
+          renderGeneratedPlan(found.plan_payload);
+          window.scrollTo({ top: 100, behavior: 'smooth' });
+        } else {
+          selectOpportunityPlan(found.symbol, found.asset_class);
+        }
       }
     }
   </script>
+
+  <!-- Live Floating Toast Notifications Container -->
+  <div id="liveAlertToastContainer" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>
 </body>
 </html>
 """

@@ -106,6 +106,41 @@ flowchart TD
 
 ---
 
+## 4.1. CƠ CHẾ ĐỊNH HÌNH ENTRY & STOP LOSS CHỐNG QUÉT RÂU (WICK-SWEEP PREVENTION)
+
+Do đặc thù thanh khoản mỏng trên các sàn phi tập trung (Raydium, Uniswap) và hoạt động càn quét của các MEV bot / Sniper, meme coin thường xuyên tạo ra các râu nến giật sâu từ $10\% - 20\%$ trong vài giây trước khi tiếp diễn đà tăng. Nếu áp dụng mức Stop Loss hẹp như coin top (ví dụ $-1.5\% \rightarrow -3\%$) thì tỷ lệ bị dừng lỗ oan (Wick Sweep) là $100\%$.
+
+Hệ thống triển khai chuẩn hóa hình học vào lệnh và dừng lỗ chống quét râu như sau:
+
+### 1. Khoảng Thở Dừng Lỗ Cố Định $-25\%$ (Breathing Room)
+* **Công thức Stop Loss:**
+  $$\text{Stop Loss} = \text{Current Price} \times 0.75 \quad (-25\%)$$
+* Biên độ $-25\%$ tạo một hành lang đủ rộng để hấp thụ các đợt giật râu của bot MEV và các đợt rũ hàng (shakeout) ngắn hạn mà không bị văng khỏi vị thế.
+
+### 2. Vùng Gom Entry Chờ Retest (Dip Retest Range), Tuyệt Đối Không FOMO
+Hệ thống không kích hoạt mua ngay tại đỉnh nến xanh hiện tại ($p$), mà thiết lập vùng chờ khớp limit/retest chiết khấu:
+* $\text{Entry High} = p \times 0.98$ (Chiết khấu $-2\%$)
+* $\text{Entry Low} = p \times 0.88$ (Chiết khấu $-12\%$)
+* **Ý nghĩa:** Tránh hoàn toàn việc đu đỉnh cục bộ khi các nhóm sniper ban đầu xả chốt lời.
+
+### 3. Cân Bằng Toán Học Bằng Phân Bổ Vốn Siêu Nhỏ (Micro Position Sizing)
+Để bù trừ cho khoảng dừng lỗ xa ($-25\%$), hệ thống khống chế tỷ lệ phân bổ vốn tối đa:
+* `suggested_allocation_pct`: $1.0\% - 3.0\%$ NAV danh mục (Mặc định: $2.0\%$).
+* **Công thức Rủi Ro Tổng:**
+  $$\text{Tổn Thất Tối Đa Trên NAV} = 2.0\% \times 25\% = 0.5\% \text{ tổng tài khoản}$$
+* Ngay cả khi token sập chạm đúng Stop Loss $-25\%$, danh mục tổng chỉ thiệt hại $0.5\%$, triệt tiêu hoàn toàn nguy cơ cháy tài khoản.
+
+### 4. Chiến Lược Chốt Lời 3 Nấc (3-Stage Moonbag Take-Profit)
+* **TP1 ($+50\%$ / 1.5x):** Chốt $50\%$ vị thế $\rightarrow$ Rút toàn bộ $100\%$ tiền gốc ban đầu về ví an toàn. Vị thế còn lại chính thức trở thành **Free-Roll (Vốn rủi ro = 0)**.
+* **TP2 ($+120\%$ / 2.2x):** Chốt tiếp $30\%$ số lượng token còn lại để hiện thực hóa thặng dư lớn.
+* **TP3 ($+350\%$ / 4.5x):** $20\%$ còn lại thả trôi Moonbag để đón sóng bùng nổ $x5, x10$.
+
+### 5. Hủy Kế Hoạch Chủ Động Dựa Trên Thanh Khoản On-Chain (On-Chain Liquidity Invalidation)
+Không thụ động chờ giá rơi xuống chạm Stop Loss, hệ thống giám sát dòng tiền và kích hoạt trạng thái **Hủy / Thoát Khẩn Cấp (Invalidated)** ngay khi:
+> *"Thanh khoản pool DEX bị rút đột ngột $> 25\%$ hoặc phát hiện cụm ví top 10 holders xả hàng liên tiếp qua router."*
+
+---
+
 ## 5. THEO DÕI LIÊN TỤC SAU KHI VÀO LỆNH & THOÁT LỆNH SỚM (POST-ENTRY MONITORING)
 
 Ngay sau khi lệnh mua khớp thành công trên DEX, vị thế được gán trạng thái `INITIAL_ENTRY` và được giám sát bởi tiến trình `MemeLiveTracker` với chu kỳ **2 giây/lần**:

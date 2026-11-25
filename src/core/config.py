@@ -97,7 +97,7 @@ class Settings(BaseSettings):
 
     # LLM & Key Rotation Pool
     gemini_api_keys: str = Field(default="")
-    gemini_default_model: str = Field(default="gemini-1.5-flash")
+    gemini_default_model: str = Field(default="gemini-3.8-flash")
     deepseek_api_key: str = Field(default="")
     vast_vllm_endpoint: str = Field(default="")
 

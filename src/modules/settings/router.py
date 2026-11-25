@@ -24,10 +24,12 @@ async def get_all_settings(
 ):
     """Get all trade & risk settings. Available to both USER and ADMIN."""
     settings_dict = await TradeSettingsService.get_all_as_dict(db)
+    categories = await TradeSettingsService.get_structured_settings(db)
     return {
         "user_role": current_user.role,
         "is_editable": (current_user.role.upper() == "ADMIN"),
         "settings": settings_dict,
+        "categories": categories,
     }
 
 @router.put("")

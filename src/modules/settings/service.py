@@ -153,6 +153,11 @@ class TradeSettingService:
     RUNTIME_ENV_PATH = Path("env/.env.trade.setting")
     EXAMPLE_ENV_PATH = Path("env/.env.trade.setting.example")
 
+    # In-memory Hot-Reload Cache
+    _cache: Dict[str, Any] = {}
+    _cache_metadata: Dict[str, Dict[str, Any]] = {}
+    _is_cache_loaded: bool = False
+
     @classmethod
     def cast_value(cls, val_str: str, data_type: str) -> Any:
         """Parse raw string value into python typed object."""
@@ -184,9 +189,86 @@ class TradeSettingService:
         return "str"
 
     @classmethod
+    async def load_cache(cls, session: AsyncSession) -> Dict[str, Any]:
+        """Preload all settings from DB into in-memory hot-reload cache."""
+        stmt = select(TradeSetting)
+        result = await session.execute(stmt)
+        rows = result.scalars().all()
+
+        if not rows:
+            await cls.seed_default_settings(session)
+            stmt = select(TradeSetting)
+            result = await session.execute(stmt)
+            rows = result.scalars().all()
+
+        cls._cache.clear()
+        cls._cache_metadata.clear()
+        for r in rows:
+            typed_val = cls.cast_value(r.value, r.data_type)
+            cls._cache[r.key] = typed_val
+            cls._cache_metadata[r.key] = {
+                "key": r.key,
+                "value": r.value,
+                "typed_value": typed_val,
+                "data_type": r.data_type,
+                "category": r.category,
+                "description": r.description or "",
+            }
+
+        cls._is_cache_loaded = True
+        logger.info("trade_settings_hot_cache_loaded", count=len(cls._cache))
+        return cls._cache
+
+    @classmethod
+    def get_cached(cls, key: str, default: Any = None) -> Any:
+        """Fetch parameter value with zero-latency O(1) from in-memory cache."""
+        return cls._cache.get(key, default)
+
+    @classmethod
+    def get_cached_float(cls, key: str, default: float = 0.0) -> float:
+        """Type-safe float retrieval from in-memory hot-cache."""
+        val = cls._cache.get(key)
+        if val is None:
+            return default
+        try:
+            return float(val)
+        except (ValueError, TypeError):
+            return default
+
+    @classmethod
+    def get_cached_bool(cls, key: str, default: bool = False) -> bool:
+        """Type-safe boolean retrieval from in-memory hot-cache."""
+        val = cls._cache.get(key)
+        if val is None:
+            return default
+        if isinstance(val, bool):
+            return val
+        return str(val).lower() in ("true", "1", "yes", "on")
+
+    @classmethod
+    def get_cached_str(cls, key: str, default: str = "") -> str:
+        """Type-safe string retrieval from in-memory hot-cache."""
+        val = cls._cache.get(key)
+        if val is None:
+            return default
+        return str(val)
+
+    @classmethod
+    def get_cached_int(cls, key: str, default: int = 0) -> int:
+        """Type-safe integer retrieval from in-memory hot-cache."""
+        val = cls._cache.get(key)
+        if val is None:
+            return default
+        try:
+            return int(val)
+        except (ValueError, TypeError):
+            return default
+
+    @classmethod
     def load_settings_from_example_file(cls, example_path: Optional[Path] = None) -> List[Dict[str, Any]]:
         """Parse .env.trade.setting.example into structured setting definitions."""
         target = example_path or cls.EXAMPLE_ENV_PATH
+        canonical_map = {item["key"]: item for item in DEFAULT_TRADE_SETTINGS}
         if not target.exists():
             return DEFAULT_TRADE_SETTINGS
 
@@ -202,13 +284,13 @@ class TradeSettingService:
             # Header / category detection
             if line.startswith("#"):
                 comment = line.lstrip("#").strip()
-                if "risk" in comment.lower():
+                if "risk defaults" in comment.lower() or "pre-trade risk" in comment.lower():
                     current_category = "risk"
-                elif "meme" in comment.lower():
+                elif "meme coin" in comment.lower() or "meme fund" in comment.lower():
                     current_category = "meme"
-                elif "execution" in comment.lower():
+                elif "execution" in comment.lower() or "exchange" in comment.lower():
                     current_category = "execution"
-                elif "advisory" in comment.lower():
+                elif "advisory" in comment.lower() or "signal trigger" in comment.lower():
                     current_category = "advisory"
                 elif not comment.startswith("="):
                     current_description = comment
@@ -218,12 +300,28 @@ class TradeSettingService:
                 k, v = line.split("=", 1)
                 k = k.strip()
                 v = v.strip()
+                
+                # Deterministic category assignment
+                cat = current_category
+                if k in canonical_map:
+                    cat = canonical_map[k]["category"]
+                elif k.startswith("MEME_"):
+                    cat = "meme"
+                elif k.startswith("ADVISORY_"):
+                    cat = "advisory"
+                elif k.startswith("BINANCE_") or "EXECUTION" in k:
+                    cat = "execution"
+                elif k.startswith("MAX_") or "STOP_LOSS" in k:
+                    cat = "risk"
+
+                desc = current_description or (canonical_map.get(k, {}).get("description"))
+
                 items.append({
                     "key": k,
                     "value": v,
                     "data_type": cls.infer_data_type(v),
-                    "category": current_category,
-                    "description": current_description,
+                    "category": cat,
+                    "description": desc,
                 })
                 current_description = None
 
@@ -235,9 +333,11 @@ class TradeSettingService:
         session: AsyncSession,
         example_path: Optional[Path] = None,
         auto_dump_runtime: bool = True,
+        force_reload: bool = False,
     ) -> int:
         """
         Seed trade settings on first run when DB has no data.
+        If force_reload=True, resets all existing parameters to blueprint defaults.
         Reads from .env.trade.setting.example and seeds into database.
         Optionally dumps out to runtime env/.env.trade.setting.
         """
@@ -247,25 +347,37 @@ class TradeSettingService:
 
         seed_source = cls.load_settings_from_example_file(example_path)
 
-        inserted_count = 0
+        inserted_or_updated = 0
         for item in seed_source:
-            if item["key"] not in existing:
+            k = item["key"]
+            if k in existing:
+                if force_reload:
+                    row = existing[k]
+                    row.value = item["value"]
+                    row.data_type = item["data_type"]
+                    row.category = item["category"]
+                    row.description = item.get("description")
+                    inserted_or_updated += 1
+            else:
                 new_setting = TradeSetting(
-                    key=item["key"],
+                    key=k,
                     value=item["value"],
                     data_type=item["data_type"],
                     category=item["category"],
                     description=item.get("description"),
                 )
                 session.add(new_setting)
-                inserted_count += 1
+                inserted_or_updated += 1
 
-        if inserted_count > 0:
+        if inserted_or_updated > 0:
             await session.commit()
-            logger.info("seeded_trade_settings_from_example", count=inserted_count)
+            logger.info("seeded_trade_settings_from_example", count=inserted_or_updated, forced=force_reload)
             if auto_dump_runtime:
                 await cls.dump_to_env_file(session, cls.RUNTIME_ENV_PATH)
-        return inserted_count
+
+        # Always reload in-memory cache
+        await cls.load_cache(session)
+        return inserted_or_updated
 
     @classmethod
     async def get_all_settings(cls, session: AsyncSession) -> Dict[str, Any]:
@@ -349,12 +461,44 @@ class TradeSettingService:
 
         await session.commit()
         await session.refresh(row)
-        logger.info("trade_setting_updated_in_db", key=key, value=val_str)
+        
+        # Hot-Reload: immediately update in-memory cache
+        typed_val = cls.cast_value(val_str, row.data_type)
+        cls._cache[key] = typed_val
+        cls._cache_metadata[key] = {
+            "key": key,
+            "value": val_str,
+            "typed_value": typed_val,
+            "data_type": row.data_type,
+            "category": row.category,
+            "description": row.description or "",
+        }
+        logger.info("trade_setting_updated_and_hot_reloaded", key=key, value=val_str, typed=typed_val)
 
         if auto_dump_runtime:
             await cls.dump_to_env_file(session, cls.RUNTIME_ENV_PATH)
 
         return row
+
+    @classmethod
+    async def get_structured_settings(cls, session: AsyncSession) -> Dict[str, List[Dict[str, Any]]]:
+        """Fetch all trade settings grouped by category with complete schema metadata."""
+        if not cls._is_cache_loaded or not cls._cache:
+            await cls.load_cache(session)
+
+        categories: Dict[str, List[Dict[str, Any]]] = {
+            "risk": [],
+            "meme": [],
+            "execution": [],
+            "advisory": [],
+            "general": [],
+        }
+        for k in sorted(cls._cache_metadata.keys()):
+            item = cls._cache_metadata[k]
+            cat = (item.get("category") or "general").lower()
+            categories.setdefault(cat, []).append(item)
+
+        return categories
 
     get_all_as_dict = get_all_settings
     seed_from_example_if_empty = seed_default_settings

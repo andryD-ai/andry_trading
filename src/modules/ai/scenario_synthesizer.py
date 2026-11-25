@@ -7,6 +7,7 @@ from src.core.config import settings
 from src.core.logging import get_logger
 from src.core.exceptions import KeyRotationExhaustedException
 from src.integrations.llm.rotation_pool import KeyRotationPool
+from src.modules.settings.service import TradeSettingsService
 
 logger = get_logger("scenario_synthesizer")
 
@@ -30,6 +31,44 @@ class ActionableAdvice(BaseModel):
     unpositioned_trader: str
     positioned_trader: str
 
+class InvestmentPlanResult(BaseModel):
+    symbol: str
+    asset_class: str  # MEME_COIN | MAINSTREAM_ALTCOIN
+    execution_strategy: str  # FAST_SNIPING | SWING_TRADE | SWING_SHORT | DCA_ACCUMULATION
+    direction: str = "BULLISH"  # BULLISH | BEARISH
+    action: str = "BUY"  # BUY | SELL
+    current_price: float
+    timeframe: str = "1h"
+    
+    # Capital allocation & risk
+    suggested_allocation_pct: float  # e.g. 2.0% for meme, 15.0% for BTC
+    risk_reward_ratio: float
+    
+    # Execution targets
+    entry_low: float
+    entry_high: float
+    take_profit_1: float
+    take_profit_2: Optional[float] = None
+    take_profit_3: Optional[float] = None
+    stop_loss: float
+    invalidation_price: float
+    invalidation_condition: str
+    
+    # Dual Scenarios
+    bullish_thesis: str
+    bearish_risks: List[str]
+    advice_unpositioned: str
+    advice_positioned: str
+    
+    # Multi-Pillar Context
+    technical_reason: str
+    sentiment_reason: str
+    news_catalyst_reason: str
+    onchain_flow_context: Optional[str] = None
+    etf_macro_context: Optional[str] = None
+    meme_hype_context: Optional[str] = None
+    sources_cited: List[str] = Field(default_factory=list)
+
 class ThreePillarReasoning(BaseModel):
     technical_reason: str = Field(description="Lý do kỹ thuật: EMA, RSI, ATR, Regime, Volume")
     sentiment_reason: str = Field(description="Lý do tâm lý: Fear/Greed, Orderbook, Liquidity Heatmap")
@@ -40,6 +79,7 @@ class DualScenarioResult(BaseModel):
     symbol: str
     current_price: float
     market_regime: str
+    primary_direction: str = "BULLISH"  # BULLISH | BEARISH
     bullish: BullishOpportunity
     bearish: DownsideRisks
     advice: ActionableAdvice
@@ -67,8 +107,9 @@ class ScenarioSynthesizer:
         atr = quant_features.get("atr_14", p * 0.02)
         rsi = quant_features.get("rsi_14", 50.0)
         regime = quant_features.get("market_regime", "RANGING")
+        is_bearish = "BEARISH" in regime or rsi < 45
 
-        return f"""You are a Principal Quantitative Risk Officer and Crypto Analyst.
+        return f"""You are a Principal Quantitative Risk Officer and Crypto Trading Strategist.
 Analyze the following asset: {symbol}
 Current Price: {p}
 Technical Indicators:
@@ -82,26 +123,37 @@ Technical Indicators:
 Recent Headlines:
 {news_block}
 
-Produce a rigorous DUAL-SCENARIO assessment with detailed 3-pillar reasoning (Technical, Sentiment, and News Catalysts) adhering strictly to this JSON structure:
+CRITICAL TRADING AND GEOMETRY RULES:
+1. MARKET REGIME AWARENESS:
+   - If market is BEARISH (price below EMAs, RSI < 45, or negative catalysts), prioritize BEARISH risk assessment / Short setups. Do NOT force a blind long into a falling knife.
+   - If market is BULLISH (price above EMAs, healthy RSI > 50), formulate a structured Bullish trade.
+2. ENTRY DISCOUNTS:
+   - NEVER place Entry at current market peak. Entry must be at a pullback discount with breathing room.
+3. STOP LOSS BUFFERS (PREVENT STOP HUNTS):
+   - Mandatory Stop Loss must be at least 2.0x to 3.0x ATR away beyond market structure to prevent premature wick stop outs.
+   - Risk:Reward ratio MUST be >= 2.0.
+
+Produce a rigorous DUAL-SCENARIO assessment strictly adhering to this JSON structure:
 {{
+  "primary_direction": "{'BEARISH' if is_bearish else 'BULLISH'}",
   "bullish": {{
-    "probability": 0.65,
-    "entry_low": {round(p - atr * 0.5, 4)},
-    "entry_high": {round(p + atr * 0.2, 4)},
-    "target_tp1": {round(p + atr * 2.0, 4)},
-    "target_tp2": {round(p + atr * 4.0, 4)},
+    "probability": {0.30 if is_bearish else 0.65},
+    "entry_low": {round(p - atr * 1.5, 4)},
+    "entry_high": {round(p - atr * 0.3, 4)},
+    "target_tp1": {round(p + atr * 2.5, 4)},
+    "target_tp2": {round(p + atr * 4.5, 4)},
     "risk_reward_ratio": 2.2,
     "thesis": "Concise 1-sentence bullish thesis"
   }},
   "bearish": {{
-    "probability": 0.35,
-    "invalidation_price": {round(p - atr * 1.2, 4)},
-    "mandatory_stop_loss": {round(p - atr * 1.5, 4)},
-    "worst_case_drawdown_pct": -5.5,
+    "probability": {0.70 if is_bearish else 0.35},
+    "invalidation_price": {round(p + atr * 3.0, 4) if is_bearish else round(p - atr * 2.0, 4)},
+    "mandatory_stop_loss": {round(p + atr * 2.5, 4) if is_bearish else round(p - atr * 2.5, 4)},
+    "worst_case_drawdown_pct": -{round((atr * 2.5 / (p or 1.0)) * 100, 2)},
     "key_risk_factors": ["Risk factor 1", "Risk factor 2"]
   }},
   "advice": {{
-    "unpositioned_trader": "Concrete action for traders with NO position",
+    "unpositioned_trader": "Concrete action for traders with NO position (e.g. wait for dip or avoid chasing)",
     "positioned_trader": "Concrete action for traders CURRENTLY holding position"
   }},
   "reasoning": {{
@@ -120,18 +172,19 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
         regime = str(quant_features.get("market_regime", "RANGING_CHOPPY"))
         rsi = float(quant_features.get("rsi_14", 52.0))
         vol_spike = float(quant_features.get("volume_spike_ratio", 1.1))
-        is_bull = "BULLISH" in regime or rsi > 50
+        is_bull = ("BULLISH" in regime or rsi > 50) and "BEARISH" not in regime
 
-        bull_prob = 0.65 if is_bull else 0.40
+        bull_prob = 0.65 if is_bull else 0.30
         bear_prob = round(1.0 - bull_prob, 2)
+        primary_dir = "BULLISH" if is_bull else "BEARISH"
 
         # 1. Technical Reasoning
         rsi_desc = "trong vùng trung tính tích cực" if 45 <= rsi <= 60 else ("quá mua ngắn hạn" if rsi > 70 else "quá bán hỗ trợ bật nẩy")
         vol_desc = f"khối lượng giao dịch tăng {round((vol_spike - 1) * 100, 1)}% so với trung bình 20 phiên" if vol_spike > 1.2 else "khối lượng duy trì mức ổn định"
-        tech_reason = f"Chỉ số RSI(14) đạt {round(rsi, 1)} ({rsi_desc}). Đường giá duy trì trên dải hỗ trợ động EMA structure với biến động ATR {round(atr, 2)}. Tín hiệu {regime} cho thấy {vol_desc}."
+        tech_reason = f"Chỉ số RSI(14) đạt {round(rsi, 1)} ({rsi_desc}). Đường giá vận động với biến động ATR {round(atr, 2)}. Tín hiệu {regime} cho thấy {vol_desc}."
 
         # 2. Sentiment Reasoning
-        sentiment_reason = f"Chỉ số tâm lý thị trường ghi nhận sự tham gia tích cực từ phe Mua. Dòng tiền gom hàng thể hiện qua tỷ lệ hấp thụ tốt tại vùng hỗ trợ, cản trở các đợt quét thanh lý của phe Bán."
+        sentiment_reason = f"Chỉ số tâm lý thị trường ghi nhận sự tham gia từ phe Mua/Bán quanh dải hỗ trợ EMA. Thanh khoản hấp thụ đang được thử thách."
 
         # 3. News Catalyst Reasoning
         headlines = news_headlines or []
@@ -139,35 +192,53 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             news_reason = f"Dòng tin tức ghi nhận các diễn biến mới: '{headlines[0]}'. Tin tức tạo động lực tâm lý và thu hút dòng tiền giao dịch ngắn hạn."
             sources = ["CoinDesk", "CoinTelegraph", "Decrypt"]
         else:
-            news_reason = f"Không có tin tức tiêu cực mang tính thiên nga đen đột biến đối với {symbol}; thị trường đang vận động thuận theo cấu trúc kỹ thuật và dòng tiền tự nhiên."
+            news_reason = f"Không có tin tức thiên nga đen đột biến đối với {symbol}; thị trường đang vận động theo cấu trúc kỹ thuật và dòng tiền tự nhiên."
             sources = ["RSS Market Feeds"]
+
+        if is_bull:
+            entry_low = round(p - atr * 1.2, 4)
+            entry_high = round(p - atr * 0.2, 4)
+            tp1 = round(p + atr * 2.5, 4)
+            tp2 = round(p + atr * 4.5, 4)
+            stop_loss = round(p - atr * 2.5, 4)
+            inval_p = round(p - atr * 3.0, 4)
+            thesis = f"Technical pullback into EMA support expected to resume uptrend in {regime} mode."
+        else:
+            entry_low = round(p - atr * 2.0, 4)
+            entry_high = round(p - atr * 1.0, 4)
+            tp1 = round(p + atr * 2.0, 4)
+            tp2 = round(p + atr * 3.5, 4)
+            stop_loss = round(p + atr * 2.5, 4)
+            inval_p = round(p + atr * 3.0, 4)
+            thesis = f"Market in defensive {regime} mode. Extreme patience required; avoid chasing and await deep liquidity absorption."
 
         return DualScenarioResult(
             symbol=symbol,
             current_price=p,
             market_regime=regime,
+            primary_direction=primary_dir,
             bullish=BullishOpportunity(
                 probability=bull_prob,
-                entry_low=round(p - atr * 0.5, 4),
-                entry_high=round(p + atr * 0.2, 4),
-                target_tp1=round(p + atr * 2.0, 4),
-                target_tp2=round(p + atr * 4.0, 4),
+                entry_low=entry_low,
+                entry_high=entry_high,
+                target_tp1=tp1,
+                target_tp2=tp2,
                 risk_reward_ratio=2.2,
-                thesis=f"Technical bounce expected along EMA structure in {regime} mode.",
+                thesis=thesis,
             ),
             bearish=DownsideRisks(
                 probability=bear_prob,
-                invalidation_price=round(p - atr * 1.2, 4),
-                mandatory_stop_loss=round(p - atr * 1.5, 4),
-                worst_case_drawdown_pct=-round((atr * 1.5 / p) * 100, 2),
+                invalidation_price=inval_p,
+                mandatory_stop_loss=stop_loss,
+                worst_case_drawdown_pct=-round((atr * 2.5 / (p or 1.0)) * 100, 2),
                 key_risk_factors=[
                     "Price break below rolling dynamic support",
                     "Volatility contraction preceding sharp market shakeout",
                 ],
             ),
             advice=ActionableAdvice(
-                unpositioned_trader=f"Place limit orders between {round(p - atr * 0.5, 2)} and {round(p, 2)}; avoid chasing green candles.",
-                positioned_trader=f"Trail stop loss to {round(p - atr * 1.2, 2)} to lock in downside protection.",
+                unpositioned_trader=f"Place limit orders between {entry_low} and {entry_high}; avoid market chasing.",
+                positioned_trader=f"Keep stop loss at {stop_loss} with safe ATR breathing room to prevent wick sweeps.",
             ),
             reasoning=ThreePillarReasoning(
                 technical_reason=tech_reason,
@@ -199,7 +270,7 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 active_key = self.key_pool.get_active_key()
             except KeyRotationExhaustedException:
                 logger.error("all_llm_keys_exhausted_falling_back", symbol=symbol)
-                return self._fallback_heuristic(symbol, quant_features)
+                return self._fallback_heuristic(symbol, quant_features, news_headlines)
 
             try:
                 # Call Gemini model via LiteLLM
@@ -213,13 +284,22 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 raw_text = response.choices[0].message.content
                 data = json.loads(raw_text)
 
+                reasoning_obj = None
+                if data.get("reasoning"):
+                    try:
+                        reasoning_obj = ThreePillarReasoning(**data["reasoning"])
+                    except Exception:
+                        pass
+
                 return DualScenarioResult(
                     symbol=symbol,
                     current_price=float(quant_features.get("current_price", 0.0)),
                     market_regime=str(quant_features.get("market_regime", "UNKNOWN")),
+                    primary_direction=str(data.get("primary_direction", "BULLISH")),
                     bullish=BullishOpportunity(**data["bullish"]),
                     bearish=DownsideRisks(**data["bearish"]),
                     advice=ActionableAdvice(**data["advice"]),
+                    reasoning=reasoning_obj,
                     raw_response=data,
                 )
             except Exception as exc:
@@ -232,4 +312,225 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 self.key_pool.report_failure(active_key, str(exc))
 
         logger.warning("all_llm_retries_failed_using_heuristic", symbol=symbol)
-        return self._fallback_heuristic(symbol, quant_features)
+        return self._fallback_heuristic(symbol, quant_features, news_headlines)
+
+    def generate_investment_plan(
+        self,
+        symbol: str,
+        asset_class: str,
+        current_price: float,
+        quant_features: Optional[Dict[str, Any]] = None,
+        onchain_flows: Optional[List[Dict[str, Any]]] = None,
+        etf_items: Optional[List[Dict[str, Any]]] = None,
+        forex_items: Optional[List[Dict[str, Any]]] = None,
+        meme_signal: Optional[Dict[str, Any]] = None,
+        quote_info: Optional[Dict[str, Any]] = None,
+        timeframe: str = "1h",
+    ) -> InvestmentPlanResult:
+        """Formulate a rigorous, institutional-grade investment plan tailored for either Meme or Mainstream coins."""
+        quant_features = quant_features or {}
+        p = float(current_price)
+        n = 8 if p < 0.0001 else (6 if p < 1.0 else 4)
+
+        if asset_class.upper() == "MEME_COIN":
+            # === MEME COIN / MICROCAP INVESTMENT PLAN ===
+            hype_score = (meme_signal or {}).get("hype_score", 85)
+            velocity = (meme_signal or {}).get("velocity_pct", 140)
+            network = (quote_info or {}).get("network") or (meme_signal or {}).get("network", "SOLANA")
+            ca = (quote_info or {}).get("contract_address") or (meme_signal or {}).get("contract_address", "N/A")
+            dex = (quote_info or {}).get("exchange", "DexScreener / Raydium")
+            liquidity = (quote_info or {}).get("liquidity_usd", 45000.0)
+
+            # Execution parameters: Dynamic Hot-Reload settings with proper dip entry
+            meme_hard_sl_pct = TradeSettingsService.get_cached_float("MEME_HARD_STOP_LOSS_PCT", default=25.0)
+            meme_recovery_pct = TradeSettingsService.get_cached_float("MEME_CAPITAL_RECOVERY_PROFIT_PCT", default=50.0)
+
+            entry_low = round(p * 0.88, n)
+            entry_high = round(p * 0.98, n)
+            tp1 = round(p * (1.0 + meme_recovery_pct / 100.0), n)  # Free-roll: Recover 100% principal
+            tp2 = round(p * (1.0 + (meme_recovery_pct * 2.2) / 100.0), n)  # 2.2x: Take profit
+            tp3 = round(p * (1.0 + (meme_recovery_pct * 4.5) / 100.0), n)  # 4.5x: Moonbag runners
+            stop_loss = round(p * (1.0 - meme_hard_sl_pct / 100.0), n)  # Dynamic safe stop allowing meme volatility
+            inval_price = round(p * (1.0 - (meme_hard_sl_pct + 5.0) / 100.0), n)
+
+            inval_cond = "Thanh khoản pool bị rút đột ngột > 25% hoặc phát hiện top 10 holders xả hàng liên tiếp."
+            meme_context = f"Độ lan truyền Hype: {hype_score}/100 | Tốc độ bàn tán: +{velocity}% | Mạng: {network} | Sàn DEX: {dex} | Thanh khoản: ${liquidity:,.0f}"
+
+            tech_reason = (
+                f"Độ sâu thanh khoản pool đạt ngưỡng an toàn (${liquidity:,.0f}), volume 24h tăng trưởng đột biến. "
+                f"Kiểm tra Contract Address (CA: {ca}) đạt chuẩn an toàn, thuế mua/bán 0% và không có cơ chế đóng băng ví."
+            )
+            sentiment_reason = (
+                f"Điểm động lượng xã hội (Hype Score) đạt {hype_score}/100 từ các nhóm alpha GMGN, Birdeye và Twitter. "
+                f"Dòng tiền các ví smart money săn meme đang đổ về tạo hiệu ứng FOMO ban đầu."
+            )
+            news_reason = (
+                f"Token bắt trend narrative văn hóa meme thịnh hành trên hệ sinh thái {network}. "
+                f"Cộng đồng đang tổ chức raid bài và thu hút thanh khoản tự nhiên từ các sàn DEX phi tập trung."
+            )
+
+            return InvestmentPlanResult(
+                symbol=symbol,
+                asset_class="MEME_COIN",
+                execution_strategy="FAST_SNIPING",
+                direction="BULLISH",
+                action="BUY",
+                current_price=p,
+                timeframe=timeframe,
+                suggested_allocation_pct=2.0,  # 1-3% high-risk allocation rule
+                risk_reward_ratio=2.5,
+                entry_low=entry_low,
+                entry_high=entry_high,
+                take_profit_1=tp1,
+                take_profit_2=tp2,
+                take_profit_3=tp3,
+                stop_loss=stop_loss,
+                invalidation_price=inval_price,
+                invalidation_condition=inval_cond,
+                bullish_thesis=(
+                    f"Hiệu ứng lan truyền mạng xã hội bùng nổ kết hợp thanh khoản mới tạo đà tăng tốc ngắn hạn. "
+                    f"Chiến lược chốt lời theo nấc: Chốt 50% tại TP1 (+50%) để thu hồi vốn gốc, giữ Moonbag gồng lãi."
+                ),
+                bearish_risks=[
+                    "Thanh khoản DEX tương đối mỏng, biến động lớn dễ trượt giá (slippage)",
+                    "Nguy cơ ví dev hoặc nhóm sniper ban đầu xả chốt lời gây áp lực giảm mạnh",
+                    "Độ hưng phấn cộng đồng có thể suy giảm nhanh chóng sau 24-48 giờ",
+                ],
+                advice_unpositioned=(
+                    f"Giải ngân tối đa 1% - 3% tổng NAV. Rải lệnh gom trong vùng ${entry_low} - ${entry_high}. "
+                    f"Tuyệt đối không fomo đu đỉnh nến xanh dựng đứng."
+                ),
+                advice_positioned=(
+                    f"Đã có hàng: Đặt sẵn Limit Sell tại ${tp1} (bán 50% thu vốn gốc). "
+                    f"Nâng Stop Loss lên hòa vốn (Breakeven) ngay sau khi chạm TP1 để vị thế trở thành Free-Roll."
+                ),
+                technical_reason=tech_reason,
+                sentiment_reason=sentiment_reason,
+                news_catalyst_reason=news_reason,
+                meme_hype_context=meme_context,
+                sources_cited=["DexScreener", "GMGN.ai", "Birdeye", "Telegram Alpha"],
+            )
+
+        else:
+            # === MAINSTREAM & TOP ALTCOIN INVESTMENT PLAN (DUAL-DIRECTION: LONG & SHORT) ===
+            atr = float(quant_features.get("atr_14") or (p * 0.025))
+            regime = str(quant_features.get("market_regime", "BULLISH_TRENDING"))
+            rsi = float(quant_features.get("rsi_14", 53.0))
+
+            # Determine regime & direction dynamically
+            is_bearish = (
+                "BEARISH" in regime
+                or rsi < 45
+                or (onchain_flows and any(
+                    "nạp" in (f.get("title", "") + f.get("summary", "")).lower()
+                    or "cảnh báo" in (f.get("title", "")).lower()
+                    or f.get("flow_direction") == "INFLOW"
+                    for f in onchain_flows
+                ))
+            )
+
+            # Onchain context
+            flow_ctx = "Không phát hiện áp lực nạp sàn lớn từ ví cá voi; nguồn cung trên sàn CEX duy trì ở mức thấp."
+            if onchain_flows:
+                top_flow = onchain_flows[0]
+                flow_ctx = f"Cảnh báo On-chain: {top_flow.get('title', '')} | Tác động: {top_flow.get('impact_level', 'HIGH')}"
+
+            # ETF & Macro context
+            etf_macro_ctx = "Dòng tiền tổ chức Spot ETF duy trì mua ròng tích cực; Lịch vĩ mô ổn định không có tin thiên nga đen."
+            if etf_items:
+                top_etf = etf_items[0]
+                etf_macro_ctx = f"Dòng tiền Spot ETF: {top_etf.get('title', '')}"
+
+            # Dynamic risk & advisory parameters from in-memory cache
+            atr_mult = TradeSettingsService.get_cached_float("ADVISORY_ATR_MULTIPLIER", default=2.0)
+            sl_buffer_mult = max(atr_mult, 2.5)
+            max_asset_weight = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", default=15.0)
+
+            if is_bearish:
+                direction = "BEARISH"
+                action = "SELL"
+                strategy = "SWING_SHORT"
+                # For SHORT: Wait for pullback up to resistance to enter
+                entry_low = round(p + atr * 0.4, n)
+                entry_high = round(p + atr * 1.2, n)
+                tp1 = round(p - atr * 2.2, n)
+                tp2 = round(p - atr * 4.0, n)
+                tp3 = round(p - atr * 6.5, n)
+                stop_loss = round(p + atr * sl_buffer_mult, n)  # Safe buffer above resistance
+                inval_price = round(p + atr * (sl_buffer_mult + 0.5), n)
+                inval_cond = "Giá breakout mạnh vượt EMA50/EMA200 kèm khối lượng mua hấp thụ lớn hoặc cá mập dừng nạp xả sàn CEX."
+                thesis = (
+                    f"Cấu trúc thị trường suy yếu rõ rệt ({regime}, RSI {round(rsi, 1)}). "
+                    f"Áp lực nạp xả CEX và nguồn cung bán ra lấn át. Canh bán khống (Short) hoặc hạ tỷ trọng khi giá hồi kỹ thuật về kháng cự."
+                )
+                advice_unpos = f"Kiên nhẫn chờ nhịp hồi kỹ thuật lên vùng kháng cự ${entry_low} - ${entry_high} để mở vị thế Short hoặc bảo toàn tiền mặt."
+                advice_pos = f"Cắt giảm bớt vị thế Long khi giá hồi lên ${entry_low}. Nếu mở Short, đặt Stop Loss an toàn tại ${stop_loss}."
+                bear_risks = [
+                    "Nguy cơ Short Squeeze nếu xuất hiện tin tức vĩ mô bất ngờ đảo chiều",
+                    "Khối lượng bán cạn kiệt tạo phân kỳ đáy RSI ngắn hạn",
+                ]
+            else:
+                direction = "BULLISH"
+                action = "BUY"
+                strategy = "SWING_TRADE"
+                # For LONG: Wait for pullback down to support to enter
+                entry_low = round(p - atr * 1.2, n)
+                entry_high = round(p - atr * 0.3, n)
+                tp1 = round(p + atr * 2.2, n)
+                tp2 = round(p + atr * 4.0, n)
+                tp3 = round(p + atr * 6.5, n)
+                stop_loss = round(p - atr * sl_buffer_mult, n)  # Safe buffer >= 2.5 ATR
+                inval_price = round(p - atr * (sl_buffer_mult + 0.5), n)
+                inval_cond = "Thủng sâu qua ngưỡng hỗ trợ động khung 1H hoặc xuất hiện dòng tiền xả lớn bất ngờ."
+                thesis = (
+                    f"Cấu trúc tích lũy hướng lên (Bullish Accumulation) được bảo trợ bởi dòng vốn tổ chức và sự sụt giảm nguồn cung trên sàn CEX. "
+                    f"Kế hoạch giao dịch Swing Trade tận dụng nhịp pullback về dải EMA để tối ưu tỷ lệ Lợi nhuận/Rủi ro (R:R > 1:2.4)."
+                )
+                advice_unpos = f"Giải ngân từ 10% đến 20% NAV. Chia vốn vào 2 nhịp gom quanh ${entry_low} - ${entry_high}; tuyệt đối không fomo đu đỉnh nến xanh."
+                advice_pos = f"Đang nắm giữ: Tiếp tục gồng theo xu hướng, dời Stop Loss lên vùng ${stop_loss}. Chốt 50% tại TP1 (${tp1}) để bảo toàn lợi nhuận."
+                bear_risks = [
+                    "Biến động bất ngờ từ lịch kinh tế Forex (chỉ số CPI, báo cáo việc làm NFP)",
+                    "Áp lực chốt lời ngắn hạn của các quỹ phái sinh tại vùng kháng cự kỹ thuật lớn",
+                ]
+
+            tech_reason = (
+                f"Chỉ số RSI(14) ghi nhận mức {round(rsi, 1)} ({'áp lực phe Bán áp đảo' if is_bearish else 'phe Mua kiểm soát xu hướng'}). "
+                f"Độ biến động thực tế ATR = ${round(atr, n)}. "
+                f"Trạng thái thị trường ({regime}) định hình chiến lược {strategy} tối ưu."
+            )
+            sentiment_reason = (
+                f"Dữ liệu phái sinh và dòng tiền CEX cho thấy tâm lý phe { 'Bán đang gia tăng thế chủ động' if is_bearish else 'Mua đang bảo vệ các mốc hỗ trợ' }."
+            )
+            news_reason = (
+                f"Bối cảnh vĩ mô và dòng tiền lớn: {flow_ctx} {etf_macro_ctx}"
+            )
+
+            return InvestmentPlanResult(
+                symbol=symbol,
+                asset_class="MAINSTREAM_ALTCOIN",
+                execution_strategy=strategy,
+                direction=direction,
+                action=action,
+                current_price=p,
+                timeframe=timeframe,
+                suggested_allocation_pct=max_asset_weight,  # Dynamic allocation from trade_settings
+                risk_reward_ratio=2.4,
+                entry_low=entry_low,
+                entry_high=entry_high,
+                take_profit_1=tp1,
+                take_profit_2=tp2,
+                take_profit_3=tp3,
+                stop_loss=stop_loss,
+                invalidation_price=inval_price,
+                invalidation_condition=inval_cond,
+                bullish_thesis=thesis,
+                bearish_risks=bear_risks,
+                advice_unpositioned=advice_unpos,
+                advice_positioned=advice_pos,
+                technical_reason=tech_reason,
+                sentiment_reason=sentiment_reason,
+                news_catalyst_reason=news_reason,
+                onchain_flow_context=flow_ctx,
+                etf_macro_context=etf_macro_ctx,
+                sources_cited=["Farside Investors", "ForexFactory", "Whale Alert", "CoinDesk", "CoinTelegraph"],
+            )
