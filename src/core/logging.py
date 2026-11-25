@@ -8,7 +8,7 @@ import structlog
 
 _MODULE_HANDLERS: Dict[str, TimedRotatingFileHandler] = {}
 _LOG_DIR = Path("logs")
-_RETENTION_DAYS = 10
+_RETENTION_DAYS = 5
 _FORMATTER: Optional[structlog.stdlib.ProcessorFormatter] = None
 _LOG_LEVEL = logging.INFO
 
@@ -63,7 +63,7 @@ def setup_logging(
     log_level: str = "INFO",
     json_logs: bool = True,
     log_dir: str = "logs",
-    retention_days: int = 10,
+    retention_days: int = 5,
 ) -> None:
     """Initialize structured logging pipeline with console and per-module rotating files."""
     global _LOG_DIR, _RETENTION_DAYS, _FORMATTER, _LOG_LEVEL
@@ -77,6 +77,10 @@ def setup_logging(
     root_logger = logging.getLogger()
     root_logger.setLevel(_LOG_LEVEL)
     root_logger.handlers.clear()
+
+    # Mute noisy third-party loggers that flood output (SQL queries, raw HTTP handshakes, LiteLLM debug)
+    for noisy_logger in ("sqlalchemy.engine", "httpcore", "httpx", "LiteLLM", "asyncio", "urllib3"):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(_LOG_LEVEL)

@@ -209,8 +209,12 @@ class MarketIntelligenceArticle(Base, TimestampMixin):
     full_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Archived full text / article content
     symbols_mentioned: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     
-    # Specific fields for ETF and ForexFactory
+    # Specific fields for ETF, ForexFactory and On-chain CEX Inflow/Outflow
     etf_net_inflow_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(20, 2), nullable=True)  # In USD
+    flow_direction: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # CEX_DEPOSIT_DUMP_RISK | CEX_WITHDRAW_ACCUMULATION | STABLECOIN_INFLOW_PUMP | WHALE_SWAP
+    flow_volume_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(24, 2), nullable=True)
+    from_entity: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    to_entity: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     forex_actual: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     forex_forecast: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     forex_previous: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

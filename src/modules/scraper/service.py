@@ -25,18 +25,19 @@ class ScraperService:
         return self._session
 
     async def ingest_all_sources(self) -> Dict[str, int]:
-        """Run scraping across Macro Calendar, ETF flows, Crypto News, and Meme Signals, saving to DB."""
+        """Run scraping across Macro Calendar, ETF flows, Crypto News, On-chain CEX Flows, and Meme Signals, saving to DB."""
         # 1. Fetch from all sources
         macro_items = await self.scraper.fetch_macro_economic_calendar()
         etf_items = await self.scraper.fetch_etf_flows()
         news_items = await self.scraper.fetch_mainstream_crypto_news()
+        flow_items = await self.scraper.fetch_onchain_flow_alerts()
         meme_signals = await self.scraper.fetch_dex_and_meme_signals()
 
         total_articles = 0
         total_memes = 0
 
         # Save Market Articles
-        for a in macro_items + etf_items + news_items:
+        for a in macro_items + etf_items + news_items + flow_items:
             art = MarketIntelligenceArticle(**a)
             self.session.add(art)
             total_articles += 1
@@ -131,6 +132,10 @@ class ScraperService:
                 "forex_actual": i.forex_actual,
                 "forex_forecast": i.forex_forecast,
                 "forex_previous": i.forex_previous,
+                "flow_direction": i.flow_direction,
+                "flow_volume_usd": float(i.flow_volume_usd) if i.flow_volume_usd else None,
+                "from_entity": i.from_entity,
+                "to_entity": i.to_entity,
                 "is_high_value": i.is_high_value,
                 "retention_days": i.retention_days,
                 "days_until_purge": days_left,

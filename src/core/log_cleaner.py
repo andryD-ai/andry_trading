@@ -11,7 +11,7 @@ logger = structlog.get_logger("log_cleaner")
 
 def clean_expired_logs(
     log_dir: str | Path = "logs",
-    max_age_days: int = 10,
+    max_age_days: int = 5,
     current_time: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
@@ -19,7 +19,7 @@ def clean_expired_logs(
 
     Parameters:
         log_dir: Directory containing module log files.
-        max_age_days: Maximum retention period in days (default: 10).
+        max_age_days: Maximum retention period in days (default: 5).
         current_time: Reference unix timestamp (defaults to time.time()).
 
     Returns:
@@ -67,7 +67,7 @@ def clean_expired_logs(
 
 async def run_periodic_log_cleanup(
     log_dir: str | Path = "logs",
-    max_age_days: int = 10,
+    max_age_days: int = 5,
     interval_hours: float = 24.0,
 ) -> None:
     """Background async task running log cleanup periodically (default every 24h)."""

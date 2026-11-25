@@ -90,8 +90,8 @@ shutil.rmtree(test_dir)
 print('Multi-module log isolation: 100% OK')
 "
 
-# Test 4: 10-day retention cleaner verification
-echo "[4/5] Testing 10-day retention cleaner with simulated timestamps..."
+# Test 4: 5-day retention cleaner verification
+echo "[4/5] Testing 5-day retention cleaner with simulated timestamps..."
 "$PYTHON_BIN" -c "
 import os
 import time
@@ -111,45 +111,45 @@ one_day = 86400.0
 f_active = test_dir / 'app.log'
 f_active.write_text('active log')
 
-# 2. Rotated file (5 days old) -> KEEP
-f_recent = test_dir / 'telegram.log.2026-11-20'
-f_recent.write_text('5 days old log')
-os.utime(f_recent, (now - 5 * one_day, now - 5 * one_day))
+# 2. Rotated file (2 days old) -> KEEP
+f_recent = test_dir / 'telegram.log.2026-11-23'
+f_recent.write_text('2 days old log')
+os.utime(f_recent, (now - 2 * one_day, now - 2 * one_day))
 
-# 3. Rotated file (9 days old) -> KEEP
-f_border = test_dir / 'market.log.2026-11-16'
-f_border.write_text('9 days old log')
-os.utime(f_border, (now - 9 * one_day, now - 9 * one_day))
+# 3. Rotated file (4 days old) -> KEEP
+f_border = test_dir / 'market.log.2026-11-21'
+f_border.write_text('4 days old log')
+os.utime(f_border, (now - 4 * one_day, now - 4 * one_day))
 
-# 4. Rotated file (11 days old) -> EXPIRED, MUST BE DELETED
-f_old = test_dir / 'ai.log.2026-11-14'
-f_old.write_text('11 days old log')
-os.utime(f_old, (now - 11 * one_day, now - 11 * one_day))
+# 4. Rotated file (6 days old) -> EXPIRED, MUST BE DELETED
+f_old = test_dir / 'ai.log.2026-11-19'
+f_old.write_text('6 days old log')
+os.utime(f_old, (now - 6 * one_day, now - 6 * one_day))
 
-# 5. Rotated file (20 days old) -> EXPIRED, MUST BE DELETED
-f_ancient = test_dir / 'news.log.2026-11-05'
-f_ancient.write_text('20 days old log')
-os.utime(f_ancient, (now - 20 * one_day, now - 20 * one_day))
+# 5. Rotated file (15 days old) -> EXPIRED, MUST BE DELETED
+f_ancient = test_dir / 'news.log.2026-11-10'
+f_ancient.write_text('15 days old log')
+os.utime(f_ancient, (now - 15 * one_day, now - 15 * one_day))
 
 # 6. Non-log file (.gitkeep) -> MUST NEVER BE DELETED
 f_keep = test_dir / '.gitkeep'
 f_keep.write_text('')
 os.utime(f_keep, (now - 30 * one_day, now - 30 * one_day))
 
-# Execute cleanup with 10 days retention
-result = clean_expired_logs(log_dir=test_dir, max_age_days=10, current_time=now)
+# Execute cleanup with 5 days retention default
+result = clean_expired_logs(log_dir=test_dir, max_age_days=5, current_time=now)
 print('Cleanup result:', result)
 
 assert result['deleted_files'] == 2, f'Expected 2 deleted files, got {result[\"deleted_files\"]}'
-assert not f_old.exists(), '11-day old log was not deleted'
-assert not f_ancient.exists(), '20-day old log was not deleted'
+assert not f_old.exists(), '6-day old log was not deleted'
+assert not f_ancient.exists(), '15-day old log was not deleted'
 assert f_active.exists(), 'Active log was wrongfully deleted'
-assert f_recent.exists(), '5-day old log was wrongfully deleted'
-assert f_border.exists(), '9-day old log was wrongfully deleted'
+assert f_recent.exists(), '2-day old log was wrongfully deleted'
+assert f_border.exists(), '4-day old log was wrongfully deleted'
 assert f_keep.exists(), '.gitkeep was wrongfully deleted'
 
 shutil.rmtree(test_dir)
-print('10-day retention cleanup: 100% OK')
+print('5-day retention cleanup: 100% OK')
 "
 
 # Test 5: FastAPI integration & background cleaner
@@ -171,5 +171,5 @@ asyncio.run(test_lifespan())
 "
 
 echo "=========================================================="
-echo " ALL LOGGING & 10-DAY RETENTION TESTS PASSED (100%)"
+echo " ALL LOGGING & 5-DAY RETENTION TESTS PASSED (100%)"
 echo "=========================================================="

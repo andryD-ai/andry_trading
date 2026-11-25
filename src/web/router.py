@@ -567,9 +567,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <!-- TAB 1: MACRO & ETF -->
       <div id="scraperTabMacro" class="space-y-2">
         <div class="text-[11px] text-slate-400 mb-1 flex items-center justify-between">
-          <span>Lịch kinh tế ForexFactory (High Impact Đỏ) & Dòng tiền Bitcoin/ETH Spot ETF</span>
+          <span>Lịch kinh tế Forex, Dòng tiền ETF & Cảnh báo Nạp/Rút sàn CEX (Telegram On-chain)</span>
           <span class="text-cyan-400">Tự động cập nhật 24/7</span>
         </div>
+
+        <!-- Filter Bar by Category -->
+        <div class="flex items-center space-x-1.5 py-1 text-xs overflow-x-auto">
+          <span class="text-[11px] text-slate-400">Phân loại:</span>
+          <button id="btnMacroAll" onclick="filterMacroCategory('ALL')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-cyan-600 text-white font-semibold">Tất Cả</button>
+          <button id="btnMacroOnchain" onclick="filterMacroCategory('ONCHAIN_FLOW')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🚨 Dòng Tiền Nạp/Rút Sàn (CEX & Whales)</button>
+          <button id="btnMacroETF" onclick="filterMacroCategory('ETF_FLOW')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🏛️ Dòng Tiền Spot ETF</button>
+          <button id="btnMacroCalendar" onclick="filterMacroCategory('MACRO_ECONOMIC')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📅 Lịch Kinh Tế Forex</button>
+          <button id="btnMacroNews" onclick="filterMacroCategory('CRYPTO_NEWS')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📰 Báo Chí Crypto</button>
+        </div>
+
         <div id="macroNewsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
           <!-- Rendered via JS -->
           <div class="text-slate-500 py-3 text-center col-span-2">Đang tải dữ liệu vĩ mô và dòng tiền ETF...</div>
@@ -587,11 +598,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="flex items-center space-x-1.5 py-1 text-xs overflow-x-auto">
           <span class="text-[11px] text-slate-400">Lọc nguồn:</span>
           <button id="btnPlatAll" onclick="filterMemeByPlatform('ALL')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-amber-600 text-white font-semibold">Tất Cả</button>
-          <button id="btnPlatTG" onclick="filterMemeByPlatform('Telegram')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">✈️ Telegram</button>
-          <button id="btnPlatReddit" onclick="filterMemeByPlatform('Reddit')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🔴 Reddit</button>
-          <button id="btnPlat4chan" onclick="filterMemeByPlatform('4chan')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🍀 4chan /biz/</button>
-          <button id="btnPlatTwitter" onclick="filterMemeByPlatform('Twitter')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🐦 Twitter/X</button>
-          <button id="btnPlatDiscord" onclick="filterMemeByPlatform('Discord')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">👾 Discord</button>
+          <button id="btnPlatGMGN" onclick="filterMemeByPlatform('GMGN')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🔥 GMGN Degen</button>
+          <button id="btnPlatBirdeye" onclick="filterMemeByPlatform('Birdeye')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">👾 Birdeye Discord</button>
+          <button id="btnPlatTwitter" onclick="filterMemeByPlatform('Twitter')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🐦 Twitter Alpha (Whales)</button>
+          <button id="btnPlatTG" onclick="filterMemeByPlatform('Telegram')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">✈️ Telegram Calls</button>
+          <button id="btnPlatDiscord" onclick="filterMemeByPlatform('Discord')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">👾 Discord Research</button>
+          <button id="btnPlatForum" onclick="filterMemeByPlatform('Reddit')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🔴 Reddit & 4chan</button>
           <button id="btnPlatDEX" onclick="filterMemeByPlatform('DexScreener')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📊 DexScreener</button>
         </div>
 
@@ -635,15 +647,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderDark pb-2.5">
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
             <span class="text-slate-400 text-[11px] font-medium mr-1">Phân Nhóm:</span>
-            <button onclick="filterCommunityCategory('ALL')" class="comm-cat-btn px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Tất Cả (18)</button>
-            <button onclick="filterCommunityCategory('GROUP_A_ONCHAIN_TOOLS')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm A: On-Chain & Sớm</button>
+            <button onclick="filterCommunityCategory('ALL')" class="comm-cat-btn px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">Tất Cả (23)</button>
+            <button onclick="filterCommunityCategory('GROUP_A_ONCHAIN_EARLY')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm A: On-Chain & Sớm</button>
             <button onclick="filterCommunityCategory('GROUP_B_GLOBAL_TRADERS')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm B: Trader Quốc Tế</button>
             <button onclick="filterCommunityCategory('GROUP_C_TWITTER_ALPHA')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm C: Twitter Alpha & Whales</button>
             <button onclick="filterCommunityCategory('GROUP_D_DISCORD_RESEARCH')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm D: Discord Research</button>
+            <button onclick="filterCommunityCategory('GROUP_E_ONCHAIN_FLOWS')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm E: Telegram Nạp/Rút Sàn CEX</button>
           </div>
           <span class="text-indigo-400 font-semibold text-[11px] flex items-center gap-1">
             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            18 Kênh Trọng Điểm Đang Quét 24/7
+            23 Kênh Trọng Điểm Đang Quét 24/7
           </span>
         </div>
 
@@ -1536,6 +1549,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    let currentMacroCategory = 'ALL';
+
+    function filterMacroCategory(cat) {
+      currentMacroCategory = cat;
+      document.querySelectorAll('.macro-cat-btn').forEach(b => {
+        b.className = 'macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      if (event && event.target) {
+        event.target.className = 'macro-cat-btn px-2.5 py-0.5 rounded bg-cyan-600 text-white font-semibold';
+      }
+      loadMacroNews();
+    }
+
     function filterMemeByPlatform(platform) {
       currentMemePlatformFilter = platform;
       document.querySelectorAll('.meme-plat-btn').forEach(b => {
@@ -1547,8 +1573,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       loadMemeSignals();
     }
 
-    function viewSignalsFromCommunity(platformName) {
-      switchMainTab('MEME');
+    function viewSignalsFromCommunity(platformName, category) {
+      if (category === 'GROUP_E_ONCHAIN_FLOWS') {
+        switchMainTab('MACRO');
+        switchScraperTab('MACRO');
+        filterMacroCategory('ONCHAIN_FLOW');
+        return;
+      }
+      switchMainTab('MACRO');
+      switchScraperTab('MEME');
       filterMemeByPlatform(platformName);
     }
 
@@ -1595,11 +1628,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     async function loadMacroNews() {
       try {
-        const resp = await fetch('/api/v1/scraper/macro_and_etf?limit=12');
+        const catParam = currentMacroCategory !== 'ALL' ? `&category=${encodeURIComponent(currentMacroCategory)}` : '';
+        const resp = await fetch(`/api/v1/scraper/macro_and_etf?limit=30${catParam}`);
         const d = await resp.json();
         const container = document.getElementById('macroNewsContainer');
         if (!d.articles || d.articles.length === 0) {
-          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-2">Chưa có bản tin vĩ mô nào</div>';
+          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-2">Chưa có bản tin nào trong danh mục này</div>';
           return;
         }
 
@@ -1608,10 +1642,38 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           cachedArticlesMap[a.id] = a;
           const isHigh = a.impact_level === 'HIGH';
           const isEtf = a.category === 'ETF_FLOW';
-          const impactBadge = isHigh ? '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">HIGH IMPACT (ĐỎ)</span>' : '<span class="badge-pill bg-amber-950 text-amber-400 border border-amber-800">MEDIUM</span>';
+          const isOnchainFlow = a.category === 'ONCHAIN_FLOW';
+
+          let impactBadge = isHigh ? '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">HIGH IMPACT (ĐỎ)</span>' : '<span class="badge-pill bg-amber-950 text-amber-400 border border-amber-800">MEDIUM</span>';
+
+          if (isOnchainFlow) {
+            if (a.flow_direction === 'CEX_DEPOSIT_DUMP_RISK') {
+              impactBadge = '<span class="badge-pill bg-rose-950 text-rose-300 border border-rose-600 font-bold">⚠️ CEX DEPOSIT (XẢ HÀNG)</span>';
+            } else if (a.flow_direction === 'CEX_WITHDRAW_ACCUMULATION') {
+              impactBadge = '<span class="badge-pill bg-emerald-950 text-emerald-300 border border-emerald-600 font-bold">🟢 CEX OUTFLOW (TÍCH LŨY)</span>';
+            } else if (a.flow_direction === 'STABLECOIN_INFLOW_PUMP') {
+              impactBadge = '<span class="badge-pill bg-cyan-950 text-cyan-300 border border-cyan-600 font-bold">💵 BƠM TIỀN TƯƠI SÀN</span>';
+            } else if (a.flow_direction === 'WHALE_SWAP') {
+              impactBadge = '<span class="badge-pill bg-purple-950 text-purple-300 border border-purple-600 font-bold">🔄 ĐIỀU CHUYỂN VÍ MM</span>';
+            }
+          }
           
           let subDetails = '';
-          if (isEtf && a.etf_net_inflow_usd) {
+          if (isOnchainFlow && a.flow_volume_usd) {
+            subDetails = `
+              <div class="mt-1.5 p-2 rounded bg-slate-950/80 border border-slate-800 font-mono text-[11px] space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-400 text-[10px]">Khối lượng luân chuyển:</span>
+                  <span class="font-bold text-amber-300">$${(a.flow_volume_usd / 1000000).toLocaleString('en-US', {maximumFractionDigits: 1})}M USD</span>
+                </div>
+                <div class="flex items-center justify-between text-[10px] pt-1 border-t border-slate-800/60">
+                  <span class="text-slate-400 truncate max-w-[130px]" title="${a.from_entity || ''}">Từ: ${a.from_entity || 'N/A'}</span>
+                  <span class="text-cyan-400 font-bold px-1">➔</span>
+                  <span class="text-slate-300 font-semibold truncate max-w-[130px]" title="${a.to_entity || ''}">Đến: ${a.to_entity || 'N/A'}</span>
+                </div>
+              </div>
+            `;
+          } else if (isEtf && a.etf_net_inflow_usd) {
             const isPos = a.etf_net_inflow_usd >= 0;
             const sign = isPos ? '+' : '';
             subDetails = `<div class="mt-1 font-mono text-[11px] font-bold ${isPos ? 'text-bullGreen' : 'text-bearRed'}">Dòng tiền ròng ETF: ${sign}$${(a.etf_net_inflow_usd / 1000000).toFixed(1)}M USD</div>`;
@@ -1619,12 +1681,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             subDetails = `<div class="mt-1 font-mono text-[10px] text-slate-400 flex space-x-2"><span>Thực tế: <strong class="text-white">${a.forex_actual}</strong></span><span>Dự báo: <strong>${a.forex_forecast}</strong></span><span>Kỳ trước: <strong>${a.forex_previous}</strong></span></div>`;
           }
 
+          const linkLabel = isOnchainFlow ? '✈️ Link Kênh Telegram On-chain' : '🔗 Dẫn Chứng Nguồn';
+
           return `
-            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-cyan-800/80 transition flex flex-col justify-between space-y-2">
+            <div class="p-3 rounded-lg bg-slate-900 border ${isOnchainFlow ? 'border-cyan-800/60 shadow-sm' : 'border-slate-800'} hover:border-cyan-600/80 transition flex flex-col justify-between space-y-2">
               <div>
                 <div class="flex items-center justify-between mb-1.5">
                   <span class="text-[10px] text-cyan-400 font-semibold flex items-center gap-1">
-                    <span>📡</span>
+                    <span>${isOnchainFlow ? '🚨' : '📡'}</span>
                     <span>${a.source_name}</span>
                   </span>
                   <div class="flex items-center space-x-1.5">
@@ -1639,7 +1703,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
               <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-1 text-[10px]">
                 <a href="${a.source_url || '#'}" target="_blank" class="text-cyan-400 hover:text-cyan-300 font-medium flex items-center gap-0.5">
-                  <span>🔗 Dẫn Chứng Nguồn</span> ↗
+                  <span>${linkLabel}</span> ↗
                 </a>
                 <button onclick="openArticleArchiveModal(${a.id})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1 font-medium transition">
                   <span>📖 Đọc Bài Lưu</span>
@@ -1673,22 +1737,29 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           
           return `
             <tr class="hover:bg-slate-800/40 transition">
-              <td class="py-2.5 px-2.5 font-bold text-white">${s.token_symbol}</td>
+              <td class="py-2.5 px-2.5">
+                <div class="font-bold text-white text-xs">${s.token_symbol}</div>
+                <div class="text-[10px] text-slate-400 line-clamp-1">${s.token_name}</div>
+              </td>
               <td class="py-2.5 px-2"><span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">${s.network}</span></td>
               <td class="py-2.5 px-2">${caDisplay}</td>
               <td class="py-2.5 px-2"><span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800 font-bold">${s.hype_score} / 100 🔥</span></td>
               <td class="py-2.5 px-2 text-bullGreen font-bold">+${s.velocity_pct}%</td>
-              <td class="py-2.5 px-2">
-                <div class="text-slate-300 text-[10px] line-clamp-1">${s.source_platform}</div>
-                <a href="${s.source_url || s.dex_url || '#'}" target="_blank" class="text-indigo-400 hover:text-indigo-300 text-[10px] inline-flex items-center gap-0.5 mt-0.5 font-medium">
-                  <span>🔗 Dẫn Chứng</span> ↗
-                </a>
+              <td class="py-2.5 px-2 max-w-[260px]">
+                <div class="font-semibold text-cyan-300 text-[10px] line-clamp-1">${s.source_platform}</div>
+                <div class="text-[10px] text-slate-400 italic line-clamp-1 mt-0.5">${(s.raw_content || '').substring(0, 55)}...</div>
+                <div class="flex items-center gap-2 mt-1">
+                  <a href="${s.source_url || s.dex_url || '#'}" target="_blank" class="text-indigo-400 hover:text-indigo-300 text-[10px] inline-flex items-center gap-0.5 font-medium">
+                    <span>🔗 Link Kênh/Post</span> ↗
+                  </a>
+                  ${s.dex_url ? `<a href="${s.dex_url}" target="_blank" class="text-emerald-400 hover:text-emerald-300 text-[10px] inline-flex items-center gap-0.5 font-medium"><span>📈 Chart</span> ↗</a>` : ''}
+                </div>
               </td>
               <td class="py-2.5 px-2 font-mono text-slate-400 text-[10px]">Còn ${s.days_until_purge} ngày</td>
               <td class="py-2.5 px-2 text-right">
                 <div class="flex items-center justify-end gap-1">
-                  <button onclick="openMemeArchiveModal(${s.id})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 font-medium" title="Đọc bài đăng đã lưu trữ">
-                    📄 Bài Lưu
+                  <button onclick="openMemeArchiveModal(${s.id})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[10px] border border-slate-700 font-medium" title="Đọc bài đăng đã lưu trữ">
+                    📄 Đọc Bài Lưu
                   </button>
                   <button onclick="quickAddMemeToWatchlist('${s.contract_address || s.token_symbol}')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800 text-[10px] font-semibold flex items-center gap-0.5">
                     ⭐ + Watchlist
@@ -1783,7 +1854,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <a href="${c.url}" target="_blank" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-indigo-300 hover:text-indigo-200 flex items-center gap-1 border border-slate-700 font-medium">
                 <span>Mở Nền Tảng</span> ↗
               </a>
-              <button onclick="viewSignalsFromCommunity('${c.platform}')" class="px-2.5 py-1 rounded bg-indigo-900/70 hover:bg-indigo-800 text-indigo-200 text-[10px] font-medium border border-indigo-700 flex items-center gap-1">
+              <button onclick="viewSignalsFromCommunity('${c.platform}', '${c.category}')" class="px-2.5 py-1 rounded bg-indigo-900/70 hover:bg-indigo-800 text-indigo-200 text-[10px] font-medium border border-indigo-700 flex items-center gap-1">
                 <span>⚡ Xem Tín Hiệu</span>
               </button>
             </div>

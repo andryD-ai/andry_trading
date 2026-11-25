@@ -63,12 +63,25 @@ with TestClient(app) as client:
     categories_found = set(a["category"] for a in articles)
     assert "MACRO_ECONOMIC" in categories_found, "Missing MACRO_ECONOMIC in results"
     assert "ETF_FLOW" in categories_found, "Missing ETF_FLOW in results"
+    assert "ONCHAIN_FLOW" in categories_found, "Missing ONCHAIN_FLOW in results"
     
     # Check retention fields, citation source URLs, and archived full content
     for a in articles:
         assert "retention_days" in a and "is_high_value" in a and "days_until_purge" in a
         assert a.get("source_url") and a["source_url"].startswith("http"), f"Missing citation source_url for article: {a['title']}"
         assert a.get("full_content"), f"Missing archived full_content for article: {a['title']}"
+
+    # Specifically check ONCHAIN_FLOW items (Telegram CEX Inflow/Outflow alerts)
+    resp_onchain = client.get("/api/v1/scraper/macro_and_etf?category=ONCHAIN_FLOW")
+    assert resp_onchain.status_code == 200
+    flows = resp_onchain.json().get("articles", [])
+    assert len(flows) >= 3, f"Expected at least 3 onchain flow alerts, found {len(flows)}"
+    for f in flows:
+        assert f.get("flow_direction") in ["CEX_DEPOSIT_DUMP_RISK", "CEX_WITHDRAW_ACCUMULATION", "STABLECOIN_INFLOW_PUMP", "WHALE_SWAP"]
+        assert f.get("flow_volume_usd") and f["flow_volume_usd"] > 0
+        assert f.get("from_entity") and f.get("to_entity")
+        assert f.get("source_url") and "t.me" in f["source_url"]
+    print(f"  ✓ On-Chain CEX Flow Alerts OK: Retrieved {len(flows)} flow alerts with CEX routing and proof URLs")
     print(f"  ✓ Macro & ETF API OK: Retrieved {len(articles)} items with verified proof URLs and full archived content")
 
     # 4. Test Meme Signals & Dex Trending API (with Platform filter)
@@ -139,7 +152,9 @@ with TestClient(app) as client:
     assert 'openArticleArchiveModal(' in html, "Missing openArticleArchiveModal in Dashboard JS"
     assert 'openMemeArchiveModal(' in html, "Missing openMemeArchiveModal in Dashboard JS"
     assert 'copyArchivedContent()' in html, "Missing copyArchivedContent in Dashboard JS"
-    print("  ✓ Dashboard HTML & JS delivery OK (Scraper Center, Community Directory, Archived Content Modal & Proof Links fully integrated)")
+    assert 'btnMacroOnchain' in html, "Missing btnMacroOnchain in Dashboard HTML"
+    assert 'filterMacroCategory(' in html, "Missing filterMacroCategory in Dashboard JS"
+    print("  ✓ Dashboard HTML & JS delivery OK (Scraper Center, Community Directory, CEX Flows, Archived Content Modal & Proof Links fully integrated)")
 
 print("\n==========================================================")
 print("✅ ALL TESTS PASSED: Unified Scraper & Data Retention Engine successfully verified!")

@@ -16,7 +16,7 @@ class PurgeRequest(BaseModel):
 
 @router.get("/macro_and_etf")
 async def get_macro_and_etf_news(
-    category: Optional[str] = Query("ALL", description="ALL | MACRO_ECONOMIC | ETF_FLOW | CRYPTO_NEWS"),
+    category: Optional[str] = Query("ALL", description="ALL | MACRO_ECONOMIC | ETF_FLOW | CRYPTO_NEWS | ONCHAIN_FLOW"),
     impact: Optional[str] = Query("ALL", description="ALL | HIGH | MEDIUM | LOW"),
     only_high_value: bool = Query(False, description="Filter only high-value items"),
     limit: int = Query(40, ge=1, le=100),

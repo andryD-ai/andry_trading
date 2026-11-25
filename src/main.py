@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
     """Lifecycle events management."""
     logger.info("app_starting", env=settings.environment)
 
-    # 1. Run initial log cleanup for files older than retention policy (10 days)
+    # 1. Run initial log cleanup for files older than retention policy (5 days)
     try:
         clean_res = clean_expired_logs(log_dir=settings.log_dir, max_age_days=settings.log_retention_days)
         if clean_res["deleted_files"] > 0:
@@ -74,6 +74,10 @@ async def lifespan(app: FastAPI):
                     "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS volume_24h_usd NUMERIC(36, 18);",
                     "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS liquidity_usd NUMERIC(36, 18);",
                     "ALTER TABLE market_intelligence_articles ADD COLUMN IF NOT EXISTS full_content TEXT;",
+                    "ALTER TABLE market_intelligence_articles ADD COLUMN IF NOT EXISTS flow_direction VARCHAR(32);",
+                    "ALTER TABLE market_intelligence_articles ADD COLUMN IF NOT EXISTS flow_volume_usd NUMERIC(24, 2);",
+                    "ALTER TABLE market_intelligence_articles ADD COLUMN IF NOT EXISTS from_entity VARCHAR(128);",
+                    "ALTER TABLE market_intelligence_articles ADD COLUMN IF NOT EXISTS to_entity VARCHAR(128);",
                     "ALTER TABLE meme_social_signals ADD COLUMN IF NOT EXISTS source_url VARCHAR(512);",
                 ]:
                     try:
