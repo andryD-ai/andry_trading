@@ -25,6 +25,10 @@ class CreatePlanRequest(BaseModel):
     expires_in_hours: float = Field(24.0, example=24.0, description="Plan expiration validity window in hours")
     risk_reward_ratio: float = Field(2.0, example=2.2)
     thesis: Optional[str] = Field(None, example="Breakout mô hình tích lũy")
+    technical_reason: Optional[str] = Field(None, example="RSI bật nẩy từ vùng 48, EMA20 vượt EMA50")
+    sentiment_reason: Optional[str] = Field(None, example="Chỉ số Tham lam đạt 62, Orderbook phe mua áp đảo")
+    news_catalyst_reason: Optional[str] = Field(None, example="Dòng tiền ETF vào ròng 250 triệu USD")
+    news_sources_cited: Optional[str] = Field(None, example="CoinDesk, Bloomberg")
 
 
 class PriceEvaluationRequest(BaseModel):
@@ -79,6 +83,10 @@ async def create_tracked_plan(
         expires_in_hours=payload.expires_in_hours,
         risk_reward_ratio=payload.risk_reward_ratio,
         thesis=payload.thesis,
+        technical_reason=payload.technical_reason,
+        sentiment_reason=payload.sentiment_reason,
+        news_catalyst_reason=payload.news_catalyst_reason,
+        news_sources_cited=payload.news_sources_cited,
     )
     return {
         "message": "Plan registered for live tracking successfully",

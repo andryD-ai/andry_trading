@@ -64,6 +64,7 @@ class AdvisoryService:
             "bullish_opportunity": scenario.bullish.model_dump(),
             "downside_risks": scenario.bearish.model_dump(),
             "actionable_advice": scenario.advice.model_dump(),
+            "reasoning": scenario.reasoning.model_dump() if scenario.reasoning else None,
             "telegram_formatted_message": telegram_message,
         }
 

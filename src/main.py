@@ -20,6 +20,7 @@ from src.modules.settings.service import TradeSettingsService
 from src.modules.advisory.router import router as advisory_router
 from src.modules.plan_tracking.router import router as plan_tracking_router
 from src.modules.telegram.router import router as telegram_router, telegram_service
+from src.modules.worker.autonomous_worker import autonomous_worker
 from src.web.router import router as web_router
 
 from src.core.log_cleaner import clean_expired_logs, run_periodic_log_cleanup
@@ -87,9 +88,16 @@ async def lifespan(app: FastAPI):
         logger.info("starting_telegram_polling_in_dev_mode")
         polling_task = asyncio.create_task(telegram_service.start_polling(poll_interval=1.0))
 
+    # Auto-start autonomous trading background worker
+    try:
+        await autonomous_worker.start()
+    except Exception as exc:
+        logger.warning("autonomous_worker_start_failed", error=str(exc))
+
     yield
 
     # Cleanup resources
+    autonomous_worker.stop()
     if cleaner_task:
         cleaner_task.cancel()
     if polling_task:

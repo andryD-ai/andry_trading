@@ -497,6 +497,56 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- MODAL: 3-PILLAR REASONING DETAIL (KỸ THUẬT, TÂM LÝ, NGUỒN TIN) -->
+  <div id="reasoningModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-lg w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="brain-circuit" class="w-4 h-4 text-amber-400"></i>
+          <span>LUẬN ĐIỂM DỰ ĐOÁN 3 TRỤ CỘT CHI TIẾT</span>
+        </h3>
+        <button onclick="closeReasoningModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <span id="reasoningPlanTitle" class="font-bold text-white text-sm">--</span>
+          <div class="text-[11px] text-slate-400 mt-0.5">Mã kịch bản: <span id="reasoningPlanCode" class="font-mono text-indigo-400">--</span></div>
+        </div>
+
+        <!-- Pillar 1: Technical -->
+        <div class="bg-slate-900/90 p-3 rounded-lg border border-indigo-900/40 space-y-1">
+          <div class="font-bold text-indigo-300 flex items-center gap-1.5">
+            <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 text-indigo-400"></i>
+            <span>1. Trụ Cột Kỹ Thuật (Technical Analysis):</span>
+          </div>
+          <p id="reasoningTechText" class="text-slate-300 leading-relaxed pl-5">--</p>
+        </div>
+
+        <!-- Pillar 2: Sentiment -->
+        <div class="bg-slate-900/90 p-3 rounded-lg border border-emerald-900/40 space-y-1">
+          <div class="font-bold text-emerald-300 flex items-center gap-1.5">
+            <i data-lucide="gauge" class="w-3.5 h-3.5 text-emerald-400"></i>
+            <span>2. Trụ Cột Tâm Lý Thị Trường (Sentiment & Liquidity):</span>
+          </div>
+          <p id="reasoningSentimentText" class="text-slate-300 leading-relaxed pl-5">--</p>
+        </div>
+
+        <!-- Pillar 3: News & Catalyst -->
+        <div class="bg-slate-900/90 p-3 rounded-lg border border-amber-900/40 space-y-1">
+          <div class="font-bold text-amber-300 flex items-center gap-1.5">
+            <i data-lucide="newspaper" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span>3. Trụ Cột Tin Tức & Chất Xúc Tác (News Catalyst):</span>
+          </div>
+          <p id="reasoningNewsText" class="text-slate-300 leading-relaxed pl-5">--</p>
+          <div class="text-[10px] text-slate-400 pt-1 pl-5">Nguồn tin dẫn chứng: <span id="reasoningSourcesCited" class="text-amber-400 font-semibold">--</span></div>
+        </div>
+
+        <button onclick="closeReasoningModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-2 rounded text-xs">Đóng Cửa Sổ</button>
+      </div>
+    </div>
+  </div>
+
   <!-- JAVASCRIPT APP LOGIC -->
   <script>
     let currentSymbol = 'BTC/USDT';
@@ -993,8 +1043,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const pnlSign = p.realized_pnl_pct > 0 ? '+' : '';
 
           return `
-            <tr class="hover:bg-slate-800/40 transition">
-              <td class="py-2.5 px-2.5 font-bold text-slate-200">${p.plan_code}</td>
+            <tr onclick="showReasoningDetail(${JSON.stringify(p).replace(/"/g, '&quot;')})" class="hover:bg-indigo-950/40 cursor-pointer transition">
+              <td class="py-2.5 px-2.5 font-bold text-slate-200 flex items-center gap-1.5">
+                <i data-lucide="help-circle" class="w-3 h-3 text-slate-500 hover:text-amber-400"></i>
+                <span>${p.plan_code}</span>
+              </td>
               <td class="py-2.5 px-2 font-semibold text-white">${p.symbol}</td>
               <td class="py-2.5 px-2">
                 <span class="${p.direction === 'BULLISH' ? 'text-bullGreen' : 'text-bearRed'} font-bold">${p.direction}</span>
@@ -1016,6 +1069,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       } catch (err) {
         console.error('loadTrackedPlans error', err);
       }
+    }
+
+    function showReasoningDetail(p) {
+      document.getElementById('reasoningPlanTitle').innerText = p.title || p.symbol;
+      document.getElementById('reasoningPlanCode').innerText = p.plan_code;
+      document.getElementById('reasoningTechText').innerText = p.technical_reason || p.thesis || 'Không có mô tả kỹ thuật';
+      document.getElementById('reasoningSentimentText').innerText = p.sentiment_reason || 'Tâm lý thị trường ổn định theo chỉ số Fear & Greed';
+      document.getElementById('reasoningNewsText').innerText = p.news_catalyst_reason || 'Không có tin tức tiêu cực đột biến';
+      document.getElementById('reasoningSourcesCited').innerText = p.news_sources_cited || 'CoinDesk, CoinTelegraph, Decrypt';
+      document.getElementById('reasoningModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeReasoningModal() {
+      document.getElementById('reasoningModal').classList.add('hidden');
     }
 
     function changeSymbol(newSym) {

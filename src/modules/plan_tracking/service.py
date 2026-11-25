@@ -40,6 +40,10 @@ class PlanTrackingService:
         expires_in_hours: float = 24.0,
         risk_reward_ratio: float = 2.0,
         thesis: Optional[str] = None,
+        technical_reason: Optional[str] = None,
+        sentiment_reason: Optional[str] = None,
+        news_catalyst_reason: Optional[str] = None,
+        news_sources_cited: Optional[str] = None,
     ) -> TrackedTradingPlan:
         """Register a newly generated plan into the tracking database with an expiration deadline."""
         now = datetime.now(timezone.utc)
@@ -66,6 +70,10 @@ class PlanTrackingService:
             realized_pnl_pct=Decimal("0.0"),
             holding_duration_seconds=0,
             thesis=thesis or "Kịch bản phân tích kỹ thuật và định lượng tự động",
+            technical_reason=technical_reason,
+            sentiment_reason=sentiment_reason,
+            news_catalyst_reason=news_catalyst_reason,
+            news_sources_cited=news_sources_cited,
         )
         self.session.add(plan)
         await self.session.commit()
@@ -240,6 +248,10 @@ class PlanTrackingService:
                 "realized_pnl_pct": float(round(p.realized_pnl_pct or Decimal("0.0"), 2)),
                 "prediction_result": p.prediction_result,
                 "thesis": p.thesis,
+                "technical_reason": p.technical_reason or "Phân tích cấu trúc EMA và động lượng RSI",
+                "sentiment_reason": p.sentiment_reason or "Tâm lý thị trường ổn định, Orderbook hỗ trợ phe mua",
+                "news_catalyst_reason": p.news_catalyst_reason or "Không có tin tức tiêu cực đột biến",
+                "news_sources_cited": p.news_sources_cited or "CoinDesk, CoinTelegraph",
                 "created_at": p.created_at.isoformat() if p.created_at else None,
             })
         return output

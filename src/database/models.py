@@ -181,4 +181,11 @@ class TrackedTradingPlan(Base, TimestampMixin):
     prediction_result: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING", index=True)
     thesis: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    # 3-Pillar Reasoning for full transparency (Kỹ thuật, Tâm lý, Nguồn tin)
+    technical_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sentiment_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    news_catalyst_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    news_sources_cited: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON or comma-separated list of cited sources
+
+
 
