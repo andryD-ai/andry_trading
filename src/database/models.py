@@ -143,3 +143,42 @@ class User(Base, TimestampMixin):
     role: Mapped[str] = mapped_column(String(16), nullable=False, default="USER", index=True)  # ADMIN | USER
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
 
+class TrackedTradingPlan(Base, TimestampMixin):
+    """System-generated trading plans tracked for execution, validity expiration, PnL, and accuracy."""
+    __tablename__ = "tracked_trading_plans"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    plan_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    direction: Mapped[str] = mapped_column(String(16), nullable=False, default="BULLISH")  # BULLISH | BEARISH
+    timeframe: Mapped[str] = mapped_column(String(16), nullable=False, default="1h")
+    
+    initial_price: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    entry_low: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    entry_high: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    entry_executed_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(24, 8), nullable=True)
+    
+    take_profit_1: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    take_profit_2: Mapped[Optional[Decimal]] = mapped_column(Numeric(24, 8), nullable=True)
+    stop_loss: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    invalidation_price: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    risk_reward_ratio: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), default=Decimal("2.0"))
+
+    # Plan Lifecycle & Expiration
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    activated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    holding_duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)
+
+    # Status: WAITING_ENTRY | ACTIVE | HIT_TP1 | HIT_TP2 | HIT_STOP_LOSS | EXPIRED | INVALIDATED
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="WAITING_ENTRY", index=True)
+    
+    # Realized / Unrealized Performance
+    realized_pnl_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), default=Decimal("0.0"))
+    
+    # Accuracy Categorization: PENDING | ACCURATE_WIN | INACCURATE_LOSS | NOT_TRIGGERED_EXPIRED | PRE_ENTRY_INVALIDATED
+    prediction_result: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING", index=True)
+    thesis: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+

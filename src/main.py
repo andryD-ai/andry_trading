@@ -18,6 +18,7 @@ from src.modules.market.router import router as market_router
 from src.modules.settings.router import router as settings_router
 from src.modules.settings.service import TradeSettingsService
 from src.modules.advisory.router import router as advisory_router
+from src.modules.plan_tracking.router import router as plan_tracking_router
 from src.modules.telegram.router import router as telegram_router, telegram_service
 from src.web.router import router as web_router
 
@@ -127,6 +128,7 @@ app.include_router(auth_router)
 app.include_router(market_router)
 app.include_router(settings_router)
 app.include_router(advisory_router)
+app.include_router(plan_tracking_router)
 app.include_router(telegram_router)
 
 @app.get("/health")

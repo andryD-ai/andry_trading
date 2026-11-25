@@ -144,6 +144,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <input type="checkbox" id="togglePlans" checked onchange="togglePlansOverlay(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
         <span class="text-amber-400 font-bold hover:text-amber-300">🎯 Minh Họa Kế Hoạch (Plan Overlays)</span>
       </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleAccuracyReport" checked onchange="toggleAccuracyReportLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-emerald-400 font-bold hover:text-emerald-300">📈 Theo Dõi Lệnh, Hạn Expire & Hiệu Suất Dự Đoán</span>
+      </label>
     </div>
 
     <!-- Active Plan Label Banner -->
@@ -318,6 +323,109 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </aside>
   </main>
 
+  <!-- ACCURACY REPORT & TRACKED PLANS DASHBOARD SECTION -->
+  <section id="accuracyReportSection" class="px-3 pb-4 space-y-3">
+    <!-- Top Stats Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      <div class="bg-panelDark border border-borderDark rounded-lg p-3">
+        <div class="text-slate-400 flex items-center justify-between mb-1">
+          <span>🎯 ĐỘ CHÍNH XÁC DỰ ĐOÁN</span>
+          <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+        </div>
+        <div class="text-xl font-bold text-white flex items-baseline gap-2">
+          <span id="statAccuracyRate">--%</span>
+          <span class="text-[11px] font-normal text-slate-400">(Tỷ lệ Thắng / Chạm TP)</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">
+          Thắng: <span id="statWinCount" class="text-bullGreen font-bold font-mono">0</span> • Thua: <span id="statLossCount" class="text-bearRed font-bold font-mono">0</span>
+        </div>
+      </div>
+
+      <div class="bg-panelDark border border-borderDark rounded-lg p-3">
+        <div class="text-slate-400 flex items-center justify-between mb-1">
+          <span>⚡ TỶ LỆ PLAN KÍCH HOẠT</span>
+          <i data-lucide="activity" class="w-4 h-4 text-indigo-400"></i>
+        </div>
+        <div class="text-xl font-bold text-white flex items-baseline gap-2">
+          <span id="statActivationRate">--%</span>
+          <span class="text-[11px] font-normal text-slate-400">(Vào vùng Entry)</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">
+          Đang chạy: <span id="statActiveCount" class="text-indigo-400 font-bold font-mono">0</span> • Chờ: <span id="statWaitingCount" class="text-amber-400 font-bold font-mono">0</span>
+        </div>
+      </div>
+
+      <div class="bg-panelDark border border-borderDark rounded-lg p-3">
+        <div class="text-slate-400 flex items-center justify-between mb-1">
+          <span>⌛ THỜI GIAN ĐẦU TƯ TRUNG BÌNH</span>
+          <i data-lucide="clock" class="w-4 h-4 text-amber-400"></i>
+        </div>
+        <div class="text-xl font-bold text-amber-400 flex items-baseline gap-2 font-mono">
+          <span id="statAvgHoldingTime">--</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">
+          Hết hạn (không vào Entry): <span id="statExpiredCount" class="text-rose-400 font-bold font-mono">0</span> Plan
+        </div>
+      </div>
+
+      <div class="bg-panelDark border border-borderDark rounded-lg p-3">
+        <div class="text-slate-400 flex items-center justify-between mb-1">
+          <span>💰 TỔNG LÃI / LỖ RÒNG (PnL)</span>
+          <i data-lucide="trending-up" class="w-4 h-4 text-bullGreen"></i>
+        </div>
+        <div class="text-xl font-bold font-mono flex items-baseline gap-2" id="statNetPnLContainer">
+          <span id="statNetPnL">+0.00%</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">
+          Tổng số kịch bản phát ra: <span id="statTotalPlans" class="text-slate-200 font-bold font-mono">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tracked Plans Table Card -->
+    <div class="bg-panelDark border border-borderDark rounded-lg p-3">
+      <div class="flex flex-wrap items-center justify-between pb-2.5 mb-2 border-b border-borderDark gap-2">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="list-checks" class="w-4 h-4 text-emerald-400"></i>
+          <span class="text-xs font-bold text-slate-200 tracking-wide">BẢNG THEO DÕI KẾ HOẠCH HỆ THỐNG ĐƯA RA, HẠN HIỆU LỰC & LÃI/LỖ</span>
+        </div>
+
+        <!-- Filter Buttons -->
+        <div class="flex items-center space-x-1 text-xs">
+          <button onclick="filterTrackedPlans('ALL')" class="plan-filter-btn px-2.5 py-1 rounded bg-indigo-600 font-semibold text-white">Tất Cả</button>
+          <button onclick="filterTrackedPlans('ACTIVE')" class="plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Đang Chạy</button>
+          <button onclick="filterTrackedPlans('WIN')" class="plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🎯 Đoán Đúng (Win)</button>
+          <button onclick="filterTrackedPlans('LOSS')" class="plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">❌ Đoán Sai (Loss)</button>
+          <button onclick="filterTrackedPlans('EXPIRED')" class="plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">⌛ Hết Hạn (Expired)</button>
+        </div>
+      </div>
+
+      <!-- Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs font-mono">
+          <thead class="text-slate-400 bg-slate-900/60 uppercase text-[10px] border-b border-borderDark">
+            <tr>
+              <th class="py-2 px-2.5">Mã Plan</th>
+              <th class="py-2 px-2">Cặp Tiền</th>
+              <th class="py-2 px-2">Hướng</th>
+              <th class="py-2 px-2">Vùng Entry</th>
+              <th class="py-2 px-2">Mục Tiêu TP / SL</th>
+              <th class="py-2 px-2">Hạn Hiệu Lực (Expire)</th>
+              <th class="py-2 px-2">Thời Gian Đầu Tư</th>
+              <th class="py-2 px-2 text-right">Lãi/Lỗ (PnL)</th>
+              <th class="py-2 px-2 text-center">Trạng Thái Dự Đoán</th>
+            </tr>
+          </thead>
+          <tbody id="trackedPlansTableBody" class="divide-y divide-borderDark text-[11px]">
+            <tr>
+              <td colspan="9" class="py-4 text-center text-slate-500">Đang nạp dữ liệu theo dõi kế hoạch...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- MODAL: LOGIN / AUTHENTICATION -->
   <div id="loginModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-panelDark border border-borderDark rounded-xl max-w-sm w-full p-5 shadow-2xl space-y-4">
@@ -412,6 +520,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       await loadDOM();
       await loadHeatmap();
       await loadPlans();
+      await loadAccuracyReport();
+      await loadTrackedPlans();
 
       // Periodic auto-refreshes
       setInterval(loadMarketData, 5000);
@@ -420,6 +530,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setInterval(loadDOM, 4000);
       setInterval(loadHeatmap, 10000);
       setInterval(loadSentiment, 30000);
+      setInterval(loadAccuracyReport, 15000);
+      setInterval(loadTrackedPlans, 15000);
     });
 
     function initChart() {
@@ -796,6 +908,113 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     function togglePlansOverlay(show) {
       if (!show) {
         clearPlanOverlay();
+      }
+    }
+
+    function toggleAccuracyReportLayer(show) {
+      document.getElementById('accuracyReportSection').style.display = show ? 'block' : 'none';
+      if (show) {
+        loadAccuracyReport();
+        loadTrackedPlans();
+      }
+    }
+
+    let currentPlanStatusFilter = 'ALL';
+
+    function filterTrackedPlans(filter) {
+      currentPlanStatusFilter = filter;
+      document.querySelectorAll('.plan-filter-btn').forEach(btn => {
+        btn.className = 'plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      event.target.className = 'plan-filter-btn px-2.5 py-1 rounded bg-indigo-600 font-semibold text-white';
+      loadTrackedPlans();
+    }
+
+    async function loadAccuracyReport() {
+      try {
+        const resp = await fetch('/api/v1/plan_tracking/accuracy_report');
+        const d = await resp.json();
+        
+        document.getElementById('statAccuracyRate').innerText = `${d.accuracy_rate_pct}%`;
+        document.getElementById('statWinCount').innerText = d.counts ? d.counts.win : 0;
+        document.getElementById('statLossCount').innerText = d.counts ? d.counts.loss : 0;
+        
+        document.getElementById('statActivationRate').innerText = `${d.activation_rate_pct}%`;
+        document.getElementById('statActiveCount').innerText = d.counts ? d.counts.active : 0;
+        document.getElementById('statWaitingCount').innerText = d.counts ? d.counts.waiting : 0;
+        
+        document.getElementById('statAvgHoldingTime').innerText = d.avg_holding_time_str || '--';
+        document.getElementById('statExpiredCount').innerText = d.counts ? d.counts.expired : 0;
+        
+        const netPnLEl = document.getElementById('statNetPnL');
+        const isPos = d.net_pnl_pct >= 0;
+        netPnLEl.innerText = `${isPos ? '+' : ''}${d.net_pnl_pct}%`;
+        netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
+        document.getElementById('statTotalPlans').innerText = d.total_plans || 0;
+      } catch (err) {
+        console.error('loadAccuracyReport error', err);
+      }
+    }
+
+    async function loadTrackedPlans() {
+      try {
+        const resp = await fetch(`/api/v1/plan_tracking/plans?status=${currentPlanStatusFilter}`);
+        const data = await resp.json();
+        const tbody = document.getElementById('trackedPlansTableBody');
+        
+        if (!data.plans || data.plans.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="9" class="py-4 text-center text-slate-500">Không có kịch bản nào khớp bộ lọc</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = data.plans.map(p => {
+          const isWin = p.prediction_result === 'ACCURATE_WIN';
+          const isLoss = p.prediction_result === 'INACCURATE_LOSS';
+          const isExpired = p.status === 'EXPIRED';
+          const isActive = p.status === 'ACTIVE';
+          const isWaiting = p.status === 'WAITING_ENTRY';
+
+          let statusBadge = '';
+          if (isWin) {
+            statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🎯 ĐOÁN ĐÚNG (TP)</span>';
+          } else if (isLoss) {
+            statusBadge = '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">❌ ĐOÁN SAI (SL)</span>';
+          } else if (isExpired) {
+            statusBadge = '<span class="badge-pill bg-slate-800 text-slate-400 border border-slate-700">⌛ HẾT HẠN (EXPIRED)</span>';
+          } else if (isActive) {
+            statusBadge = '<span class="badge-pill bg-indigo-950 text-indigo-300 border border-indigo-700">⚡ ĐANG CHẠY (ACTIVE)</span>';
+          } else if (isWaiting) {
+            statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">⏳ ĐANG CHỜ ENTRY</span>';
+          } else {
+            statusBadge = `<span class="badge-pill bg-slate-800 text-slate-300">${p.status}</span>`;
+          }
+
+          const pnlColor = p.realized_pnl_pct > 0 ? 'text-bullGreen font-bold' : (p.realized_pnl_pct < 0 ? 'text-bearRed font-bold' : 'text-slate-400');
+          const pnlSign = p.realized_pnl_pct > 0 ? '+' : '';
+
+          return `
+            <tr class="hover:bg-slate-800/40 transition">
+              <td class="py-2.5 px-2.5 font-bold text-slate-200">${p.plan_code}</td>
+              <td class="py-2.5 px-2 font-semibold text-white">${p.symbol}</td>
+              <td class="py-2.5 px-2">
+                <span class="${p.direction === 'BULLISH' ? 'text-bullGreen' : 'text-bearRed'} font-bold">${p.direction}</span>
+              </td>
+              <td class="py-2.5 px-2 text-entryBlue font-semibold">${p.entry_low.toLocaleString()} - ${p.entry_high.toLocaleString()}</td>
+              <td class="py-2.5 px-2 text-slate-300">
+                <span class="text-tpGreen">TP: ${p.take_profit_1.toLocaleString()}</span> / <span class="text-slRed">SL: ${p.stop_loss.toLocaleString()}</span>
+              </td>
+              <td class="py-2.5 px-2">
+                <span class="${p.is_expired ? 'text-rose-400' : 'text-amber-300'} font-medium">${p.time_to_expire_display}</span>
+              </td>
+              <td class="py-2.5 px-2 text-slate-300">${p.holding_duration_display}</td>
+              <td class="py-2.5 px-2 text-right ${pnlColor}">${pnlSign}${p.realized_pnl_pct}%</td>
+              <td class="py-2.5 px-2 text-center">${statusBadge}</td>
+            </tr>
+          `;
+        }).join('');
+
+      } catch (err) {
+        console.error('loadTrackedPlans error', err);
       }
     }
 
