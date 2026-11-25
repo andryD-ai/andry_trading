@@ -22,6 +22,10 @@ from src.modules.market.watchlist_router import router as watchlist_router
 from src.modules.plan_tracking.router import router as plan_tracking_router
 from src.modules.scraper.router import router as scraper_router
 from src.modules.telegram.router import router as telegram_router, telegram_service
+from src.modules.reporting.router import router as reports_router
+from src.modules.execution.router import router as execution_router
+from src.modules.security.router import router as security_router
+from src.modules.risk.router import router as risk_router
 from src.modules.worker.autonomous_worker import autonomous_worker
 from src.web.router import router as web_router
 
@@ -172,6 +176,10 @@ app.include_router(advisory_router)
 app.include_router(plan_tracking_router)
 app.include_router(scraper_router)
 app.include_router(telegram_router)
+app.include_router(reports_router)
+app.include_router(execution_router)
+app.include_router(security_router)
+app.include_router(risk_router)
 
 @app.get("/health")
 async def health_check():

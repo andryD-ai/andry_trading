@@ -85,11 +85,14 @@ class WatchlistService:
         res = await self.session.execute(stmt)
         items = res.scalars().all()
 
-        output = []
-        for i in items:
-            # Fetch live quote for symbol or CA
+        import asyncio
+
+        async def _fetch_item_data(i: WatchlistItem) -> Dict[str, Any]:
             query_target = i.contract_address or i.symbol
-            quote = await self.aggregator.fetch_token_quote(query_target)
+            try:
+                quote = await self.aggregator.fetch_token_quote(query_target)
+            except Exception:
+                quote = None
 
             price = quote["price_usd"] if quote else float(i.cached_price_usd or 0.0)
             change = quote["change_24h_pct"] if quote else float(i.cached_change_24h_pct or 0.0)
@@ -97,7 +100,7 @@ class WatchlistService:
             liq = quote["liquidity_usd"] if quote else float(i.liquidity_usd or 0.0)
             source = quote["source_exchange"] if quote else (i.source_exchange or "OKX / DEX")
 
-            output.append({
+            return {
                 "id": i.id,
                 "symbol": i.symbol,
                 "token_name": i.token_name or (quote.get("token_name") if quote else i.symbol),
@@ -110,9 +113,10 @@ class WatchlistService:
                 "liquidity_usd": liq,
                 "dex_url": quote.get("dex_url") if quote else None,
                 "added_at": i.added_at.isoformat() if i.added_at else None,
-            })
+            }
 
-        return output
+        output = await asyncio.gather(*[_fetch_item_data(item) for item in items])
+        return list(output)
 
     async def add_item(self, query_or_symbol: str) -> Dict[str, Any]:
         """Add a token or meme coin to watchlist by searching OKX / DexScreener."""

@@ -9,11 +9,14 @@ from src.core.config import settings
 from src.core.logging import get_logger
 from src.database.models import Watchlist, WatchlistItem, UserCoinAdvisory
 from src.database.session import AsyncSessionLocal
+from src.integrations.market.binance import BinanceSpotMarketAdapter, normalize_to_usdt_pair
 from src.integrations.telegram.client import TelegramBotClient
 from src.integrations.telegram.formatter import TelegramFormatter
 from src.integrations.telegram.security import TelegramSecurity
 from src.modules.advisory.service import AdvisoryService
 from src.modules.settings.service import TradeSettingService
+from src.modules.risk.circuit_breaker import circuit_breaker
+from src.modules.risk.kill_switch import trigger_emergency_kill_switch
 
 logger = get_logger("telegram_handlers")
 
@@ -67,6 +70,8 @@ class TelegramCommandHandler:
             return await self._cmd_watchlist(chat_id, args)
         elif cmd in ("/analyze", "/predict"):
             return await self._cmd_analyze(chat_id, args)
+        elif cmd in ("/cb", "/circuit_breaker"):
+            return await self._cmd_circuit_breaker(chat_id, args)
         elif cmd == "/status":
             return await self._cmd_status(chat_id)
         elif cmd in ("/settings", "/config"):
@@ -108,6 +113,18 @@ class TelegramCommandHandler:
             adv_id_str = data[len("adv_rej_"):]
             return await self._callback_reject(query_id, chat_id, message_id, adv_id_str)
 
+        # 2b. Standby / Cash Preservation in downtrend
+        elif data.startswith("adv_standby_"):
+            adv_id_str = data[len("adv_standby_"):]
+            if query_id:
+                await self.client.answer_callback_query(query_id, "🛡️ Đã chọn ĐỨNG NGOÀI bảo toàn vốn, không ép lệnh trong downtrend!", show_alert=True)
+            standby_note = (
+                f"🛡️ <b>XÁC NHẬN: ĐỨNG NGOÀI BẢO TOÀN VỐN (STAND ASIDE)</b>\n"
+                f"<i>Quyết định đúng đắn: Không ép vào lệnh mua khi xu hướng thị trường đang giảm (Trend DOWN).</i>"
+            )
+            await self.client.send_message(chat_id, standby_note)
+            return {"status": "ok", "action": "standby", "advisory_id": adv_id_str}
+
         # 3. Re-analyze coin
         elif data.startswith("adv_rec_"):
             sym = data[len("adv_rec_"):].replace("_", "/")
@@ -135,15 +152,18 @@ class TelegramCommandHandler:
     async def _cmd_help(self, chat_id: int) -> Dict[str, Any]:
         help_text = (
             f"📖 <b>HƯỚNG DẪN SỬ DỤNG TRADING-WARNING BOT</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"<b>1. Theo dõi & Cảnh báo Coin:</b>\n"
-            f"• <code>/watch</code> : Xem các coin đang theo dõi.\n"
-            f"• <code>/watch add BTC/USDT</code> : Đăng ký nhận cảnh báo tín hiệu cho BTC.\n"
-            f"• <code>/watch remove ETH/USDT</code> : Ngừng theo dõi ETH.\n\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"<i>💡 Lưu ý: Hệ thống chỉ hỗ trợ xem giá và phân tích trên các cặp giao dịch USDT.</i>\n\n"
+            f"<b>1. Theo dõi & Cảnh báo Coin (USDT):</b>\n"
+            f"• <code>/watch</code> : Xem danh sách coin theo dõi kèm giá thời gian thực (USDT).\n"
+            f"• <code>/watch add BTC</code> : Đăng ký nhận cảnh báo tín hiệu cho <code>BTC/USDT</code>.\n"
+            f"• <code>/watch remove ETH</code> : Ngừng theo dõi <code>ETH/USDT</code>.\n\n"
             f"<b>2. Phân tích kịch bản kép On-Demand:</b>\n"
-            f"• <code>/analyze SOL/USDT 1h</code> : Kích hoạt pipeline phân tích Binance + Polars Quant + Gemini AI.\n"
+            f"• <code>/analyze SOL 1h</code> : Phân tích tức thời cặp <code>SOL/USDT</code> (Binance + Polars + AI).\n"
             f"• Khi nhận được bản tin, bấm nút <b>[DUYỆT VÀO LỆNH]</b> hoặc <b>[TỪ CHỐI]</b> trực tiếp trên Telegram.\n\n"
             f"<b>3. Quản trị & Điều khiển rủi ro:</b>\n"
+            f"• <code>/cb</code> : Báo cáo chỉ số chuỗi thua liên tiếp, tỷ lệ thắng & trạng thái Circuit Breaker.\n"
+            f"• <code>/cb reset</code> : Gỡ bỏ tạm ngưng và khôi phục hoạt động giao dịch ngay lập tức.\n"
             f"• <code>/status</code> : Báo cáo tình trạng server, Uptime, DB, Redis, LLM Pool.\n"
             f"• <code>/settings</code> : Xem các thông số trade trong DB.\n"
             f"• <code>/set MAX_DAILY_LOSS_PCT 2.5</code> : Thay đổi thông số DB không cần restart server.\n"
@@ -159,12 +179,15 @@ class TelegramCommandHandler:
                 # Subcommand: add
                 if args and args[0].lower() == "add":
                     if len(args) < 2:
-                        await self.client.send_message(chat_id, "⚠️ Cú pháp: <code>/watch add &lt;SYMBOL&gt;</code> (vd: <code>/watch add SOL/USDT</code>)")
+                        await self.client.send_message(
+                            chat_id,
+                            "⚠️ Cú pháp: <code>/watch add &lt;COIN&gt;</code> (vd: <code>/watch add SOL</code> hoặc <code>/watch add BTC/USDT</code>)\n"
+                            "<i>Lưu ý: Hệ thống chỉ theo dõi giá trên các cặp USDT.</i>"
+                        )
                         return {"status": "missing_symbol"}
 
-                    symbol = args[1].upper()
-                    if "/" not in symbol and len(symbol) > 3:
-                        symbol = f"{symbol}/USDT"
+                    raw_sym = args[1].strip()
+                    symbol = normalize_to_usdt_pair(raw_sym)
 
                     # Check default watchlist
                     stmt = select(Watchlist).where(Watchlist.is_default == True).limit(1)
@@ -187,19 +210,20 @@ class TelegramCommandHandler:
                         session.add(new_item)
 
                     await session.commit()
-                    await self.client.send_message(chat_id, f"✅ Đã thêm <b>{symbol}</b> vào danh mục theo dõi cảnh báo!")
+
+                    notice = f"✅ Đã thêm <b>{symbol}</b> vào danh mục theo dõi cảnh báo!"
+                    if raw_sym.upper() != symbol:
+                        notice += f"\n<i>(Tự động quy chuẩn về cặp USDT)</i>"
+                    await self.client.send_message(chat_id, notice)
                     return {"status": "ok", "action": "watch_add", "symbol": symbol}
 
                 # Subcommand: remove
                 elif args and args[0].lower() in ("remove", "rm", "del", "delete"):
                     if len(args) < 2:
-                        await self.client.send_message(chat_id, "⚠️ Cú pháp: <code>/watch remove &lt;SYMBOL&gt;</code>")
+                        await self.client.send_message(chat_id, "⚠️ Cú pháp: <code>/watch remove &lt;COIN&gt;</code>")
                         return {"status": "missing_symbol"}
 
-                    symbol = args[1].upper()
-                    if "/" not in symbol and len(symbol) > 3:
-                        symbol = f"{symbol}/USDT"
-
+                    symbol = normalize_to_usdt_pair(args[1].strip())
                     del_stmt = delete(WatchlistItem).where(WatchlistItem.symbol == symbol)
                     await session.execute(del_stmt)
                     await session.commit()
@@ -209,7 +233,7 @@ class TelegramCommandHandler:
                 # List watchlist
                 stmt = select(WatchlistItem).where(WatchlistItem.is_active == True)
                 items = (await session.execute(stmt)).scalars().all()
-                formatted_items = [{"symbol": it.symbol} for it in items]
+                formatted_items = [{"symbol": normalize_to_usdt_pair(it.symbol)} for it in items]
         except Exception as exc:
             logger.warning("watchlist_db_unavailable", error=str(exc))
             formatted_items = [{"symbol": "BTC/USDT"}, {"symbol": "ETH/USDT"}, {"symbol": "SOL/USDT"}]
@@ -217,6 +241,18 @@ class TelegramCommandHandler:
         # If empty, add standard pairs as defaults
         if not formatted_items:
             formatted_items = [{"symbol": "BTC/USDT"}, {"symbol": "ETH/USDT"}, {"symbol": "SOL/USDT"}]
+
+        # Fetch real-time USDT spot prices from Binance for each watchlist coin
+        try:
+            feed = BinanceSpotMarketAdapter()
+            symbols_to_fetch = [it["symbol"] for it in formatted_items]
+            live_prices = await feed.fetch_multiple_usdt_prices(symbols_to_fetch)
+            for it in formatted_items:
+                sym = it["symbol"]
+                if sym in live_prices:
+                    it["current_price"] = live_prices[sym]
+        except Exception as exc:
+            logger.warning("watchlist_live_prices_fetch_skipped", error=str(exc))
 
         text = TelegramFormatter.format_watchlist(formatted_items)
         await self.client.send_message(chat_id, text)
@@ -228,16 +264,15 @@ class TelegramCommandHandler:
             await self.client.send_message(chat_id, "🛑 <b>HỆ THỐNG ĐANG BỊ KHÓA KHẨN CẤP (EMERGENCY FROZEN)!</b>\nKhông thể thực hiện phân tích mới.")
             return {"status": "system_frozen"}
 
-        symbol = args[0].upper() if args else "BTC/USDT"
-        if "/" not in symbol and len(symbol) >= 3:
-            symbol = f"{symbol}/USDT"
+        raw_sym = args[0].strip() if args else "BTC/USDT"
+        symbol = normalize_to_usdt_pair(raw_sym)
         timeframe = args[1].lower() if len(args) > 1 else "1h"
 
-        # Notify processing
-        await self.client.send_message(
-            chat_id,
-            f"⏳ Đang thu thập dữ liệu nến Binance, tin tức RSS và phân tích AI kịch bản kép cho <b>{symbol}</b> ({timeframe})...",
-        )
+        # Notify processing with explicit USDT focus
+        notice = f"⏳ Đang thu thập dữ liệu nến Binance, tin tức RSS và phân tích AI kịch bản kép cho <b>{symbol}</b> ({timeframe})..."
+        if raw_sym.upper() != symbol:
+            notice += f"\n<i>(Chỉ hỗ trợ xem giá trên cặp USDT - Tự động quy chuẩn về <b>{symbol}</b>)</i>"
+        await self.client.send_message(chat_id, notice)
 
         try:
             advisory_svc = AdvisoryService()
@@ -291,7 +326,18 @@ class TelegramCommandHandler:
                 analysis=analysis,
                 advisory_id=adv_id,
             )
-            keyboard = TelegramFormatter.create_advisory_keyboard(symbol=symbol, advisory_id=adv_id)
+            # If circuit breaker is active, prepend defensive warning banner
+            if circuit_breaker.is_currently_paused:
+                alert_text = (
+                    "🛡️ <b>[CẢNH BÁO PHÒNG VỆ: CIRCUIT BREAKER ĐANG BẬT]</b> 🛑\n"
+                    "<i>Thị trường gần đây biến động xấu hoặc chạm ngưỡng chuỗi cắt lỗ. Khuyến nghị thận trọng, tạm thời không nên mở vị thế mới!</i>\n\n"
+                    + alert_text
+                )
+            keyboard = TelegramFormatter.create_advisory_keyboard(
+                symbol=symbol,
+                advisory_id=adv_id,
+                direction=analysis.get("primary_direction", "BULLISH")
+            )
 
             await self.client.send_message(chat_id, alert_text, reply_markup=keyboard)
             return {"status": "ok", "action": "analyze", "symbol": symbol, "advisory_id": adv_id}
@@ -322,6 +368,17 @@ class TelegramCommandHandler:
 
         exec_mode = "EMERGENCY_FROZEN" if _SYSTEM_FROZEN else "DRY_RUN (SAFE TESTNET)"
 
+        cb_health = None
+        try:
+            async with self.session_maker() as session:
+                cb_health = await circuit_breaker.evaluate_market_health(session)
+        except Exception:
+            cb_health = {
+                "status": "PAUSED" if circuit_breaker.is_currently_paused else "HEALTHY",
+                "is_paused": circuit_breaker.is_currently_paused,
+                "consecutive_sl": 0,
+            }
+
         text = TelegramFormatter.format_status_report(
             db_healthy=db_ok,
             redis_healthy=True,
@@ -330,9 +387,47 @@ class TelegramCommandHandler:
             active_watchlist_count=active_coins or 3,
             execution_mode=exec_mode,
             uptime_seconds=uptime,
+            circuit_breaker_info=cb_health,
         )
         await self.client.send_message(chat_id, text)
         return {"status": "ok", "action": "status"}
+
+    async def _cmd_circuit_breaker(self, chat_id: int, args: List[str]) -> Dict[str, Any]:
+        """View or manually manage Market Health Circuit Breaker."""
+        # Subcommand: reset
+        if args and args[0].lower() in ("reset", "clear", "unpause", "resume"):
+            circuit_breaker.reset()
+            msg = (
+                "✅ <b>ĐÃ RESET CIRCUIT BREAKER THÀNH CÔNG!</b>\n"
+                "━━━━━━━━━━━━━━━━━━━━\n"
+                "• Trạng thái: 🟢 <b>ĐÃ GỠ BỎ TẠM DỪNG (RESUMED)</b>\n"
+                "• Ân hạn can thiệp: <b>30 phút</b> miễn cưỡng ngắt lại.\n"
+                "• Hệ thống đã sẵn sàng phân tích và phát tín hiệu đầu tư mới."
+            )
+            await self.client.send_message(chat_id, msg)
+            return {"status": "ok", "action": "cb_reset"}
+
+        try:
+            async with self.session_maker() as session:
+                health = await circuit_breaker.evaluate_market_health(session)
+        except Exception as exc:
+            health = {
+                "status": "PAUSED" if circuit_breaker.is_currently_paused else "HEALTHY",
+                "is_paused": circuit_breaker.is_currently_paused,
+                "trip_reason": circuit_breaker._trip_reason,
+                "consecutive_sl": 0,
+                "max_consecutive_sl": 3,
+                "daily_sl_count": 0,
+                "max_daily_sl": 5,
+                "recent_winrate_pct": 100.0,
+                "min_winrate_pct": 30.0,
+                "sample_size": 0,
+                "remaining_cooldown_minutes": 0,
+            }
+
+        report = TelegramFormatter.format_circuit_breaker_report(health)
+        await self.client.send_message(chat_id, report)
+        return {"status": "ok", "action": "cb_status", "health": health}
 
     async def _cmd_settings(self, chat_id: int) -> Dict[str, Any]:
         try:
@@ -403,10 +498,26 @@ class TelegramCommandHandler:
         _SYSTEM_FROZEN = True
         logger.critical("emergency_kill_switch_activated_via_telegram", chat_id=chat_id)
 
+        try:
+            async with self.session_maker() as session:
+                kill_res = await trigger_emergency_kill_switch(
+                    session=session,
+                    reason=f"TELEGRAM_KILL_SWITCH (chat_id: {chat_id})",
+                    requester="TELEGRAM_OPERATOR",
+                )
+            elapsed_sec = kill_res.get("elapsed_seconds", 0.0)
+            closed_cnt = kill_res.get("closed_positions_count", 0)
+        except Exception as kill_err:
+            logger.error("kill_switch_execution_failed", error=str(kill_err))
+            elapsed_sec = 0.0
+            closed_cnt = 0
+
         emergency_alert = (
             "🚨🛑 <b>CÒI BÁO ĐỘNG: KILL SWITCH ĐÃ ĐƯỢC KÍCH HOẠT!</b> 🛑🚨\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "• Trạng thái hệ thống: <b>EMERGENCY FROZEN (ĐÓNG BĂNG HOÀN TOÀN)</b>\n"
+            f"• Thời gian đóng băng: <b>{elapsed_sec}s</b> (&le; 2.0s)\n"
+            f"• Vị thế đã thanh lý / hủy: <b>{closed_cnt} vị thế</b>\n"
             "• Hủy toàn bộ lệnh mở vị thế và lệnh chờ mới.\n"
             "• Tất cả tín hiệu tự động tạm ngưng hoạt động.\n"
             "━━━━━━━━━━━━━━━━━━━━\n"

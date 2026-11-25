@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import get_logger
 from src.database.models import TrackedTradingPlan
+from src.modules.execution.paper_simulator import PaperTradingSimulator
 
 logger = get_logger("plan_tracking_service")
 
@@ -205,6 +206,11 @@ class PlanTrackingService:
                     p.activated_at = now
                     p.entry_executed_price = curr_dec
                     logger.info("plan_activated_into_entry", plan_code=p.plan_code, price=float(curr_dec), direction=p.direction)
+                    try:
+                        sim = PaperTradingSimulator(self.session)
+                        await sim.execute_plan_entry(p, float(curr_dec))
+                    except Exception as sim_err:
+                        logger.warning("paper_simulator_entry_failed", error=str(sim_err), plan_code=p.plan_code)
                     updated.append(p)
 
             # Case 2: Active Plan - evaluate TP, SL, or current floating PnL
@@ -213,6 +219,9 @@ class PlanTrackingService:
                 duration_sec = int((now - (p.activated_at or now)).total_seconds())
                 p.holding_duration_seconds = max(duration_sec, 60)
 
+                closed_reason = None
+                exit_price_val = None
+
                 if p.direction == "BULLISH":
                     # Check TP2 Hit
                     if p.take_profit_2 and curr_dec >= p.take_profit_2:
@@ -220,6 +229,8 @@ class PlanTrackingService:
                         p.prediction_result = "ACCURATE_WIN"
                         p.closed_at = now
                         p.realized_pnl_pct = ((p.take_profit_2 - entry_p) / entry_p) * Decimal("100")
+                        closed_reason = "HIT_TP2"
+                        exit_price_val = float(p.take_profit_2)
                         logger.info("plan_hit_tp2", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     # Check TP1 Hit
                     elif curr_dec >= p.take_profit_1:
@@ -227,6 +238,8 @@ class PlanTrackingService:
                         p.prediction_result = "ACCURATE_WIN"
                         p.closed_at = now
                         p.realized_pnl_pct = ((p.take_profit_1 - entry_p) / entry_p) * Decimal("100")
+                        closed_reason = "HIT_TP1"
+                        exit_price_val = float(p.take_profit_1)
                         logger.info("plan_hit_tp1", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     # Check Stop Loss Hit
                     elif curr_dec <= p.stop_loss:
@@ -234,6 +247,8 @@ class PlanTrackingService:
                         p.prediction_result = "INACCURATE_LOSS"
                         p.closed_at = now
                         p.realized_pnl_pct = ((p.stop_loss - entry_p) / entry_p) * Decimal("100")
+                        closed_reason = "HIT_STOP_LOSS"
+                        exit_price_val = float(p.stop_loss)
                         logger.info("plan_hit_sl", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     else:
                         # Floating PnL while active
@@ -247,6 +262,8 @@ class PlanTrackingService:
                         p.prediction_result = "ACCURATE_WIN"
                         p.closed_at = now
                         p.realized_pnl_pct = ((entry_p - p.take_profit_2) / entry_p) * Decimal("100")
+                        closed_reason = "HIT_TP2"
+                        exit_price_val = float(p.take_profit_2)
                         logger.info("plan_hit_tp2_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     # Check TP1 Hit
                     elif curr_dec <= p.take_profit_1:
@@ -254,6 +271,8 @@ class PlanTrackingService:
                         p.prediction_result = "ACCURATE_WIN"
                         p.closed_at = now
                         p.realized_pnl_pct = ((entry_p - p.take_profit_1) / entry_p) * Decimal("100")
+                        closed_reason = "HIT_TP1"
+                        exit_price_val = float(p.take_profit_1)
                         logger.info("plan_hit_tp1_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     # Check Stop Loss Hit (price rose above stop loss)
                     elif curr_dec >= p.stop_loss:
@@ -261,10 +280,27 @@ class PlanTrackingService:
                         p.prediction_result = "INACCURATE_LOSS"
                         p.closed_at = now
                         p.realized_pnl_pct = ((entry_p - p.stop_loss) / entry_p) * Decimal("100")
+                        closed_reason = "HIT_STOP_LOSS"
+                        exit_price_val = float(p.stop_loss)
                         logger.info("plan_hit_sl_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     else:
                         # Floating PnL while active
                         p.realized_pnl_pct = ((entry_p - curr_dec) / entry_p) * Decimal("100")
+
+                if closed_reason and exit_price_val:
+                    try:
+                        sim = PaperTradingSimulator(self.session)
+                        await sim.close_position_by_plan(p.id, exit_price_val, reason=closed_reason)
+                    except Exception as sim_close_err:
+                        logger.warning("paper_simulator_close_failed", error=str(sim_close_err), plan_code=p.plan_code)
+                else:
+                    try:
+                        sim = PaperTradingSimulator(self.session)
+                        await sim.update_positions_market_price(symbol, float(curr_dec))
+                    except Exception:
+                        pass
+
+                updated.append(p)
 
                 updated.append(p)
 

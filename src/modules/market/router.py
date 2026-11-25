@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Query, HTTPException
 from src.core.logging import get_logger
-from src.integrations.market.binance import BinanceSpotMarketAdapter
+from src.integrations.market.binance import BinanceSpotMarketAdapter, normalize_to_usdt_pair
 
 logger = get_logger("market")
 router = APIRouter(prefix="/api/v1/market", tags=["Market Data"])
@@ -37,16 +37,36 @@ _SENTIMENT_CACHE: Dict[str, Any] = {
 
 @router.get("/symbols")
 async def get_symbols():
-    """Return list of supported/tracked symbols with categories."""
+    """Return list of supported/tracked symbols strictly on USDT pairs."""
     return {"symbols": DEFAULT_SYMBOLS}
+
+@router.get("/price")
+async def get_ticker_price(
+    symbol: str = Query("BTC/USDT", description="Coin or trading pair, e.g. BTC, SOL, ETH/USDT"),
+):
+    """Return live spot price for a coin strictly on its USDT pair."""
+    usdt_pair = normalize_to_usdt_pair(symbol)
+    feed = BinanceSpotMarketAdapter()
+    try:
+        price = await feed.fetch_ticker_price(usdt_pair)
+        return {
+            "symbol": usdt_pair,
+            "price": price,
+            "quote_currency": "USDT",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    except Exception as exc:
+        logger.error("market_price_fetch_failed", symbol=usdt_pair, error=str(exc))
+        raise HTTPException(status_code=502, detail=f"Failed to fetch price for {usdt_pair}: {exc}")
 
 @router.get("/candles")
 async def get_candles(
-    symbol: str = Query("BTC/USDT", description="Trading pair"),
+    symbol: str = Query("BTC/USDT", description="Trading pair (auto-normalized to USDT)"),
     timeframe: str = Query("1h", description="Candle timeframe e.g. 1m, 5m, 15m, 1h, 4h, 1d"),
     limit: int = Query(100, ge=10, le=500, description="Number of candles"),
 ):
-    """Return candlestick series formatted for TradingView Lightweight Charts (time, open, high, low, close, volume)."""
+    """Return candlestick series formatted for TradingView Lightweight Charts strictly on USDT pairs."""
+    symbol = normalize_to_usdt_pair(symbol)
     feed = BinanceSpotMarketAdapter()
     candles = []
     try:
@@ -98,6 +118,7 @@ async def get_orderbook(
     limit: int = Query(20, ge=5, le=50),
 ):
     """Return Orderbook L2 depth with cumulative buy/sell volume for depth charts."""
+    symbol = normalize_to_usdt_pair(symbol)
     clean_sym = symbol.replace("/", "").upper()
     bids = []
     asks = []
@@ -158,7 +179,8 @@ async def get_recent_trades(
     symbol: str = Query("BTC/USDT", description="Trading pair"),
     limit: int = Query(30, ge=10, le=100),
 ):
-    """Return recently filled market trades with buyer/seller initiation flag."""
+    """Return recently filled market trades strictly on USDT pairs."""
+    symbol = normalize_to_usdt_pair(symbol)
     clean_sym = symbol.replace("/", "").upper()
     trades = []
 
@@ -211,6 +233,7 @@ async def get_depth_of_market(
     depth_levels: int = Query(12, ge=5, le=30, description="Levels above and below mid price"),
 ):
     """Return structured Depth of Market (DOM) ladder with volume percentages and whale walls."""
+    symbol = normalize_to_usdt_pair(symbol)
     clean_sym = symbol.replace("/", "").upper()
     bids = []
     asks = []
@@ -293,10 +316,11 @@ async def get_liquidity_heatmap(
     range_pct: float = Query(4.0, ge=1.0, le=10.0, description="Price band range percentage +/-"),
 ):
     """Return estimated liquidity pools and heatmap intensities across discrete price bands."""
+    symbol = normalize_to_usdt_pair(symbol)
+    clean_sym = symbol.replace("/", "").upper()
     # Obtain current price reference
     base_price = 68000.0 if "BTC" in symbol else (3400.0 if "ETH" in symbol else 160.0)
     try:
-        clean_sym = symbol.replace("/", "").upper()
         async with httpx.AsyncClient(timeout=3.0) as client:
             resp = await client.get(
                 "https://api.binance.com/api/v3/ticker/price",

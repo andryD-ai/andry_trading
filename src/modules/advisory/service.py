@@ -4,12 +4,13 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import get_logger
-from src.integrations.market.binance import BinanceSpotMarketAdapter
+from src.integrations.market.binance import BinanceSpotMarketAdapter, normalize_to_usdt_pair
 from src.integrations.news.rss_scraper import RSSNewsScraper
 from src.modules.market.meme_price_aggregator import MemePriceAggregator
 from src.modules.quant.features import QuantFeatureEngine
 from src.modules.ai.scenario_synthesizer import ScenarioSynthesizer, DualScenarioResult, InvestmentPlanResult
 from src.database.models import MarketIntelligenceArticle, MemeSocialSignal
+from src.modules.risk.circuit_breaker import circuit_breaker
 
 logger = get_logger("advisory_service")
 
@@ -29,7 +30,8 @@ class AdvisoryService:
         self.price_aggregator = price_aggregator or MemePriceAggregator()
 
     async def analyze_coin(self, symbol: str, timeframe: str = "1h", limit_candles: int = 100) -> Dict[str, Any]:
-        """Fetch live market candles, compute features, gather news, and generate dual-scenario."""
+        """Fetch live market candles, compute features, gather news, and generate dual-scenario strictly on USDT pair."""
+        symbol = normalize_to_usdt_pair(symbol)
         logger.info("advisory_analysis_started", symbol=symbol, timeframe=timeframe)
 
         # 1. Fetch candles
@@ -86,13 +88,48 @@ class AdvisoryService:
         price = scenario.current_price
         regime = scenario.market_regime
         trigger = quant_features.get("trigger_signal_type", "UPDATE")
+        is_bearish = getattr(scenario, "primary_direction", "BULLISH") == "BEARISH" or "BEARISH" in str(regime).upper()
         b = scenario.bullish
         d = scenario.bearish
         adv = scenario.advice
 
+        if is_bearish:
+            d_entry_low = d.entry_low if d.entry_low else round(price * 1.005, 4)
+            d_entry_high = d.entry_high if d.entry_high else round(price * 1.025, 4)
+            d_tp1 = d.target_tp1 if d.target_tp1 else round(price * 0.965, 4)
+            d_tp2 = d.target_tp2 if d.target_tp2 else round(price * 0.935, 4)
+            d_thesis = d.short_thesis or "Cấu trúc giá suy yếu, áp lực bán chi phối; canh Short khi giá hồi về kháng cự hoặc đứng ngoài bảo toàn vốn."
+
+            return f"""🔔 [CẢNH BÁO TÍN HIỆU COIN THEO DÕI: ${sym}] 🔔
+Giá hiện tại: ${price:,.4f} | Trạng thái: {regime}
+Tín hiệu kích hoạt: {trigger}
+📉 DỰ BÁO XU HƯỚNG: ĐI XUỐNG (BEARISH / DOWNTREND)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🔴 PHƯƠNG ÁN CHÍNH: DỰ BÁO GIÁ XUỐNG (BEARISH / SHORT - Xác suất: {int(d.probability * 100)}%):
+• Vùng canh Bán / Short: ${d_entry_low:,.4f} - ${d_entry_high:,.4f}
+• Mục tiêu chốt lời xuống (TP1): ${d_tp1:,.4f}
+• Mục tiêu chốt lời mở rộng (TP2): ${d_tp2:,.4f}
+• Cắt lỗ phòng vệ (Stop Loss): ${d.mandatory_stop_loss:,.4f}
+• Tỷ lệ Lợi nhuận/Rủi ro (R:R): 1 : {d.risk_reward_ratio:.1f}
+• Luận điểm giảm: {d_thesis}
+
+🟢 KỊCH BẢN PHỤ: PHẢN ỨNG HỒI PHỤC (BULLISH - Xác suất: {int(b.probability * 100)}%):
+• Vùng kháng cự cần vượt qua: ${b.entry_high:,.4f}
+• Mục tiêu kỳ vọng nếu đảo chiều: ${b.target_tp1:,.4f}
+
+⚠️ NGUYÊN TẮC: Trend đang DOWN - KHÔNG ÉP VÀO LỆNH MUA (LONG) ĐỂ BẮT ĐÁY!
+Ưu tiên đứng ngoài bảo toàn vốn (Stand-Aside) hoặc chỉ mở lệnh Short nếu giao dịch phái sinh.
+
+💡 ĐỀ XUẤT HÀNH ĐỘNG CỤ THỂ:
+- Chưa có vị thế: {adv.unpositioned_trader}
+- Đang có hàng: {adv.positioned_trader}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[ 🛡️ ĐỨNG NGOÀI (BẢO TOÀN VỐN) ]    [ 🔴 DUYỆT LỆNH SHORT ]    [ ❌ BỎ QUA ]"""
+
         return f"""🔔 [CẢNH BÁO TÍN HIỆU COIN THEO DÕI: ${sym}] 🔔
 Giá hiện tại: ${price:,.4f} | Trạng thái: {regime}
 Tín hiệu kích hoạt: {trigger}
+📈 DỰ BÁO XU HƯỚNG: TĂNG GIÁ (BULLISH)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 🟢 PHƯƠNG ÁN CƠ HỘI (BULLISH - Xác suất: {int(b.probability * 100)}%):
 • Vùng mua kỳ vọng: ${b.entry_low:,.4f} - ${b.entry_high:,.4f}
@@ -225,6 +262,8 @@ Tín hiệu kích hoạt: {trigger}
             "change_24h_pct": (quote or {}).get("change_24h_pct", 0.0),
             "volume_24h_usd": (quote or {}).get("volume_24h_usd", 0.0),
             "liquidity_usd": (quote or {}).get("liquidity_usd", 0.0),
+            "circuit_breaker_active": circuit_breaker.is_currently_paused,
+            "circuit_breaker_reason": circuit_breaker._trip_reason if circuit_breaker.is_currently_paused else None,
         })
 
         logger.info("generating_investment_plan_completed", symbol=symbol, asset_class=asset_class)

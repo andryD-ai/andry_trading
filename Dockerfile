@@ -26,9 +26,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.5.2 /uv /bin/uv
 COPY pyproject.toml README.md ./
 
 # Create virtualenv and install production dependencies
-ENV UV_PROJECT_ENVIRONMENT="/opt/venv"
+ENV VIRTUAL_ENV="/opt/venv"
+ENV PATH="/opt/venv/bin:$PATH"
 RUN uv venv /opt/venv && \
-    uv pip install --no-cache -r pyproject.toml
+    VIRTUAL_ENV=/opt/venv uv pip install --no-cache -r pyproject.toml
 
 # ------------------------------------------------------------------------------
 # Stage 2: Runtime
@@ -54,7 +55,11 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Copy application source code
 COPY --chown=appuser:appuser src/ ./src/
+COPY --chown=appuser:appuser env/ ./env/
 COPY --chown=appuser:appuser pyproject.toml README.md ./
+
+# Ensure logs and runtime directories exist with proper write permissions
+RUN mkdir -p /app/logs /app/env && chown -R appuser:appuser /app
 
 # Switch to non-privileged user
 USER appuser

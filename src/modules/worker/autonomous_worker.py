@@ -2,7 +2,7 @@
 and periodic AI forecasting with dynamic settings stored in database."""
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, List
 import httpx
 from sqlalchemy import select, desc
@@ -13,6 +13,10 @@ from src.database.models import MemeSocialSignal, MarketIntelligenceArticle
 from src.modules.settings.service import TradeSettingsService
 from src.modules.plan_tracking.service import PlanTrackingService
 from src.modules.advisory.service import AdvisoryService
+from src.modules.risk.circuit_breaker import circuit_breaker
+from src.modules.risk.macro_sensor import macro_sensor
+from src.modules.reporting.service import daily_report_service
+from src.modules.security.anti_rug import AntiRugSecurityService
 from src.modules.telegram.router import telegram_service
 
 logger = get_logger("autonomous_worker")
@@ -26,10 +30,17 @@ class AutonomousTradingWorker:
         self._scan_task: Optional[asyncio.Task] = None
         self._predict_task: Optional[asyncio.Task] = None
         self._radar_task: Optional[asyncio.Task] = None
+        self._report_task: Optional[asyncio.Task] = None
         self.advisory_service = AdvisoryService()
 
         # Cooldown tracker (symbol -> timestamp) to avoid re-alerting within cooldown window (e.g. 2 hours)
         self._alert_cooldown_tracker: Dict[str, float] = {}
+        # Last alerted price tracker to prevent re-alerting identical setups when price hasn't moved (<2%)
+        self._last_alerted_prices: Dict[str, float] = {}
+        # Track last notified circuit breaker state to avoid broadcast spam
+        self._last_cb_notified_resumes_at: Optional[str] = None
+        # Track last announced daily report date to avoid duplicate daily broadcast
+        self._last_announced_report_date: Optional[str] = None
         # In-memory buffer storing recent broadcasted alerts for UI display and REST API
         self.recent_broadcasted_alerts: List[Dict[str, Any]] = []
 
@@ -83,6 +94,7 @@ class AutonomousTradingWorker:
         self._scan_task = asyncio.create_task(self._run_price_and_plan_monitor_loop())
         self._predict_task = asyncio.create_task(self._run_periodic_prediction_loop())
         self._radar_task = asyncio.create_task(self._run_market_opportunity_radar_loop())
+        self._report_task = asyncio.create_task(self._run_daily_report_evaluation_loop())
 
     def stop(self):
         """Stop worker tasks."""
@@ -93,7 +105,44 @@ class AutonomousTradingWorker:
             self._predict_task.cancel()
         if self._radar_task:
             self._radar_task.cancel()
+        if self._report_task:
+            self._report_task.cancel()
         logger.info("autonomous_trading_worker_stopped")
+
+    async def _run_daily_report_evaluation_loop(self):
+        """Loop 4: Periodically evaluate yesterday's trades (1-day post-mortem), write report & notify."""
+        logger.info("worker_daily_report_loop_active")
+        # Initial delay on boot
+        await asyncio.sleep(15)
+
+        while self._is_running:
+            try:
+                yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+                async with async_session_factory() as session:
+                    report = await daily_report_service.generate_daily_report(session, yesterday)
+                    if report["total_trades"] > 0 and self._last_announced_report_date != yesterday:
+                        self._last_announced_report_date = yesterday
+                        pnl_sign = "+" if report["total_pnl_pct"] >= 0 else ""
+                        tg_msg = (
+                            f"📊 <b>[BÁO CÁO TỔNG KẾT HIỆU SUẤT LỆNH SAU 1 NGÀY: {yesterday}]</b> 📊\n"
+                            f"━━━━━━━━━━━━━━━━━━━━\n"
+                            f"• Tổng số lệnh đã đặt: <b>{report['total_trades']}</b>\n"
+                            f"• Kết quả: 🟢 <b>{report['winning_trades']} Lời</b> | 🔴 <b>{report['losing_trades']} Lỗ</b> | ⏳ <b>{report['pending_trades']} Đang chạy</b>\n"
+                            f"• Tỷ lệ thắng (Win Rate): <b>{report['win_rate_pct']}%</b>\n"
+                            f"• Tổng Lãi/Lỗ ròng: <b>{pnl_sign}{report['total_pnl_pct']:.2f}%</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━━━\n"
+                            f"👉 <i>Đăng nhập Web Dashboard để xem chi tiết từng lệnh và nhận xét mô hình!</i>"
+                        )
+                        await telegram_service.broadcast_alert(tg_msg)
+                        logger.info("worker_daily_report_broadcasted", date=yesterday)
+
+                # Sleep 2 hours before checking again
+                await asyncio.sleep(7200)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("worker_daily_report_error", error=str(exc))
+                await asyncio.sleep(600)
 
     async def _run_price_and_plan_monitor_loop(self):
         """Loop 1: Continuously fetch live market prices and evaluate active/waiting plans."""
@@ -167,6 +216,19 @@ class AutonomousTradingWorker:
         cooldown_seconds = 7200  # 2 hours cooldown per coin to avoid spam
 
         async with async_session_factory() as session:
+            # Check Circuit Breaker gatekeeper before scanning and alerting
+            can_trade, block_reason = await circuit_breaker.can_issue_new_trade(session)
+            if not can_trade:
+                logger.info("circuit_breaker_active_suppressing_opportunity_radar", reason=block_reason)
+                return
+
+            # Check Macro Volatility Storm Sensor (BTC flash crash & red news shield)
+            btc_live = await self._fetch_live_price("BTC/USDT")
+            macro_cond = await macro_sensor.check_macro_market_condition(session, btc_current_price=btc_live)
+            if macro_cond.get("is_storm_active", False):
+                logger.info("macro_storm_sensor_suppressing_opportunity_radar", reason=macro_cond.get("trip_reason"))
+                return
+
             # 1. Scan Top Meme Breakout Tokens
             stmt_meme = select(MemeSocialSignal).where(
                 MemeSocialSignal.is_high_value.is_(True),
@@ -183,12 +245,42 @@ class AutonomousTradingWorker:
                     continue  # Cooldown active
 
                 try:
+                    # 5-Lock Anti-Rug & Honeypot On-Chain Gatekeeper Check
+                    anti_rug = AntiRugSecurityService(session)
+                    audit = await anti_rug.audit_token(
+                        symbol=m.token_symbol,
+                        contract_address=m.contract_address,
+                        network="solana",
+                    )
+                    if not audit.get("is_safe", False):
+                        logger.warning(
+                            "meme_radar_anti_rug_blocked_token",
+                            symbol=m.token_symbol,
+                            score=audit.get("safety_score"),
+                            status=audit.get("status"),
+                            flags=audit.get("risk_flags"),
+                        )
+                        continue
+
                     plan = await self.advisory_service.generate_investment_plan(
                         symbol=m.token_symbol,
                         asset_class="MEME_COIN",
                         contract_address=m.contract_address,
                         session=session,
                     )
+
+                    curr_price = float(plan.get("current_price", 0.0))
+                    # Prevent re-alerting identical setup if price moved less than 2%
+                    last_price = self._last_alerted_prices.get(sym_key)
+                    if last_price and last_price > 0 and curr_price > 0:
+                        delta_pct = abs(curr_price - last_price) / last_price * 100.0
+                        if delta_pct < 2.0:
+                            logger.info(
+                                "opportunity_radar_meme_skipped_price_unchanged",
+                                symbol=m.token_symbol,
+                                delta_pct=delta_pct,
+                            )
+                            continue
 
                     alert_record = {
                         "id": f"alert_meme_{m.id}_{int(now_ts)}",
@@ -214,8 +306,9 @@ class AutonomousTradingWorker:
                     # Upsert to recent in-memory alerts by symbol (modifies existing alert if present)
                     self._upsert_recent_alert(alert_record)
 
-                    # Record cooldown
+                    # Record cooldown & price
                     self._alert_cooldown_tracker[sym_key] = now_ts
+                    self._last_alerted_prices[sym_key] = curr_price
 
                     # Send Telegram Alert
                     price_dec = 8 if plan["current_price"] < 0.001 else 6
@@ -269,6 +362,19 @@ class AutonomousTradingWorker:
                         session=session,
                     )
 
+                    curr_price = float(plan.get("current_price", 0.0))
+                    # Prevent re-alerting identical setup if price moved less than 2%
+                    last_price = self._last_alerted_prices.get(sym_key)
+                    if last_price and last_price > 0 and curr_price > 0:
+                        delta_pct = abs(curr_price - last_price) / last_price * 100.0
+                        if delta_pct < 2.0:
+                            logger.info(
+                                "opportunity_radar_flow_skipped_price_unchanged",
+                                symbol=pair_sym,
+                                delta_pct=delta_pct,
+                            )
+                            continue
+
                     alert_record = {
                         "id": f"alert_flow_{flow.id}_{int(now_ts)}",
                         "symbol": plan["symbol"],
@@ -294,6 +400,7 @@ class AutonomousTradingWorker:
                     self._upsert_recent_alert(alert_record)
 
                     self._alert_cooldown_tracker[sym_key] = now_ts
+                    self._last_alerted_prices[sym_key] = curr_price
                     logger.info("opportunity_radar_flow_captured_dashboard_only", symbol=pair_sym, title=flow.title)
 
                 except Exception as exc:
@@ -311,6 +418,7 @@ class AutonomousTradingWorker:
             if not symbols:
                 return
 
+            has_hit_sl = False
             for sym in symbols:
                 current_price = await self._fetch_live_price(sym)
                 if current_price and current_price > 0:
@@ -319,6 +427,28 @@ class AutonomousTradingWorker:
                     for plan in updated:
                         if plan.status in ["HIT_TP1", "HIT_TP2", "HIT_STOP_LOSS"]:
                             await self._notify_plan_outcome_telegram(plan)
+                            if plan.status == "HIT_STOP_LOSS":
+                                has_hit_sl = True
+
+            # If any plan hit Stop Loss, evaluate market health & trigger circuit breaker alert if tripped
+            if has_hit_sl:
+                try:
+                    health = await circuit_breaker.evaluate_market_health(session)
+                    if health["is_paused"] and health.get("resumes_at") != self._last_cb_notified_resumes_at:
+                        self._last_cb_notified_resumes_at = health.get("resumes_at")
+                        cb_msg = (
+                            f"🚨 <b>[CẢNH BÁO BẢO VỆ TÀI KHOẢN - CIRCUIT BREAKER ĐÃ KÍCH HOẠT]</b> 🛑\n\n"
+                            f"• Lý do: <b>{health['trip_reason']}</b>\n"
+                            f"• Chuỗi thua gần nhất: <b>{health['consecutive_sl']} SL liên tiếp</b> (24h qua: {health['daily_sl_count']} SL)\n"
+                            f"• Tỷ lệ thắng 10 lệnh gần nhất: <b>{health['recent_winrate_pct']}%</b>\n"
+                            f"• Thời gian tạm ngừng mở lệnh: <b>{health['remaining_cooldown_minutes']} phút</b>\n\n"
+                            f"🛡️ <i>Hệ thống tự động chuyển sang chế độ phòng thủ. Sẽ không phát tín hiệu mua mới cho đến khi cooldown kết thúc.</i>\n"
+                            f"👉 <i>Admin có thể kiểm tra qua <code>/cb</code> hoặc gỡ bỏ sớm qua <code>/cb reset</code>.</i>"
+                        )
+                        await telegram_service.broadcast_alert(cb_msg)
+                        logger.warning("circuit_breaker_alert_broadcasted", health=health)
+                except Exception as cb_err:
+                    logger.warning("circuit_breaker_evaluation_failed", error=str(cb_err))
 
     async def _generate_periodic_plans(self):
         """Analyze configured coins and save new predictive plans with expiration."""
@@ -326,6 +456,18 @@ class AutonomousTradingWorker:
         expires_hrs = float(await self._get_worker_setting("worker.plan_expiration_hours", 24.0))
 
         async with async_session_factory() as session:
+            # Check Circuit Breaker gatekeeper before generating periodic plans
+            can_trade, block_reason = await circuit_breaker.can_issue_new_trade(session)
+            if not can_trade:
+                logger.info("circuit_breaker_active_suppressing_periodic_plans", reason=block_reason)
+                return
+
+            # Check Macro Volatility Storm Sensor
+            macro_cond = await macro_sensor.check_macro_market_condition(session)
+            if macro_cond.get("is_storm_active", False):
+                logger.info("macro_storm_sensor_suppressing_periodic_plans", reason=macro_cond.get("trip_reason"))
+                return
+
             service = PlanTrackingService(session=session)
 
             for sym in symbols:
@@ -393,17 +535,17 @@ class AutonomousTradingWorker:
         """Send immediate notification to Telegram Admin when a plan hits TP or SL."""
         try:
             is_win = "HIT_TP" in plan.status
-            emoji = "🎯" if is_win else "🛑"
+            emoji = "🟢" if is_win else "🛑"
             title = "CHỐT LỜI THÀNH CÔNG" if is_win else "CHẠM CẮT LỖ (STOP LOSS)"
             pnl_sign = "+" if plan.realized_pnl_pct >= 0 else ""
 
             msg = (
                 f"{emoji} <strong>[KẾT QUẢ KẾ HOẠCH DỰ BÁO: {plan.plan_code}]</strong> {emoji}\n\n"
                 f"• Cặp giao dịch: <code>{plan.symbol}</code>\n"
-                f"• Trạng thái: <strong>{title} ({plan.status})</strong>\n"
+                f"• Trạng thái: <b>{emoji} {title} ({plan.status})</b>\n"
                 f"• Lãi/Lỗ thực tế: <b>{pnl_sign}{float(plan.realized_pnl_pct):.2f}%</b>\n"
                 f"• Thời gian đầu tư/giữ lệnh: <b>{plan.holding_duration_seconds // 60} phút</b>\n"
-                f"• Đánh giá mô hình: <b>{plan.prediction_result}</b>\n\n"
+                f"• Đánh giá mô hình: <b>{emoji} {plan.prediction_result}</b>\n\n"
                 f"📊 <i>Theo dõi chi tiết báo cáo độ đúng tại Web Dashboard.</i>"
             )
             await telegram_service.broadcast_alert(msg)

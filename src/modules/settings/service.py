@@ -47,6 +47,34 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "category": "risk",
         "description": "Enforce mandatory stop-loss on all trade entries",
     },
+    {
+        "key": "CIRCUIT_BREAKER_MAX_CONSECUTIVE_SL",
+        "value": "3",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Maximum consecutive stoploss hits before activating defensive pause",
+    },
+    {
+        "key": "CIRCUIT_BREAKER_MAX_DAILY_SL_COUNT",
+        "value": "5",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Maximum total stoploss hits in rolling 24 hours before pausing new trades",
+    },
+    {
+        "key": "CIRCUIT_BREAKER_MIN_WINRATE_PCT",
+        "value": "30.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minimum winrate threshold across recent 10 trades before throttling (%)",
+    },
+    {
+        "key": "CIRCUIT_BREAKER_COOLDOWN_HOURS",
+        "value": "4.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Duration to freeze new trade entries when circuit breaker is tripped (hours)",
+    },
 
     # Meme Coin Fund Defaults (Isolated)
     {

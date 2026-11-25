@@ -261,5 +261,111 @@ class MemeSocialSignal(Base, TimestampMixin):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class DailyTradeReport(Base, TimestampMixin):
+    """Daily evaluation and post-mortem report assessing all trades executed 1 day prior."""
+    __tablename__ = "daily_trade_reports"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    report_date: Mapped[str] = mapped_column(String(10), unique=True, nullable=False, index=True)  # YYYY-MM-DD
+    total_trades: Mapped[int] = mapped_column(Integer, default=0)
+    winning_trades: Mapped[int] = mapped_column(Integer, default=0)
+    losing_trades: Mapped[int] = mapped_column(Integer, default=0)
+    pending_trades: Mapped[int] = mapped_column(Integer, default=0)
+    win_rate_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("0.0"))
+    total_pnl_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0.0"))
+    best_trade_symbol: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    best_trade_pnl_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), nullable=True)
+    worst_trade_symbol: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    worst_trade_pnl_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), nullable=True)
+    trade_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON-serialized list of evaluated trade objects
+    ai_summary_critique: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Detailed synthesis & post-mortem review
+    status: Mapped[str] = mapped_column(String(32), default="FINALIZED", index=True)  # FINALIZED | PRELIMINARY
+
+
+class Portfolio(Base, TimestampMixin):
+    """Virtual portfolio managing virtual capital NAV ($10,000 USD default), equity and drawdown."""
+    __tablename__ = "portfolios"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, default="DEFAULT_PAPER")
+    initial_balance_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("10000.0000"))
+    cash_balance_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("10000.0000"))
+    realized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0.0000"))
+    unrealized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0.0000"))
+    total_equity_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("10000.0000"))
+    peak_equity_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("10000.0000"))
+    max_drawdown_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0.0000"))
+    win_trades: Mapped[int] = mapped_column(Integer, default=0)
+    loss_trades: Mapped[int] = mapped_column(Integer, default=0)
+    total_trades: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+
+
+class PaperPosition(Base, TimestampMixin):
+    """Simulated trading position tracking real-time entry, fees, and floating PnL."""
+    __tablename__ = "paper_positions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("portfolios.id"), nullable=False, index=True)
+    plan_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    direction: Mapped[str] = mapped_column(String(16), nullable=False, default="LONG")  # LONG | SHORT
+    quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    current_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    stop_loss_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    take_profit_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    allocated_margin_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), nullable=False)
+    unrealized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0.0000"))
+    unrealized_pnl_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0.0000"))
+    fees_paid_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=Decimal("0.0000"))
+    status: Mapped[str] = mapped_column(String(32), default="OPEN", index=True)  # OPEN | CLOSED_TP | CLOSED_SL | CLOSED_MANUAL
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PaperOrder(Base, TimestampMixin):
+    """Execution order ledger recording simulated fills, slippage, and exchange fees."""
+    __tablename__ = "paper_orders"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("portfolios.id"), nullable=False, index=True)
+    position_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    side: Mapped[str] = mapped_column(String(16), nullable=False)  # BUY | SELL
+    order_type: Mapped[str] = mapped_column(String(32), default="MARKET")  # MARKET | LIMIT | STOP_LOSS
+    price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    slippage_pct: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0.0005"))  # 0.05%
+    executed_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    notional_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), nullable=False)
+    fee_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=Decimal("0.0000"))  # 0.04% Taker / 0.02% Maker
+    status: Mapped[str] = mapped_column(String(32), default="FILLED")  # FILLED | CANCELLED
+    client_order_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    reason: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+
+
+class TokenSecurityAudit(Base, TimestampMixin):
+    """On-chain anti-rug and honeypot security audit for meme/dex tokens."""
+    __tablename__ = "token_security_audits"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    contract_address: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    network: Mapped[str] = mapped_column(String(32), default="solana")
+    is_mint_revoked: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_freeze_disabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    lp_burned_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("100.00"))
+    buy_tax_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("0.00"))
+    sell_tax_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("0.00"))
+    top10_holder_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("15.00"))
+    safety_score: Mapped[int] = mapped_column(Integer, default=100)  # 0 - 100
+    is_honeypot: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(32), default="SAFE", index=True)  # SAFE | WARNING | DANGEROUS | HONEYPOT
+    audit_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+
 
 

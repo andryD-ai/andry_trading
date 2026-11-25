@@ -31,6 +31,8 @@ class TelegramFormatter:
             f"• /watch <code>add &lt;COIN&gt;</code> : Thêm coin vào Watchlist (vd: <code>/watch add SOL/USDT</code>)\n"
             f"• /watch <code>remove &lt;COIN&gt;</code> : Xoá coin khỏi Watchlist\n"
             f"• /analyze <code>&lt;COIN&gt; [TIMEFRAME]</code> : Dự báo kịch bản kép tức thời\n"
+            f"• /cb : Xem trạng thái Circuit Breaker (Bộ ngắt mạch phòng vệ rủi ro)\n"
+            f"• /cb reset : Mở lại giao dịch ngay lập tức (gỡ tạm dừng)\n"
             f"• /status : Kiểm tra tình trạng sức khoẻ hệ thống\n"
             f"• /settings : Xem bảng tham số rủi ro & trade trong DB\n"
             f"• /set <code>&lt;KEY&gt; &lt;VALUE&gt;</code> : Chỉnh sửa tham số DB\n"
@@ -48,6 +50,7 @@ class TelegramFormatter:
         active_watchlist_count: int,
         execution_mode: str,
         uptime_seconds: float,
+        circuit_breaker_info: Optional[Dict[str, Any]] = None,
     ) -> str:
         """System health and operational metrics."""
         hours = int(uptime_seconds // 3600)
@@ -59,12 +62,24 @@ class TelegramFormatter:
         redis_icon = "🟢" if redis_healthy else "🔴"
         pool_icon = "🟢" if key_pool_healthy > 0 else "⚠️"
 
+        cb_line = ""
+        if circuit_breaker_info:
+            is_paused = circuit_breaker_info.get("is_paused", False)
+            cb_icon = "🛑" if is_paused else "🟢"
+            cb_status = (
+                f"PAUSED ({circuit_breaker_info.get('remaining_cooldown_minutes', 0)}m remaining)"
+                if is_paused
+                else f"HEALTHY ({circuit_breaker_info.get('consecutive_sl', 0)} consecutive SL)"
+            )
+            cb_line = f"🛡️ <b>Circuit Breaker Guard:</b> {cb_icon} <code>{cb_status}</code>\n"
+
         return (
             f"📊 <b>TRẠNG THÁI HỆ THỐNG TRADING-WARNING</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"⏱️ <b>Uptime:</b> <code>{uptime_str}</code>\n"
             f"🌍 <b>Environment:</b> <code>{settings.environment.upper()}</code>\n"
             f"🛡️ <b>Execution Safety Mode:</b> <code>{execution_mode}</code>\n"
+            f"{cb_line}"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"💾 <b>PostgreSQL + TimescaleDB:</b> {db_icon} {'ONLINE' if db_healthy else 'OFFLINE'}\n"
             f"⚡ <b>Redis 7 In-Memory Cache:</b> {redis_icon} {'CONNECTED' if redis_healthy else 'DISCONNECTED'}\n"
@@ -72,6 +87,36 @@ class TelegramFormatter:
             f"🎯 <b>Active Coins Watchlist:</b> <code>{active_watchlist_count}</code> pairs\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"<i>Trạng thái hoạt động bình thường và sẵn sàng xử lý tín hiệu.</i>"
+        )
+
+    @classmethod
+    def format_circuit_breaker_report(cls, health: Dict[str, Any]) -> str:
+        """Format detailed Circuit Breaker market health status report."""
+        is_paused = health.get("is_paused", False)
+        status_icon = "🛑 <b>ĐANG TẠM NGƯNG (PAUSED)</b>" if is_paused else "🟢 <b>HOẠT ĐỘNG BÌNH THƯỜNG (HEALTHY)</b>"
+
+        reason_block = ""
+        if is_paused:
+            reason_block = (
+                f"⚠️ <b>LÝ DO KÍCH HOẠT:</b>\n"
+                f"• {health.get('trip_reason') or 'Thị trường quá rủi ro'}\n"
+                f"• Thời gian ngưng còn lại: <b>{health.get('remaining_cooldown_minutes', 0)} phút</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+            )
+
+        return (
+            f"🛡️ <b>BÁO CÁO BỘ NGẮT MẠCH BẢO VỆ (CIRCUIT BREAKER)</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"Trạng thái: {status_icon}\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"{reason_block}"
+            f"📊 <b>CHỈ SỐ THỰC TẾ GẦN ĐÂY:</b>\n"
+            f"• Chuỗi thua liên tiếp: <b>{health.get('consecutive_sl', 0)} / {health.get('max_consecutive_sl', 3)} SL</b>\n"
+            f"• Số lệnh Stop Loss (24h): <b>{health.get('daily_sl_count', 0)} / {health.get('max_daily_sl', 5)} SL</b>\n"
+            f"• Tỷ lệ thắng (10 lệnh gần nhất): <b>{health.get('recent_winrate_pct', 100.0)}%</b> (Ngưỡng an toàn: &gt;={health.get('min_winrate_pct', 30.0)}%)\n"
+            f"• Số lệnh đã phân tích đánh giá: <b>{health.get('sample_size', 0)} lệnh</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"💡 <i>Gõ <code>/cb reset</code> để mở lại giao dịch ngay lập tức nếu muốn can thiệp thủ công.</i>"
         )
 
     @classmethod
@@ -170,6 +215,42 @@ class TelegramFormatter:
         else:
             action_text = cls.escape(str(action_raw))
 
+        primary_dir = analysis.get("primary_direction") or ("BEARISH" if "BEARISH" in str(regime).upper() or rsi < 45 else "BULLISH")
+
+        if primary_dir.upper() == "BEARISH":
+            d_prob = float(bearish.get("probability", 0.68)) * 100.0
+            d_entry_low = float(bearish.get("entry_low") or (current_price * 1.005))
+            d_entry_high = float(bearish.get("entry_high") or (current_price * 1.025))
+            d_tp1 = float(bearish.get("target_tp1") or (current_price * 0.965))
+            d_tp2 = bearish.get("target_tp2") or (current_price * 0.935)
+            d_tp2_str = f"${float(d_tp2):,.2f}" if d_tp2 else "N/A"
+            d_thesis = cls.escape(str(bearish.get("short_thesis") or "Cấu trúc giá suy yếu, áp lực bán chi phối; canh Short khi giá hồi về kháng cự hoặc đứng ngoài bảo toàn vốn."))
+
+            return (
+                f"🚨 <b>CẢNH BÁO TÍN HIỆU & DỰ BÁO XU HƯỚNG: ĐI XUỐNG (BEARISH / DOWNTREND)</b>{adv_tag}\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🪙 <b>Coin:</b> <code>{symbol}</code> | ⏱️ <b>Khung:</b> <code>{timeframe}</code>\n"
+                f"💵 <b>Giá Hiện Tại:</b> <b>${current_price:,.2f}</b>\n"
+                f"📈 <b>Regime:</b> <code>{regime}</code> | RSI14: <code>{rsi:.1f}</code> | Vol Spike: <code>{vol_spike:.2f}x</code>\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n\n"
+                f"🔴 <b>PHƯƠNG ÁN CHÍNH: DỰ BÁO GIÁ XUỐNG (BEARISH / SHORT) - Xác suất: {d_prob:.0f}%</b>\n"
+                f"• <b>Vùng Canh Bán / Short:</b> ${d_entry_low:,.2f} - ${d_entry_high:,.2f}\n"
+                f"• <b>Mục tiêu chốt lời xuống (TP1):</b> ${d_tp1:,.2f}\n"
+                f"• <b>Mục tiêu chốt lời mở rộng (TP2):</b> {d_tp2_str}\n"
+                f"• <b>Dừng Lỗ Bảo Vệ Vốn (SL):</b> <b>${sl:,.2f}</b>\n"
+                f"• <b>Risk / Reward:</b> 1 : <b>{rr:.2f}</b>\n"
+                f"• <b>Luận Điểm Giảm:</b> {d_thesis}\n\n"
+                f"🟢 <b>PHƯƠNG ÁN PHỤ: KỊCH BẢN ĐẢO CHIỀU TĂNG (BULLISH) - Xác suất: {prob:.0f}%</b>\n"
+                f"• <b>Vùng Kháng Cự Cần Bứt Phá:</b> ${entry_high:,.2f}\n"
+                f"• <b>Mục Tiêu Kỳ Vọng:</b> ${tp1:,.2f}\n\n"
+                f"⚠️ <b>NGUYÊN TẮC:</b> Trend đang DOWN - KHÔNG ÉP VÀO LỆNH MUA (LONG) ĐỂ BẮT ĐÁY!\n"
+                f"Ưu tiên <b>ĐỨNG NGOÀI BẢO TOÀN VỐN</b> hoặc chỉ mở lệnh Short tại kháng cự nếu giao dịch phái sinh.\n\n"
+                f"💡 <b>LỜI KHUYÊN HÀNH ĐỘNG:</b>\n"
+                f"{action_text}\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"<i>Vui lòng chọn quyết định phù hợp bên dưới (Hiệu lực 10 phút):</i>"
+            )
+
         return (
             f"🚨 <b>CẢNH BÁO TÍN HIỆU & DỰ BÁO KỊCH BẢN KÉP</b>{adv_tag}\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
@@ -195,9 +276,41 @@ class TelegramFormatter:
         )
 
     @classmethod
-    def create_advisory_keyboard(cls, symbol: str, advisory_id: int | str) -> Dict[str, Any]:
+    def create_advisory_keyboard(cls, symbol: str, advisory_id: int | str, direction: str = "BULLISH") -> Dict[str, Any]:
         """Generate interactive Inline Keyboard for user trade decision."""
         clean_sym = symbol.replace("/", "_")
+        if direction.upper() == "BEARISH":
+            return {
+                "inline_keyboard": [
+                    [
+                        {
+                            "text": "🛡️ ĐỨNG NGOÀI (BẢO TOÀN VỐN)",
+                            "callback_data": f"adv_standby_{advisory_id}",
+                        },
+                        {
+                            "text": "🔴 DUYỆT LỆNH SHORT",
+                            "callback_data": f"adv_app_{advisory_id}",
+                        },
+                    ],
+                    [
+                        {
+                            "text": "❌ TỪ CHỐI / BỎ QUA",
+                            "callback_data": f"adv_rej_{advisory_id}",
+                        },
+                        {
+                            "text": "🔄 Phân Tích Lại",
+                            "callback_data": f"adv_rec_{clean_sym}",
+                        },
+                    ],
+                    [
+                        {
+                            "text": "📋 Xem Watchlist",
+                            "callback_data": "menu_watchlist",
+                        },
+                    ],
+                ]
+            }
+
         return {
             "inline_keyboard": [
                 [

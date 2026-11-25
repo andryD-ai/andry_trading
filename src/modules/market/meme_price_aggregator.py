@@ -16,6 +16,9 @@ from src.modules.scraper.contract_extractor import extract_contract_address
 
 logger = get_logger("meme_price_aggregator")
 
+_quote_cache: Dict[str, Any] = {}
+_QUOTE_CACHE_TTL = 15.0  # seconds
+
 
 class MemePriceAggregator:
     """Aggregates real-time price, 24h change, volume, and liquidity from OKX and DexScreener."""
@@ -33,6 +36,16 @@ class MemePriceAggregator:
         if not clean_query:
             return None
 
+        # Check in-memory fast TTL cache
+        import time
+        now = time.time()
+        if clean_query in _quote_cache:
+            ts, cached_quote = _quote_cache[clean_query]
+            if (now - ts) < _QUOTE_CACHE_TTL:
+                return cached_quote
+
+        quote: Optional[Dict[str, Any]] = None
+
         # Check if query is a Contract Address (Solana Base58 or EVM 0x)
         ca_info = extract_contract_address(clean_query)
         if ca_info or len(clean_query) >= 32:
@@ -41,23 +54,28 @@ class MemePriceAggregator:
             # Query DexScreener by Token CA
             dex_quote = await self._fetch_dexscreener_by_ca(contract_addr, network_hint)
             if dex_quote:
-                return dex_quote
+                quote = dex_quote
 
-        # Otherwise treat as Symbol (e.g. WIF, DOGE, PEPE, PNUT)
-        norm_sym = clean_query.upper().replace("/USDT", "").replace("-USDT", "").replace("$", "")
+        if not quote:
+            # Otherwise treat as Symbol (e.g. WIF, DOGE, PEPE, PNUT)
+            norm_sym = clean_query.upper().replace("/USDT", "").replace("-USDT", "").replace("$", "")
 
-        # 1. Try OKX Spot Market API first (top meme exchange)
-        okx_quote = await self._fetch_okx_ticker(norm_sym)
-        if okx_quote:
-            return okx_quote
+            # 1. Try OKX Spot Market API first (top meme exchange)
+            okx_quote = await self._fetch_okx_ticker(norm_sym)
+            if okx_quote:
+                quote = okx_quote
+            else:
+                # 2. Try DexScreener Search (finds top on-chain pair on Raydium/Uniswap)
+                dex_search_quote = await self._fetch_dexscreener_search(norm_sym)
+                if dex_search_quote:
+                    quote = dex_search_quote
+                else:
+                    # 3. Fallback synthesized realistic quote
+                    quote = self._generate_fallback_quote(norm_sym)
 
-        # 2. Try DexScreener Search (finds top on-chain pair on Raydium/Uniswap)
-        dex_search_quote = await self._fetch_dexscreener_search(norm_sym)
-        if dex_search_quote:
-            return dex_search_quote
-
-        # 3. Fallback synthesized realistic quote
-        return self._generate_fallback_quote(norm_sym)
+        if quote:
+            _quote_cache[clean_query] = (now, quote)
+        return quote
 
     async def _fetch_okx_ticker(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Query OKX Spot Market API for token ticker."""

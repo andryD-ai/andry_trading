@@ -26,6 +26,12 @@ class DownsideRisks(BaseModel):
     mandatory_stop_loss: float
     worst_case_drawdown_pct: float
     key_risk_factors: List[str]
+    entry_low: Optional[float] = None
+    entry_high: Optional[float] = None
+    target_tp1: Optional[float] = None
+    target_tp2: Optional[float] = None
+    risk_reward_ratio: float = 2.0
+    short_thesis: Optional[str] = None
 
 class ActionableAdvice(BaseModel):
     unpositioned_trader: str
@@ -124,8 +130,12 @@ Recent Headlines:
 {news_block}
 
 CRITICAL TRADING AND GEOMETRY RULES:
-1. MARKET REGIME AWARENESS:
-   - If market is BEARISH (price below EMAs, RSI < 45, or negative catalysts), prioritize BEARISH risk assessment / Short setups. Do NOT force a blind long into a falling knife.
+1. MARKET REGIME AND DIRECTION AWARENESS:
+   - If market is BEARISH or in a DOWNTREND (price below EMAs, RSI < 45, or negative catalysts):
+     * primary_direction MUST be "BEARISH".
+     * In the "bearish" object, provide downward take profit targets (target_tp1 < current price, target_tp2 < target_tp1). Chốt lời giá xuống!
+     * Mandatory Stop Loss MUST be safely placed ABOVE resistance (mandatory_stop_loss > current price).
+     * TUYỆT ĐỐI KHÔNG ÉP VÀO LỆNH MUA (LONG) KHI TREND ĐANG DOWN! In "advice", strictly instruct unpositioned traders to STAND ASIDE (đứng ngoài bảo toàn vốn) or execute a Short setup only if experienced in derivatives.
    - If market is BULLISH (price above EMAs, healthy RSI > 50), formulate a structured Bullish trade.
 2. ENTRY DISCOUNTS:
    - NEVER place Entry at current market peak. Entry must be at a pullback discount with breathing room.
@@ -147,6 +157,12 @@ Produce a rigorous DUAL-SCENARIO assessment strictly adhering to this JSON struc
   }},
   "bearish": {{
     "probability": {0.70 if is_bearish else 0.35},
+    "entry_low": {round(p + atr * 0.4, 4)},
+    "entry_high": {round(p + atr * 1.2, 4)},
+    "target_tp1": {round(p - atr * 2.2, 4)},
+    "target_tp2": {round(p - atr * 4.0, 4)},
+    "risk_reward_ratio": 2.2,
+    "short_thesis": "Chiến lược canh Short khi giá hồi về kháng cự hoặc đứng ngoài bảo toàn vốn",
     "invalidation_price": {round(p + atr * 3.0, 4) if is_bearish else round(p - atr * 2.0, 4)},
     "mandatory_stop_loss": {round(p + atr * 2.5, 4) if is_bearish else round(p - atr * 2.5, 4)},
     "worst_case_drawdown_pct": -{round((atr * 2.5 / (p or 1.0)) * 100, 2)},
@@ -203,14 +219,34 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             stop_loss = round(p - atr * 2.5, 4)
             inval_p = round(p - atr * 3.0, 4)
             thesis = f"Technical pullback into EMA support expected to resume uptrend in {regime} mode."
+            short_entry_low = round(p + atr * 0.5, 4)
+            short_entry_high = round(p + atr * 1.5, 4)
+            short_tp1 = round(p - atr * 2.0, 4)
+            short_tp2 = round(p - atr * 3.5, 4)
+            short_sl = round(p + atr * 2.5, 4)
+            short_thesis = "Phòng vệ khi giá suy yếu mất dải hỗ trợ EMA"
+            unpos_adv = f"Rải lệnh gom dần trong vùng hỗ trợ ${entry_low} - ${entry_high}; tránh fomo mua đuổi."
+            pos_adv = f"Tiếp tục nắm giữ theo xu hướng, dời Stop Loss lên ${stop_loss} để bảo vệ vị thế."
         else:
-            entry_low = round(p - atr * 2.0, 4)
-            entry_high = round(p - atr * 1.0, 4)
-            tp1 = round(p + atr * 2.0, 4)
-            tp2 = round(p + atr * 3.5, 4)
-            stop_loss = round(p + atr * 2.5, 4)
+            # DOWNTREND / BEARISH: Chốt lời xuống thấp hơn giá hiện tại, SL đặt trên kháng cự, KHÔNG ép mua
+            short_entry_low = round(p + atr * 0.3, 4)
+            short_entry_high = round(p + atr * 1.0, 4)
+            short_tp1 = round(p - atr * 2.2, 4)  # Chốt lời xuống thấp hơn giá hiện tại
+            short_tp2 = round(p - atr * 4.0, 4)  # Chốt lời xuống sâu hơn
+            short_sl = round(p + atr * 2.5, 4)   # Cắt lỗ trên kháng cự
             inval_p = round(p + atr * 3.0, 4)
-            thesis = f"Market in defensive {regime} mode. Extreme patience required; avoid chasing and await deep liquidity absorption."
+            short_thesis = f"Cấu trúc giá suy yếu rõ rệt ({regime}). Áp lực bán chi phối; canh Short khi giá hồi về kháng cự hoặc đứng ngoài bảo toàn vốn."
+
+            # Phương án phụ (Counter-trend Long) chỉ để theo dõi nhịp hồi quá bán
+            entry_low = round(p - atr * 2.5, 4)
+            entry_high = round(p - atr * 1.5, 4)
+            tp1 = round(p - atr * 0.2, 4)
+            tp2 = round(p + atr * 1.0, 4)
+            stop_loss = round(p - atr * 3.5, 4)
+            thesis = f"Kịch bản hồi phục kỹ thuật tạm thời từ vùng quá bán, rủi ro cao trong xu hướng giảm."
+
+            unpos_adv = f"Trend đang DOWN ({regime}) - KHÔNG ÉP VÀO LỆNH MUA! Ưu tiên ĐỨNG NGOÀI BẢO TOÀN VỐN (Stand-Aside) hoặc chỉ mở Short quanh ${short_entry_low} - ${short_entry_high} nếu giao dịch phái sinh."
+            pos_adv = f"Đang có hàng Long: Khuyến nghị hạ tỷ trọng hoặc đóng vị thế để bảo toàn vốn khi giá chạm kháng cự ${short_entry_low}. Nếu mở Short, tuân thủ SL tại ${short_sl}."
 
         return DualScenarioResult(
             symbol=symbol,
@@ -229,16 +265,22 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             bearish=DownsideRisks(
                 probability=bear_prob,
                 invalidation_price=inval_p,
-                mandatory_stop_loss=stop_loss,
+                mandatory_stop_loss=short_sl if not is_bull else stop_loss,
                 worst_case_drawdown_pct=-round((atr * 2.5 / (p or 1.0)) * 100, 2),
                 key_risk_factors=[
                     "Price break below rolling dynamic support",
                     "Volatility contraction preceding sharp market shakeout",
                 ],
+                entry_low=short_entry_low,
+                entry_high=short_entry_high,
+                target_tp1=short_tp1,
+                target_tp2=short_tp2,
+                risk_reward_ratio=2.2,
+                short_thesis=short_thesis,
             ),
             advice=ActionableAdvice(
-                unpositioned_trader=f"Place limit orders between {entry_low} and {entry_high}; avoid market chasing.",
-                positioned_trader=f"Keep stop loss at {stop_loss} with safe ATR breathing room to prevent wick sweeps.",
+                unpositioned_trader=unpos_adv,
+                positioned_trader=pos_adv,
             ),
             reasoning=ThreePillarReasoning(
                 technical_reason=tech_reason,
