@@ -131,6 +131,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleDOM" checked onchange="toggleDOMLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-indigo-400 font-semibold hover:text-indigo-300">📶 Biểu Đồ DOM (Depth of Market)</span>
+      </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleHeatmap" checked onchange="toggleHeatmapLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-rose-400 font-semibold hover:text-rose-300">🔥 Liquidity Heatmap</span>
+      </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="togglePlans" checked onchange="togglePlansOverlay(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
         <span class="text-amber-400 font-bold hover:text-amber-300">🎯 Minh Họa Kế Hoạch (Plan Overlays)</span>
       </label>
@@ -239,7 +249,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
 
       <!-- 3. RECENT TRADES STREAM -->
-      <div id="tradesCard" class="bg-panelDark border border-borderDark rounded-lg p-3 flex-1 flex flex-col min-h-[220px]">
+      <div id="tradesCard" class="bg-panelDark border border-borderDark rounded-lg p-3 flex flex-col min-h-[180px]">
         <div class="flex items-center justify-between mb-2">
           <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
             <i data-lucide="zap" class="w-3.5 h-3.5 text-yellow-400"></i>
@@ -251,7 +261,55 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div class="text-slate-400 font-semibold mb-1 flex justify-between border-b border-borderDark pb-1">
             <span>Thời gian</span><span>Giá</span><span>Khối lượng</span>
           </div>
-          <div id="tradesList" class="space-y-1 overflow-y-auto max-h-[160px]">
+          <div id="tradesList" class="space-y-1 overflow-y-auto max-h-[130px]">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. DOM (DEPTH OF MARKET) LADDER CARD -->
+      <div id="domCard" class="bg-panelDark border border-borderDark rounded-lg p-3 flex flex-col min-h-[260px]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 text-indigo-400"></i>
+            <span>DOM LADDER (DEPTH OF MARKET)</span>
+          </span>
+          <span id="domSpreadBadge" class="badge-pill bg-slate-800 text-indigo-300 border border-slate-700">Spread: --</span>
+        </div>
+        <div class="text-[11px] font-mono flex-1 flex flex-col justify-between overflow-hidden">
+          <div class="text-slate-400 font-semibold mb-1 flex justify-between border-b border-borderDark pb-1">
+            <span>Giá (USD)</span><span>Khối Lượng / Độ Sâu Tích Lũy</span>
+          </div>
+          <!-- Asks Ladder (Red) -->
+          <div id="domAsksList" class="space-y-1 overflow-hidden flex flex-col-reverse justify-end max-h-[110px]">
+            <!-- Rendered via JS -->
+          </div>
+          <!-- Mid Price Divider -->
+          <div class="my-1.5 py-1 px-2 bg-slate-900/90 rounded border border-indigo-900/60 flex items-center justify-between text-xs">
+            <span class="text-slate-400 font-medium">Mid Market:</span>
+            <span id="domMidPrice" class="font-bold text-indigo-400 font-mono">$0.00</span>
+          </div>
+          <!-- Bids Ladder (Green) -->
+          <div id="domBidsList" class="space-y-1 overflow-hidden flex flex-col max-h-[110px]">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. LIQUIDITY HEATMAP CARD -->
+      <div id="heatmapCard" class="bg-panelDark border border-borderDark rounded-lg p-3 flex flex-col min-h-[260px]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="flame" class="w-3.5 h-3.5 text-rose-500"></i>
+            <span>LIQUIDITY HEATMAP (BẢN ĐỒ THANH KHOẢN)</span>
+          </span>
+          <span id="heatmapClusterCount" class="badge-pill bg-rose-950 text-rose-300 border border-rose-800">-- Cụm lớn</span>
+        </div>
+        <div class="text-[11px] font-mono flex-1 overflow-hidden">
+          <div class="text-slate-400 font-semibold mb-1 flex justify-between border-b border-borderDark pb-1">
+            <span>Mức Giá (±%)</span><span>Thanh Khoản / Vị Thế</span>
+          </div>
+          <div id="heatmapBandsList" class="space-y-1 overflow-y-auto max-h-[200px]">
             <!-- Rendered via JS -->
           </div>
         </div>
@@ -351,12 +409,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       await loadOrderbook();
       await loadRecentTrades();
       await loadSentiment();
+      await loadDOM();
+      await loadHeatmap();
       await loadPlans();
 
       // Periodic auto-refreshes
       setInterval(loadMarketData, 5000);
       setInterval(loadOrderbook, 4000);
       setInterval(loadRecentTrades, 3000);
+      setInterval(loadDOM, 4000);
+      setInterval(loadHeatmap, 10000);
       setInterval(loadSentiment, 30000);
     });
 
@@ -492,6 +554,85 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         document.getElementById('fngProgressBar').style.width = `${data.value}%`;
       } catch (err) {
         console.error('loadSentiment error', err);
+      }
+    }
+
+    async function loadDOM() {
+      if (!document.getElementById('toggleDOM').checked) return;
+      try {
+        const resp = await fetch(`/api/v1/market/dom?symbol=${encodeURIComponent(currentSymbol)}&depth_levels=8`);
+        const data = await resp.json();
+        
+        document.getElementById('domSpreadBadge').innerText = `Spread: $${data.spread} (${data.spread_pct}%)`;
+        const mid = ((data.best_bid + data.best_ask) / 2).toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('domMidPrice').innerText = `$${mid}`;
+
+        // Render Asks (Sell Ladder)
+        const asksEl = document.getElementById('domAsksList');
+        asksEl.innerHTML = (data.asks_ladder || []).map(a => `
+          <div class="relative flex items-center justify-between px-1.5 py-0.5 rounded text-bearRed bg-rose-950/20 hover:bg-rose-950/40">
+            <div class="absolute right-0 top-0 bottom-0 bg-bearRed/20 rounded-r" style="width: ${a.pct}%"></div>
+            <span class="z-10 font-semibold flex items-center gap-1">
+              ${a.is_whale_wall ? '<span class="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1 rounded">WHALE</span>' : ''}
+              <span>${a.price.toLocaleString()}</span>
+            </span>
+            <span class="z-10 text-slate-300">${a.size} <span class="text-slate-500 text-[10px]">(${a.total})</span></span>
+          </div>
+        `).join('');
+
+        // Render Bids (Buy Ladder)
+        const bidsEl = document.getElementById('domBidsList');
+        bidsEl.innerHTML = (data.bids_ladder || []).map(b => `
+          <div class="relative flex items-center justify-between px-1.5 py-0.5 rounded text-bullGreen bg-emerald-950/20 hover:bg-emerald-950/40">
+            <div class="absolute right-0 top-0 bottom-0 bg-bullGreen/20 rounded-r" style="width: ${b.pct}%"></div>
+            <span class="z-10 font-semibold flex items-center gap-1">
+              ${b.is_whale_wall ? '<span class="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1 rounded">WHALE</span>' : ''}
+              <span>${b.price.toLocaleString()}</span>
+            </span>
+            <span class="z-10 text-slate-300">${b.size} <span class="text-slate-500 text-[10px]">(${b.total})</span></span>
+          </div>
+        `).join('');
+      } catch (err) {
+        console.error('loadDOM error', err);
+      }
+    }
+
+    async function loadHeatmap() {
+      if (!document.getElementById('toggleHeatmap').checked) return;
+      try {
+        const resp = await fetch(`/api/v1/market/liquidity_heatmap?symbol=${encodeURIComponent(currentSymbol)}&range_pct=4.0`);
+        const data = await resp.json();
+        
+        const clusterCount = (data.high_liquidity_clusters || []).length;
+        document.getElementById('heatmapClusterCount').innerText = `${clusterCount} Cụm Thanh Khoản Lớn`;
+
+        const container = document.getElementById('heatmapBandsList');
+        container.innerHTML = (data.bands || []).map(b => {
+          const isPos = b.delta_pct > 0;
+          const sign = isPos ? '+' : '';
+          const deltaStr = `${sign}${b.delta_pct}%`;
+          const poolTypeBadge = b.pool_type === 'SHORT_LIQUIDATION_POOL' ? '<span class="text-[9px] text-orange-400 font-bold">SHORT LIQ</span>' :
+                                b.pool_type === 'LONG_LIQUIDATION_POOL' ? '<span class="text-[9px] text-teal-400 font-bold">LONG LIQ</span>' :
+                                b.pool_type === 'RESISTANCE_WALL' ? '<span class="text-[9px] text-rose-400 font-bold">CẢN BÁN</span>' :
+                                b.pool_type === 'SUPPORT_WALL' ? '<span class="text-[9px] text-emerald-400 font-bold">HỖ TRỢ</span>' :
+                                '<span class="text-[9px] text-indigo-400 font-bold">ATM</span>';
+          return `
+            <div class="relative flex items-center justify-between px-1.5 py-1 rounded bg-slate-900 border border-slate-800 hover:border-slate-700">
+              <div class="absolute left-0 top-0 bottom-0 opacity-25 rounded-l transition-all" style="width: ${b.intensity_pct}%; background-color: ${b.heat_color}"></div>
+              <div class="z-10 flex items-center space-x-2">
+                <span class="font-bold text-white">${b.price.toLocaleString()}</span>
+                <span class="text-[10px] text-slate-400">(${deltaStr})</span>
+                ${poolTypeBadge}
+              </div>
+              <div class="z-10 flex items-center space-x-1.5">
+                <span class="font-semibold text-slate-200">$${b.liquidity_m_usd}M</span>
+                <span class="text-[10px] font-mono px-1 py-0.5 rounded" style="color: ${b.heat_color}; background-color: ${b.heat_color}22">${b.intensity_pct}%</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('loadHeatmap error', err);
       }
     }
 
@@ -642,6 +783,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('tradesCard').style.display = show ? 'flex' : 'none';
     }
 
+    function toggleDOMLayer(show) {
+      document.getElementById('domCard').style.display = show ? 'flex' : 'none';
+      if (show) loadDOM();
+    }
+
+    function toggleHeatmapLayer(show) {
+      document.getElementById('heatmapCard').style.display = show ? 'flex' : 'none';
+      if (show) loadHeatmap();
+    }
+
     function togglePlansOverlay(show) {
       if (!show) {
         clearPlanOverlay();
@@ -654,6 +805,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       loadMarketData();
       loadOrderbook();
       loadRecentTrades();
+      loadDOM();
+      loadHeatmap();
       loadPlans();
     }
 
