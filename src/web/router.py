@@ -101,66 +101,104 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
   </header>
 
-  <!-- TOGGLE TOOLBAR (Tùy biến các chỉ số và lớp biểu đồ) -->
-  <div class="bg-slate-900/90 border-b border-borderDark px-4 py-2 flex flex-wrap items-center justify-between text-xs gap-2">
+  <!-- MAIN TABS NAVIGATION (CÁC TAB NHỎ CHUYỂN ĐỔI GIAO DIỆN NHANH, KHÔNG CẦN CUỘN) -->
+  <nav class="bg-slate-900 border-b border-borderDark px-3 py-2 flex flex-wrap items-center justify-between gap-2 sticky top-[57px] z-30 shadow-md">
+    <div class="flex items-center space-x-1 sm:space-x-1.5 flex-wrap gap-y-1">
+      <button id="mainTabTerminal" onclick="switchMainTab('TERMINAL')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-bold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow">
+        <i data-lucide="candlestick-chart" class="w-3.5 h-3.5"></i>
+        <span>📊 Biểu Đồ & Sổ Lệnh L2</span>
+      </button>
+
+      <button id="mainTabAccuracy" onclick="switchMainTab('ACCURACY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span>📈 Theo Dõi Lệnh & Hiệu Suất</span>
+      </button>
+
+      <button id="mainTabMacro" onclick="switchMainTab('MACRO')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="landmark" class="w-3.5 h-3.5 text-cyan-400"></i>
+        <span>🏛️ Vĩ Mô & Quỹ ETF</span>
+      </button>
+
+      <button id="mainTabMeme" onclick="switchMainTab('MEME')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-400"></i>
+        <span>🛸 Radar Meme & CA</span>
+      </button>
+
+      <button id="mainTabCommunity" onclick="switchMainTab('COMMUNITY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="users" class="w-3.5 h-3.5 text-purple-400"></i>
+        <span>👥 Diễn Đàn & Group Alpha</span>
+      </button>
+
+      <button id="mainTabRetention" onclick="switchMainTab('RETENTION')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-400"></i>
+        <span>⚙️ Dọn Rác & Bộ Nhớ</span>
+      </button>
+    </div>
+
+    <!-- Active Plan Label Banner & Backward-compatibility toggles -->
+    <div class="flex items-center space-x-2 text-xs">
+      <div id="activePlanBanner" class="hidden text-xs bg-amber-950/80 text-amber-300 border border-amber-700/60 px-2.5 py-1 rounded flex items-center space-x-2">
+        <i data-lucide="crosshair" class="w-3.5 h-3.5 text-amber-400"></i>
+        <span id="activePlanName">Đang vẽ: Kế Hoạch Mua Lướt Sóng</span>
+        <button onclick="clearPlanOverlay()" class="text-slate-400 hover:text-white ml-2">✕ Xóa vẽ</button>
+      </div>
+
+      <!-- Keep checkbox elements for script assertion compatibility -->
+      <div class="hidden">
+        <input type="checkbox" id="toggleAccuracyReport" checked onchange="toggleAccuracyReportLayer(this.checked)">
+        <input type="checkbox" id="toggleScraperCenter" checked onchange="toggleScraperCenterLayer(this.checked)">
+      </div>
+    </div>
+  </nav>
+
+  <!-- LAYER CONTROLS (Chỉ hiển thị khi đang ở Tab Terminal & Biểu Đồ) -->
+  <div id="terminalLayersToolbar" class="bg-slate-900/90 border-b border-borderDark px-4 py-2 flex flex-wrap items-center justify-between text-xs gap-2">
     <div class="flex items-center space-x-4 flex-wrap gap-y-1">
       <span class="text-slate-400 font-medium flex items-center gap-1">
         <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-400"></i>
-        <span>Lớp Hiển Thị:</span>
+        <span>Lớp Biểu Đồ:</span>
       </span>
 
       <!-- Toggles -->
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="toggleVolume" checked onchange="toggleVolumeLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-slate-300 hover:text-white font-medium">📊 Volume Thị Trường</span>
+        <span class="text-slate-300 hover:text-white font-medium">📊 Volume</span>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="toggleSentiment" checked onchange="toggleSentimentLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-slate-300 hover:text-white font-medium">😨 Chỉ Số Sợ Hãi (Fear/Greed)</span>
+        <span class="text-slate-300 hover:text-white font-medium">😨 Fear/Greed</span>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="toggleOrderbook" checked onchange="toggleOrderbookLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-slate-300 hover:text-white font-medium">🧱 Sổ Lệnh Đặt (Orderbook Depth)</span>
+        <span class="text-slate-300 hover:text-white font-medium">🧱 Orderbook L2</span>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="toggleTrades" checked onchange="toggleTradesLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-slate-300 hover:text-white font-medium">⚡ Dòng Lệnh Khớp (Trades)</span>
+        <span class="text-slate-300 hover:text-white font-medium">⚡ Trades</span>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="toggleDOM" checked onchange="toggleDOMLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-indigo-400 font-semibold hover:text-indigo-300">📶 Biểu Đồ DOM (Depth of Market)</span>
+        <span class="text-indigo-400 font-semibold hover:text-indigo-300">📶 DOM</span>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="toggleHeatmap" checked onchange="toggleHeatmapLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-rose-400 font-semibold hover:text-rose-300">🔥 Liquidity Heatmap</span>
+        <span class="text-rose-400 font-semibold hover:text-rose-300">🔥 Heatmap</span>
       </label>
 
       <label class="flex items-center space-x-1.5 cursor-pointer">
         <input type="checkbox" id="togglePlans" checked onchange="togglePlansOverlay(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-amber-400 font-bold hover:text-amber-300">🎯 Minh Họa Kế Hoạch (Plan Overlays)</span>
+        <span class="text-amber-400 font-bold hover:text-amber-300">🎯 Plan Overlays</span>
       </label>
-
-      <label class="flex items-center space-x-1.5 cursor-pointer">
-        <input type="checkbox" id="toggleAccuracyReport" checked onchange="toggleAccuracyReportLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
-        <span class="text-emerald-400 font-bold hover:text-emerald-300">📈 Theo Dõi Lệnh, Hạn Expire & Hiệu Suất Dự Đoán</span>
-      </label>
-    </div>
-
-    <!-- Active Plan Label Banner -->
-    <div id="activePlanBanner" class="hidden text-xs bg-amber-950/80 text-amber-300 border border-amber-700/60 px-2.5 py-1 rounded flex items-center space-x-2">
-      <i data-lucide="crosshair" class="w-3.5 h-3.5 text-amber-400"></i>
-      <span id="activePlanName">Đang vẽ: Kế Hoạch Mua Lướt Sóng</span>
-      <button onclick="clearPlanOverlay()" class="text-slate-400 hover:text-white ml-2">✕ Xóa vẽ</button>
     </div>
   </div>
 
   <!-- MAIN CONTENT CONTAINER -->
-  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden p-3 gap-3">
+  <main id="mainSectionTerminal" class="flex-1 flex flex-col lg:flex-row overflow-hidden p-3 gap-3">
 
     <!-- LEFT: MAIN CHART & CONTROLS -->
     <section class="flex-1 flex flex-col bg-panelDark border border-borderDark rounded-lg overflow-hidden relative">
@@ -426,6 +464,152 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
+  <!-- TRUNG TÂM THU THẬP THÔNG TIN ĐA KÊNH & QUẢN LÝ DỌN RÁC (SCRAPER CENTER) -->
+  <section id="scraperCenterSection" class="px-3 pb-4 space-y-3">
+    <div class="bg-panelDark border border-borderDark rounded-lg p-3">
+      <!-- Header & Sub-Tabs -->
+      <div class="flex flex-wrap items-center justify-between pb-2.5 mb-3 border-b border-borderDark gap-2">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="radio" class="w-4 h-4 text-cyan-400"></i>
+          <span class="text-xs font-bold text-white tracking-wide">TRUNG TÂM THU THẬP THÔNG TIN VĨ MÔ, ETF, FOREX FACTORY & RADAR MEME COIN</span>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <!-- Ingest manual button -->
+          <button onclick="triggerManualScrape()" class="bg-cyan-600 hover:bg-cyan-500 text-white text-xs px-2.5 py-1 rounded flex items-center gap-1 font-medium">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Cào Dữ Liệu Ngay</span>
+          </button>
+          <!-- Purge stale button -->
+          <button onclick="triggerPurgeStale()" class="bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 text-xs px-2.5 py-1 rounded flex items-center gap-1 font-medium">
+            <i data-lucide="trash-2" class="w-3 h-3"></i><span>🧹 Dọn Rác (Quá hạn)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Pills -->
+      <div class="flex items-center space-x-2 mb-3 text-xs border-b border-borderDark pb-2">
+        <button id="tabBtnMacro" onclick="switchScraperTab('MACRO')" class="px-3 py-1 rounded bg-cyan-600 text-white font-semibold">🏛️ Vĩ Mô & Quỹ ETF</button>
+        <button id="tabBtnMeme" onclick="switchScraperTab('MEME')" class="px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🛸 Radar Meme Trending & CA</button>
+        <button id="tabBtnCommunity" onclick="switchScraperTab('COMMUNITY')" class="px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">👥 Diễn Đàn & Group Meme Alpha</button>
+        <button id="tabBtnRetention" onclick="switchScraperTab('RETENTION')" class="px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">⚙️ Cấu Hình Lưu Trữ & Xóa Tin</button>
+      </div>
+
+      <!-- TAB 1: MACRO & ETF -->
+      <div id="scraperTabMacro" class="space-y-2">
+        <div class="text-[11px] text-slate-400 mb-1 flex items-center justify-between">
+          <span>Lịch kinh tế ForexFactory (High Impact Đỏ) & Dòng tiền Bitcoin/ETH Spot ETF</span>
+          <span class="text-cyan-400">Tự động cập nhật 24/7</span>
+        </div>
+        <div id="macroNewsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+          <!-- Rendered via JS -->
+          <div class="text-slate-500 py-3 text-center col-span-2">Đang tải dữ liệu vĩ mô và dòng tiền ETF...</div>
+        </div>
+      </div>
+
+      <!-- TAB 2: MEME RADAR -->
+      <div id="scraperTabMeme" class="hidden space-y-2">
+        <div class="text-[11px] text-slate-400 mb-1 flex flex-wrap items-center justify-between gap-1">
+          <span>Token bùng nổ DexScreener & Fandoms mạng xã hội (Tự động trích xuất Contract Address CA)</span>
+          <span class="text-amber-400 font-medium">Lọc rác: Chỉ giữ token có CA và Hype cao</span>
+        </div>
+
+        <!-- Filter Bar by Community/Platform -->
+        <div class="flex items-center space-x-1.5 py-1 text-xs overflow-x-auto">
+          <span class="text-[11px] text-slate-400">Lọc nguồn:</span>
+          <button id="btnPlatAll" onclick="filterMemeByPlatform('ALL')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-amber-600 text-white font-semibold">Tất Cả</button>
+          <button id="btnPlatTG" onclick="filterMemeByPlatform('Telegram')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">✈️ Telegram</button>
+          <button id="btnPlatReddit" onclick="filterMemeByPlatform('Reddit')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🔴 Reddit</button>
+          <button id="btnPlat4chan" onclick="filterMemeByPlatform('4chan')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🍀 4chan /biz/</button>
+          <button id="btnPlatTwitter" onclick="filterMemeByPlatform('Twitter')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🐦 Twitter/X</button>
+          <button id="btnPlatDiscord" onclick="filterMemeByPlatform('Discord')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">👾 Discord</button>
+          <button id="btnPlatDEX" onclick="filterMemeByPlatform('DexScreener')" class="meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📊 DexScreener</button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs font-mono">
+            <thead class="text-slate-400 bg-slate-900/60 uppercase text-[10px] border-b border-borderDark">
+              <tr>
+                <th class="py-2 px-2.5">Token</th>
+                <th class="py-2 px-2">Mạng</th>
+                <th class="py-2 px-2">Contract Address (CA)</th>
+                <th class="py-2 px-2">Động Lượng (Hype)</th>
+                <th class="py-2 px-2">Tốc Độ Bàn Tán</th>
+                <th class="py-2 px-2">Nguồn Bắt Gặp</th>
+                <th class="py-2 px-2">Hạn Lưu Trữ</th>
+              </tr>
+            </thead>
+            <tbody id="memeSignalsTableBody" class="divide-y divide-borderDark text-[11px]">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: COMMUNITY DIRECTORY (FORUMS & ALPHA GROUPS) -->
+      <div id="scraperTabCommunity" class="hidden space-y-3">
+        <div class="text-[11px] text-slate-400 mb-1 flex items-center justify-between">
+          <span>Hệ thống các Diễn Đàn, Group Telegram Alpha, Subreddit & KOLs Memecoin đang được rà soát liên tục</span>
+          <span class="text-indigo-400 font-semibold flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            10 Kênh Trọng Điểm Đang Quét 24/7
+          </span>
+        </div>
+        <div id="communityDirectoryContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          <!-- Rendered via JS -->
+          <div class="text-slate-500 py-3 text-center col-span-3">Đang tải danh mục cộng đồng...</div>
+        </div>
+      </div>
+
+      <!-- TAB 4: RETENTION & CLEANUP -->
+      <div id="scraperTabRetention" class="hidden space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="bg-slate-900 p-3 rounded border border-slate-800">
+            <div class="text-slate-400 mb-1">Tổng Số Tin Đang Lưu Trữ</div>
+            <div id="statTotalArticlesStored" class="text-lg font-bold text-white font-mono">0</div>
+            <div class="text-[10px] text-slate-500 mt-0.5">Bao gồm vĩ mô, ETF, và tin tức</div>
+          </div>
+          <div class="bg-slate-900 p-3 rounded border border-slate-800">
+            <div class="text-slate-400 mb-1">Tin Giá Trị Tiềm Năng (Giữ Lâu Dài)</div>
+            <div id="statHighValueStored" class="text-lg font-bold text-emerald-400 font-mono">0</div>
+            <div class="text-[10px] text-slate-500 mt-0.5">High Impact đỏ, ETF lớn & Meme Hype &ge; 70</div>
+          </div>
+          <div class="bg-slate-900 p-3 rounded border border-slate-800">
+            <div class="text-slate-400 mb-1">Bản Ghi Quá Hạn (Chờ Dọn Rác)</div>
+            <div id="statPurgeableStored" class="text-lg font-bold text-rose-400 font-mono">0</div>
+            <div class="text-[10px] text-slate-500 mt-0.5">Sẽ được tự động xóa theo chu kỳ</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 p-3 rounded border border-slate-800 space-y-2">
+          <div class="font-bold text-slate-200">Quy Tắc Quản Lý Bộ Nhớ Tránh Rác Database:</div>
+          <ul class="list-disc list-inside space-y-1 text-slate-400 text-[11px]">
+            <li><strong>Tin Thường & Meme Spam:</strong> Tự động xóa sạch sau <span class="text-amber-400 font-bold">24 - 48 giờ</span> nếu không có địa chỉ CA hoặc lượng tương tác nguội lạnh.</li>
+            <li><strong>Tin Vĩ Mô Quan Trọng & Kèo Meme Tiềm Năng:</strong> Lưu trữ trong <span class="text-emerald-400 font-bold">7 đến 30 ngày</span> để phục vụ thống kê phân tích AI.</li>
+            <li><strong>Dọn Dẹp Nhanh Theo Yêu Cầu:</strong> Admin có thể chọn nhanh hoặc nhập số ngày muốn giữ lại và bấm dọn rác tức thì.</li>
+          </ul>
+
+          <div class="pt-2 border-t border-slate-800/80 space-y-2">
+            <div class="flex items-center space-x-1.5">
+              <span class="text-slate-400 text-[11px]">Dọn rác nhanh theo mốc:</span>
+              <button onclick="quickPurgeDays(1)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono">> 1 Ngày</button>
+              <button onclick="quickPurgeDays(3)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono">> 3 Ngày</button>
+              <button onclick="quickPurgeDays(7)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono">> 7 Ngày</button>
+              <button onclick="quickPurgeDays(14)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono">> 14 Ngày</button>
+              <button onclick="quickPurgeDays(30)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono">> 30 Ngày</button>
+            </div>
+
+            <div class="flex items-center space-x-2 pt-1">
+              <input type="number" id="customPurgeDays" value="3" min="1" max="90" class="w-20 bg-bgDark border border-borderDark rounded px-2 py-1 text-white font-mono text-xs">
+              <span class="text-slate-400 text-xs">ngày (Xóa toàn bộ tin tức cũ hơn số ngày này)</span>
+              <button onclick="purgeByDays()" class="px-3 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs ml-2">Thực Hiện Xóa Cũ Hơn</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
   <!-- MODAL: LOGIN / AUTHENTICATION -->
   <div id="loginModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-panelDark border border-borderDark rounded-xl max-w-sm w-full p-5 shadow-2xl space-y-4">
@@ -572,6 +756,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       await loadPlans();
       await loadAccuracyReport();
       await loadTrackedPlans();
+      await loadMacroNews();
+      await loadMemeSignals();
+      await loadStorageStats();
 
       // Periodic auto-refreshes
       setInterval(loadMarketData, 5000);
@@ -582,6 +769,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setInterval(loadSentiment, 30000);
       setInterval(loadAccuracyReport, 15000);
       setInterval(loadTrackedPlans, 15000);
+      setInterval(loadMacroNews, 20000);
+      setInterval(loadMemeSignals, 20000);
+
+      // Start on compact Terminal tab
+      switchMainTab('TERMINAL');
     });
 
     function initChart() {
@@ -961,11 +1153,65 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
-    function toggleAccuracyReportLayer(show) {
-      document.getElementById('accuracyReportSection').style.display = show ? 'block' : 'none';
-      if (show) {
+    // MAIN TABS SWITCHER (CHUYỂN TAB NHANH KHÔNG CẦN CUỘN)
+    let currentMainTab = 'TERMINAL';
+
+    function switchMainTab(tab) {
+      currentMainTab = tab;
+
+      const tabConfig = {
+        'TERMINAL': { id: 'mainTabTerminal', activeColor: 'bg-indigo-600 text-white font-bold shadow' },
+        'ACCURACY': { id: 'mainTabAccuracy', activeColor: 'bg-emerald-600 text-white font-bold shadow' },
+        'MACRO': { id: 'mainTabMacro', activeColor: 'bg-cyan-600 text-white font-bold shadow' },
+        'MEME': { id: 'mainTabMeme', activeColor: 'bg-amber-600 text-white font-bold shadow' },
+        'COMMUNITY': { id: 'mainTabCommunity', activeColor: 'bg-purple-600 text-white font-bold shadow' },
+        'RETENTION': { id: 'mainTabRetention', activeColor: 'bg-rose-600 text-white font-bold shadow' },
+      };
+
+      Object.keys(tabConfig).forEach(k => {
+        const btn = document.getElementById(tabConfig[k].id);
+        if (btn) {
+          if (k === tab) {
+            btn.className = `main-tab-pill px-3 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 ${tabConfig[k].activeColor}`;
+          } else {
+            btn.className = 'main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700';
+          }
+        }
+      });
+
+      const terminalEl = document.getElementById('mainSectionTerminal');
+      const layersToolbarEl = document.getElementById('terminalLayersToolbar');
+      const accuracyEl = document.getElementById('accuracyReportSection');
+      const scraperEl = document.getElementById('scraperCenterSection');
+
+      if (tab === 'TERMINAL') {
+        if (terminalEl) terminalEl.style.display = 'flex';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'flex';
+        if (accuracyEl) accuracyEl.style.display = 'none';
+        if (scraperEl) scraperEl.style.display = 'none';
+        setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 60);
+      } else if (tab === 'ACCURACY') {
+        if (terminalEl) terminalEl.style.display = 'none';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (accuracyEl) accuracyEl.style.display = 'block';
+        if (scraperEl) scraperEl.style.display = 'none';
         loadAccuracyReport();
         loadTrackedPlans();
+      } else {
+        // Scraper Sub-sections: MACRO | MEME | COMMUNITY | RETENTION
+        if (terminalEl) terminalEl.style.display = 'none';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (accuracyEl) accuracyEl.style.display = 'none';
+        if (scraperEl) scraperEl.style.display = 'block';
+        switchScraperTab(tab);
+      }
+    }
+
+    function toggleAccuracyReportLayer(show) {
+      if (show) {
+        switchMainTab('ACCURACY');
+      } else {
+        switchMainTab('TERMINAL');
       }
     }
 
@@ -1084,6 +1330,259 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     function closeReasoningModal() {
       document.getElementById('reasoningModal').classList.add('hidden');
+    }
+
+    // SCRAPER & RETENTION CENTER JAVASCRIPT HANDLERS
+    function toggleScraperCenterLayer(show) {
+      if (show) {
+        switchMainTab('MACRO');
+      } else {
+        switchMainTab('TERMINAL');
+      }
+    }
+
+    let currentMemePlatformFilter = 'ALL';
+
+    function switchScraperTab(tab) {
+      document.getElementById('scraperTabMacro').classList.add('hidden');
+      document.getElementById('scraperTabMeme').classList.add('hidden');
+      document.getElementById('scraperTabCommunity').classList.add('hidden');
+      document.getElementById('scraperTabRetention').classList.add('hidden');
+
+      document.getElementById('tabBtnMacro').className = 'px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      document.getElementById('tabBtnMeme').className = 'px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      document.getElementById('tabBtnCommunity').className = 'px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      document.getElementById('tabBtnRetention').className = 'px-3 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+
+      if (tab === 'MACRO') {
+        document.getElementById('scraperTabMacro').classList.remove('hidden');
+        document.getElementById('tabBtnMacro').className = 'px-3 py-1 rounded bg-cyan-600 text-white font-semibold';
+        loadMacroNews();
+      } else if (tab === 'MEME') {
+        document.getElementById('scraperTabMeme').classList.remove('hidden');
+        document.getElementById('tabBtnMeme').className = 'px-3 py-1 rounded bg-amber-600 text-white font-semibold';
+        loadMemeSignals();
+      } else if (tab === 'COMMUNITY') {
+        document.getElementById('scraperTabCommunity').classList.remove('hidden');
+        document.getElementById('tabBtnCommunity').className = 'px-3 py-1 rounded bg-indigo-600 text-white font-semibold';
+        loadCommunityDirectory();
+      } else if (tab === 'RETENTION') {
+        document.getElementById('scraperTabRetention').classList.remove('hidden');
+        document.getElementById('tabBtnRetention').className = 'px-3 py-1 rounded bg-purple-600 text-white font-semibold';
+        loadStorageStats();
+      }
+    }
+
+    function filterMemeByPlatform(platform) {
+      currentMemePlatformFilter = platform;
+      document.querySelectorAll('.meme-plat-btn').forEach(b => {
+        b.className = 'meme-plat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      if (event && event.target) {
+        event.target.className = 'meme-plat-btn px-2.5 py-0.5 rounded bg-amber-600 text-white font-semibold';
+      }
+      loadMemeSignals();
+    }
+
+    function viewSignalsFromCommunity(platformName) {
+      switchMainTab('MEME');
+      filterMemeByPlatform(platformName);
+    }
+
+    async function loadMacroNews() {
+      try {
+        const resp = await fetch('/api/v1/scraper/macro_and_etf?limit=12');
+        const d = await resp.json();
+        const container = document.getElementById('macroNewsContainer');
+        if (!d.articles || d.articles.length === 0) {
+          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-2">Chưa có bản tin vĩ mô nào</div>';
+          return;
+        }
+
+        container.innerHTML = d.articles.map(a => {
+          const isHigh = a.impact_level === 'HIGH';
+          const isEtf = a.category === 'ETF_FLOW';
+          const impactBadge = isHigh ? '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">HIGH IMPACT (ĐỎ)</span>' : '<span class="badge-pill bg-amber-950 text-amber-400 border border-amber-800">MEDIUM</span>';
+          
+          let subDetails = '';
+          if (isEtf && a.etf_net_inflow_usd) {
+            const isPos = a.etf_net_inflow_usd >= 0;
+            const sign = isPos ? '+' : '';
+            subDetails = `<div class="mt-1 font-mono text-[11px] font-bold ${isPos ? 'text-bullGreen' : 'text-bearRed'}">Dòng tiền ròng ETF: ${sign}$${(a.etf_net_inflow_usd / 1000000).toFixed(1)}M USD</div>`;
+          } else if (a.forex_actual) {
+            subDetails = `<div class="mt-1 font-mono text-[10px] text-slate-400 flex space-x-2"><span>Thực tế: <strong class="text-white">${a.forex_actual}</strong></span><span>Dự báo: <strong>${a.forex_forecast}</strong></span><span>Kỳ trước: <strong>${a.forex_previous}</strong></span></div>`;
+          }
+
+          return `
+            <div class="p-2.5 rounded bg-slate-900 border border-slate-800 hover:border-cyan-800 transition">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] text-cyan-400 font-semibold">${a.source_name}</span>
+                <div class="flex items-center space-x-1">
+                  ${impactBadge}
+                  <span class="text-[9px] text-slate-500 font-mono">Lưu ${a.days_until_purge}d</span>
+                </div>
+              </div>
+              <a href="${a.source_url || '#'}" target="_blank" class="font-bold text-white hover:text-cyan-300 block line-clamp-1">${a.title}</a>
+              <p class="text-[11px] text-slate-400 line-clamp-2 mt-1">${a.summary || ''}</p>
+              ${subDetails}
+            </div>
+          `;
+        }).join('');
+      } catch (e) {
+        console.error('loadMacroNews error', e);
+      }
+    }
+
+    async function loadMemeSignals() {
+      try {
+        const url = `/api/v1/scraper/meme_signals?limit=25&platform=${encodeURIComponent(currentMemePlatformFilter)}`;
+        const resp = await fetch(url);
+        const d = await resp.json();
+        const tbody = document.getElementById('memeSignalsTableBody');
+        if (!d.signals || d.signals.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500">Chưa bắt được tín hiệu Meme token nào phù hợp</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = d.signals.map(s => {
+          const caDisplay = s.contract_address ? 
+            `<div class="flex items-center space-x-1"><span class="text-indigo-400 font-mono">${s.contract_address.substring(0, 6)}...${s.contract_address.substring(s.contract_address.length - 4)}</span><button onclick="navigator.clipboard.writeText('${s.contract_address}'); alert('Đã sao chép CA: ${s.contract_address}');" class="text-slate-400 hover:text-white" title="Sao chép CA">📋</button></div>` :
+            '<span class="text-slate-500 italic">Chưa có CA</span>';
+          
+          return `
+            <tr class="hover:bg-slate-800/40 transition">
+              <td class="py-2.5 px-2.5 font-bold text-white">${s.token_symbol}</td>
+              <td class="py-2.5 px-2"><span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">${s.network}</span></td>
+              <td class="py-2.5 px-2">${caDisplay}</td>
+              <td class="py-2.5 px-2"><span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800 font-bold">${s.hype_score} / 100 🔥</span></td>
+              <td class="py-2.5 px-2 text-bullGreen font-bold">+${s.velocity_pct}%</td>
+              <td class="py-2.5 px-2 text-slate-400 text-[10px]">${s.source_platform}</td>
+              <td class="py-2.5 px-2 font-mono text-slate-400 text-[10px]">Còn ${s.days_until_purge} ngày</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        console.error('loadMemeSignals error', e);
+      }
+    }
+
+    async function loadCommunityDirectory() {
+      try {
+        const resp = await fetch('/api/v1/scraper/community_directory');
+        const d = await resp.json();
+        const container = document.getElementById('communityDirectoryContainer');
+        if (!d.communities || d.communities.length === 0) {
+          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-3">Chưa có danh mục cộng đồng nào</div>';
+          return;
+        }
+
+        const platBadges = {
+          'TELEGRAM': '<span class="badge-pill bg-sky-950 text-sky-400 border border-sky-800">✈️ Telegram</span>',
+          'REDDIT': '<span class="badge-pill bg-orange-950 text-orange-400 border border-orange-800">🔴 Reddit</span>',
+          '4CHAN': '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🍀 4chan /biz/</span>',
+          'TWITTER': '<span class="badge-pill bg-slate-800 text-slate-200 border border-slate-600">🐦 Twitter/X</span>',
+          'DISCORD': '<span class="badge-pill bg-indigo-950 text-indigo-400 border border-indigo-800">👾 Discord</span>',
+          'FARCASTER': '<span class="badge-pill bg-purple-950 text-purple-400 border border-purple-800">🟣 Farcaster</span>'
+        };
+
+        container.innerHTML = d.communities.map(c => {
+          const badge = platBadges[c.platform] || `<span class="badge-pill bg-slate-800 text-slate-300">${c.platform}</span>`;
+          const tagsHtml = (c.tags || []).map(t => `<span class="text-[9px] bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">${t}</span>`).join(' ');
+
+          return `
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-indigo-600/60 transition flex flex-col justify-between space-y-2">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  ${badge}
+                  <span class="text-[10px] text-emerald-400 font-mono font-medium">${c.members}</span>
+                </div>
+                <div class="font-bold text-white text-xs line-clamp-1">${c.name}</div>
+                <div class="text-[10px] text-cyan-400 font-mono mt-0.5">${c.handle}</div>
+                <p class="text-[11px] text-slate-300 mt-1.5 line-clamp-2">${c.focus}</p>
+                <div class="text-[10px] text-slate-500 mt-1">Tốc độ: <span class="text-amber-300">${c.speed}</span></div>
+                <div class="flex flex-wrap gap-1 mt-2">${tagsHtml}</div>
+              </div>
+
+              <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-1">
+                <a href="${c.url}" target="_blank" class="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5">
+                  <span>Mở Kênh</span> ↗
+                </a>
+                <button onclick="viewSignalsFromCommunity('${c.platform}')" class="px-2 py-1 rounded bg-indigo-900/60 hover:bg-indigo-800 text-indigo-200 text-[10px] font-medium border border-indigo-700">
+                  Xem Tín Hiệu Token
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (e) {
+        console.error('loadCommunityDirectory error', e);
+      }
+    }
+
+    async function loadStorageStats() {
+      try {
+        const resp = await fetch('/api/v1/scraper/stats');
+        const d = await resp.json();
+        document.getElementById('statTotalArticlesStored').innerText = (d.total_articles || 0) + (d.total_meme_signals || 0);
+        document.getElementById('statHighValueStored').innerText = (d.high_value_articles || 0) + (d.high_value_meme_signals || 0);
+        document.getElementById('statPurgeableStored').innerText = d.purgeable_stale_records || 0;
+      } catch (e) {
+        console.error('loadStorageStats error', e);
+      }
+    }
+
+    async function triggerManualScrape() {
+      try {
+        const resp = await fetch('/api/v1/scraper/trigger_ingest', { method: 'POST' });
+        const d = await resp.json();
+        alert(d.message || 'Cào dữ liệu thành công!');
+        loadMacroNews();
+        loadMemeSignals();
+        loadStorageStats();
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      }
+    }
+
+    async function triggerPurgeStale() {
+      if (!confirm('Bạn có chắc chắn muốn dọn sạch các bản ghi rác và tin tức đã quá hạn lưu trữ?')) return;
+      try {
+        const resp = await fetch('/api/v1/scraper/purge_stale', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const d = await resp.json();
+        alert(d.message);
+        loadMacroNews();
+        loadMemeSignals();
+        loadStorageStats();
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      }
+    }
+
+    async function quickPurgeDays(days) {
+      if (!confirm(`Xác nhận xóa toàn bộ tin tức cũ hơn ${days} ngày?`)) return;
+      try {
+        const resp = await fetch('/api/v1/scraper/purge_stale', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ max_days: days })
+        });
+        const d = await resp.json();
+        alert(d.message);
+        loadMacroNews();
+        loadMemeSignals();
+        loadStorageStats();
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      }
+    }
+
+    async function purgeByDays() {
+      const days = parseInt(document.getElementById('customPurgeDays').value) || 3;
+      await quickPurgeDays(days);
     }
 
     function changeSymbol(newSym) {

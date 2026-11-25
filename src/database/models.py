@@ -187,5 +187,56 @@ class TrackedTradingPlan(Base, TimestampMixin):
     news_catalyst_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     news_sources_cited: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON or comma-separated list of cited sources
 
+class MarketIntelligenceArticle(Base, TimestampMixin):
+    """Scraped news, Macro economic releases (ForexFactory), and Institutional ETF flows with retention policies."""
+    __tablename__ = "market_intelligence_articles"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # MACRO_ECONOMIC | ETF_FLOW | CRYPTO_NEWS | INSTITUTIONAL
+    impact_level: Mapped[str] = mapped_column(String(16), nullable=False, default="LOW", index=True)  # HIGH (Red) | MEDIUM (Orange) | LOW
+    source_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    symbols_mentioned: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    
+    # Specific fields for ETF and ForexFactory
+    etf_net_inflow_usd: Mapped[Optional[Decimal]] = mapped_column(Numeric(20, 2), nullable=True)  # In USD
+    forex_actual: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    forex_forecast: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    forex_previous: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    
+    # Retention & Value Scoring (Xóa tin quá N ngày nếu là tin rác / thường)
+    is_high_value: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    retention_days: Mapped[int] = mapped_column(Integer, default=3)  # Số ngày lưu trữ trước khi tự động xóa
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+class MemeSocialSignal(Base, TimestampMixin):
+    """Scraped on-chain trending tokens (DexScreener/Pump.fun) and social fandoms with CA extraction & retention."""
+    __tablename__ = "meme_social_signals"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    token_symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    token_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    network: Mapped[str] = mapped_column(String(32), nullable=False, default="SOLANA", index=True)  # SOLANA | BASE | ETHEREUM | BSC
+    contract_address: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)  # Extracted CA
+    dex_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    
+    # Social & Volume Velocity
+    source_platform: Mapped[str] = mapped_column(String(64), nullable=False, index=True)  # DEXSCREENER | TWITTER_FEEDS | REDDIT_ALPHA
+    raw_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mention_count_15m: Mapped[int] = mapped_column(Integer, default=1)
+    velocity_pct: Mapped[float] = mapped_column(Numeric(8, 2), default=0.0)
+    hype_score: Mapped[int] = mapped_column(Integer, default=50, index=True)  # 1 to 100
+    narrative_category: Mapped[str] = mapped_column(String(64), default="GENERAL_MEME")
+    
+    # Retention & Potential (Tránh rác, dọn dẹp sau N ngày nếu không có tiềm năng)
+    is_high_value: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    retention_days: Mapped[int] = mapped_column(Integer, default=2)  # Mặc định tin meme rác xóa sau 2 ngày
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
 
 
