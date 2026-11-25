@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     telegram_admin_chat_id: int | None = Field(default=None)
     telegram_kill_switch_secret: str = Field(default="ChangeThisSecretKillSwitch")
 
+    # Cloudflare Domain & Tunnel
+    cloudflare_domain: str = Field(default="")
+    cloudflare_tunnel_token: str = Field(default="")
+
     @field_validator("telegram_admin_chat_id", mode="before")
     @classmethod
     def parse_chat_id(cls, v):
