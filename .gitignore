@@ -44,3 +44,8 @@ logs/*
 *.sqlite
 *.sqlite3
 /tmp/
+
+# Standalone Binaries
+bin/cloudflared
+bin/*.log
+bin/*.tgz
