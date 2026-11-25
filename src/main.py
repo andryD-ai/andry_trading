@@ -9,11 +9,17 @@ from src.core.config import settings
 from src.core.logging import setup_logging, get_logger
 from src.core.exceptions import TradingWarningException
 from src.database.base import Base
-from src.database.session import engine
+from src.database.session import engine, async_session_factory
 from src.database import models
 from src.database.redis import init_redis, close_redis
+from src.modules.auth.router import router as auth_router
+from src.modules.auth.service import AuthService
+from src.modules.market.router import router as market_router
+from src.modules.settings.router import router as settings_router
+from src.modules.settings.service import TradeSettingsService
 from src.modules.advisory.router import router as advisory_router
 from src.modules.telegram.router import router as telegram_router, telegram_service
+from src.web.router import router as web_router
 
 from src.core.log_cleaner import clean_expired_logs, run_periodic_log_cleanup
 
@@ -53,6 +59,12 @@ async def lifespan(app: FastAPI):
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
             logger.info("database_schema_synced")
+
+            # Seed default users & settings
+            async with async_session_factory() as seed_session:
+                await AuthService.seed_default_users(seed_session)
+                await TradeSettingsService.seed_from_example_if_empty(seed_session)
+            logger.info("default_users_and_settings_seeded")
         except Exception as exc:
             logger.warning("database_schema_sync_failed", error=str(exc))
 
@@ -110,6 +122,10 @@ async def custom_exception_handler(request: Request, exc: TradingWarningExceptio
         content={"error": exc.code, "message": exc.message}
     )
 
+app.include_router(web_router)
+app.include_router(auth_router)
+app.include_router(market_router)
+app.include_router(settings_router)
 app.include_router(advisory_router)
 app.include_router(telegram_router)
 

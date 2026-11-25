@@ -1,0 +1,871 @@
+"""Web Dashboard router serving interactive trading UI with TradingView charts and plan overlays."""
+from fastapi import APIRouter
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+router = APIRouter(tags=["Web Dashboard"])
+
+DASHBOARD_HTML = """<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trading-Warning Intelligence & Interactive Plan Dashboard</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- TradingView Lightweight Charts v4.2.0 CDN -->
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bgDark: '#0b0e14',
+            panelDark: '#121721',
+            borderDark: '#1e2638',
+            bullGreen: '#00c087',
+            bearRed: '#ff3b69',
+            accentBlue: '#2563eb',
+            entryBlue: '#38bdf8',
+            tpGreen: '#10b981',
+            slRed: '#ef4444',
+            invalYellow: '#f59e0b',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #0b0e14; color: #e2e8f0; font-family: ui-sans-serif, system-ui, sans-serif; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b0e14; }
+    ::-webkit-scrollbar-thumb { background: #1e2638; border-radius: 3px; }
+    .badge-pill { padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 600; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP HEADER -->
+  <header class="bg-panelDark border-b border-borderDark px-4 py-2.5 flex items-center justify-between sticky top-0 z-40">
+    <div class="flex items-center space-x-3">
+      <div class="flex items-center space-x-2 text-indigo-400 font-bold text-lg tracking-wide">
+        <i data-lucide="activity" class="w-6 h-6 text-indigo-400"></i>
+        <span>TRADING-WARNING <span class="text-xs bg-indigo-900/60 text-indigo-300 px-2 py-0.5 rounded border border-indigo-700/50">PRO AI</span></span>
+      </div>
+
+      <!-- Symbol Selector -->
+      <div class="flex items-center space-x-1 pl-4 border-l border-borderDark">
+        <select id="symbolSelect" onchange="changeSymbol(this.value)" class="bg-bgDark border border-borderDark text-sm rounded px-2.5 py-1 font-semibold text-white focus:outline-none focus:border-indigo-500">
+          <option value="BTC/USDT">BTC / USDT</option>
+          <option value="ETH/USDT">ETH / USDT</option>
+          <option value="SOL/USDT">SOL / USDT</option>
+          <option value="BNB/USDT">BNB / USDT</option>
+          <option value="XRP/USDT">XRP / USDT</option>
+          <option value="DOGE/USDT">DOGE / USDT (Meme)</option>
+          <option value="PEPE/USDT">PEPE / USDT (Meme)</option>
+        </select>
+
+        <!-- Timeframe selector -->
+        <div class="flex items-center space-x-1 ml-2 text-xs">
+          <button onclick="changeTimeframe('1m')" class="tf-btn px-2 py-1 rounded bg-borderDark hover:bg-slate-700">1m</button>
+          <button onclick="changeTimeframe('5m')" class="tf-btn px-2 py-1 rounded bg-borderDark hover:bg-slate-700">5m</button>
+          <button onclick="changeTimeframe('15m')" class="tf-btn px-2 py-1 rounded bg-borderDark hover:bg-slate-700">15m</button>
+          <button onclick="changeTimeframe('1h')" class="tf-btn px-2 py-1 rounded bg-indigo-600 font-bold text-white">1h</button>
+          <button onclick="changeTimeframe('4h')" class="tf-btn px-2 py-1 rounded bg-borderDark hover:bg-slate-700">4h</button>
+          <button onclick="changeTimeframe('1d')" class="tf-btn px-2 py-1 rounded bg-borderDark hover:bg-slate-700">1D</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live ticker & Auth / Settings controls -->
+    <div class="flex items-center space-x-3">
+      <!-- Live price info -->
+      <div class="text-right mr-2 hidden sm:block">
+        <div id="livePriceText" class="text-base font-bold text-bullGreen">$0.00</div>
+        <div id="liveChangeText" class="text-xs text-slate-400">Cập nhật thời gian thực</div>
+      </div>
+
+      <!-- Settings button -->
+      <button onclick="openSettingsModal()" class="flex items-center space-x-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded border border-slate-700">
+        <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
+        <span>Cấu Hình Đầu Tư</span>
+      </button>
+
+      <!-- User role / Login badge -->
+      <div id="userProfileArea" class="flex items-center space-x-2">
+        <span id="roleBadge" class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">Khách</span>
+        <button id="authBtn" onclick="openLoginModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1.5 rounded font-medium">Đăng Nhập</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOGGLE TOOLBAR (Tùy biến các chỉ số và lớp biểu đồ) -->
+  <div class="bg-slate-900/90 border-b border-borderDark px-4 py-2 flex flex-wrap items-center justify-between text-xs gap-2">
+    <div class="flex items-center space-x-4 flex-wrap gap-y-1">
+      <span class="text-slate-400 font-medium flex items-center gap-1">
+        <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-400"></i>
+        <span>Lớp Hiển Thị:</span>
+      </span>
+
+      <!-- Toggles -->
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleVolume" checked onchange="toggleVolumeLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-slate-300 hover:text-white font-medium">📊 Volume Thị Trường</span>
+      </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleSentiment" checked onchange="toggleSentimentLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-slate-300 hover:text-white font-medium">😨 Chỉ Số Sợ Hãi (Fear/Greed)</span>
+      </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleOrderbook" checked onchange="toggleOrderbookLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-slate-300 hover:text-white font-medium">🧱 Sổ Lệnh Đặt (Orderbook Depth)</span>
+      </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="toggleTrades" checked onchange="toggleTradesLayer(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-slate-300 hover:text-white font-medium">⚡ Dòng Lệnh Khớp (Trades)</span>
+      </label>
+
+      <label class="flex items-center space-x-1.5 cursor-pointer">
+        <input type="checkbox" id="togglePlans" checked onchange="togglePlansOverlay(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+        <span class="text-amber-400 font-bold hover:text-amber-300">🎯 Minh Họa Kế Hoạch (Plan Overlays)</span>
+      </label>
+    </div>
+
+    <!-- Active Plan Label Banner -->
+    <div id="activePlanBanner" class="hidden text-xs bg-amber-950/80 text-amber-300 border border-amber-700/60 px-2.5 py-1 rounded flex items-center space-x-2">
+      <i data-lucide="crosshair" class="w-3.5 h-3.5 text-amber-400"></i>
+      <span id="activePlanName">Đang vẽ: Kế Hoạch Mua Lướt Sóng</span>
+      <button onclick="clearPlanOverlay()" class="text-slate-400 hover:text-white ml-2">✕ Xóa vẽ</button>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT CONTAINER -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden p-3 gap-3">
+
+    <!-- LEFT: MAIN CHART & CONTROLS -->
+    <section class="flex-1 flex flex-col bg-panelDark border border-borderDark rounded-lg overflow-hidden relative">
+      <!-- Chart Container -->
+      <div id="chartContainer" class="w-full flex-1 min-h-[460px] relative">
+        <!-- Floating Plan Legend -->
+        <div id="planLegend" class="hidden absolute top-3 left-3 bg-slate-900/90 border border-slate-700 backdrop-blur rounded p-2.5 text-xs z-20 space-y-1 shadow-lg">
+          <div class="font-bold text-slate-200 border-b border-slate-700 pb-1 mb-1.5 flex items-center justify-between">
+            <span>CHI TIẾT PLAN TRÊN BIỂU ĐỒ</span>
+            <span id="legendRR" class="text-amber-400 font-mono">R:R 2.2</span>
+          </div>
+          <div class="flex items-center space-x-2"><span class="w-3 h-1 bg-entryBlue rounded"></span><span class="text-slate-400">Entry Zone:</span><span id="legendEntry" class="font-mono text-white font-semibold">--</span></div>
+          <div class="flex items-center space-x-2"><span class="w-3 h-1 bg-tpGreen rounded"></span><span class="text-slate-400">Take Profit 1:</span><span id="legendTP1" class="font-mono text-tpGreen font-semibold">--</span></div>
+          <div class="flex items-center space-x-2"><span class="w-3 h-1 bg-tpGreen rounded"></span><span class="text-slate-400">Take Profit 2:</span><span id="legendTP2" class="font-mono text-emerald-300 font-semibold">--</span></div>
+          <div class="flex items-center space-x-2"><span class="w-3 h-1 bg-slRed rounded"></span><span class="text-slate-400">Stop Loss:</span><span id="legendSL" class="font-mono text-slRed font-semibold">--</span></div>
+          <div class="flex items-center space-x-2"><span class="w-3 h-1 bg-invalYellow rounded"></span><span class="text-slate-400">Invalidation:</span><span id="legendInval" class="font-mono text-invalYellow font-semibold">--</span></div>
+        </div>
+      </div>
+
+      <!-- Bottom Panel: Available Plans List -->
+      <div class="border-t border-borderDark bg-slate-900/60 p-2.5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="target" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span>DANH SÁCH KẾ HOẠCH & KỊCH BẢN THỊ TRƯỜNG (Bấm vào để minh họa lên biểu đồ)</span>
+          </span>
+          <button onclick="refreshPlans()" class="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Làm mới kịch bản</span>
+          </button>
+        </div>
+        <div id="plansListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+          <!-- Rendered via JS -->
+          <div class="text-slate-500 py-3 text-center">Đang nạp kế hoạch phân tích...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: METRICS, ORDERBOOK & TRADES PANELS -->
+    <aside class="w-full lg:w-96 flex flex-col gap-3">
+
+      <!-- 1. FEAR & GREED GAUGE CARD -->
+      <div id="sentimentCard" class="bg-panelDark border border-borderDark rounded-lg p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="gauge" class="w-3.5 h-3.5 text-indigo-400"></i>
+            <span>CHỈ SỐ SỢ HÃI & THAM LAM</span>
+          </span>
+          <span id="fngStatusBadge" class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">58 / 100</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-900 p-2.5 rounded border border-slate-800">
+          <div>
+            <div id="fngLabelText" class="text-sm font-bold text-emerald-400">Tham Lam (Greed)</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Hôm qua: <span id="fngPrevValue" class="text-slate-200">52</span> • Trung bình: <span id="fngAvgValue" class="text-slate-200">55</span></div>
+          </div>
+          <!-- Visual Meter Bar -->
+          <div class="w-28 h-3 bg-slate-800 rounded-full overflow-hidden p-0.5 flex">
+            <div id="fngProgressBar" class="h-full bg-gradient-to-r from-red-500 via-yellow-500 to-emerald-500 rounded-full" style="width: 58%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. ORDERBOOK DEPTH VISUALIZATION -->
+      <div id="orderbookCard" class="bg-panelDark border border-borderDark rounded-lg p-3 flex-1 flex flex-col min-h-[240px]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="book-open" class="w-3.5 h-3.5 text-blue-400"></i>
+            <span>SỔ LỆNH ĐẶT (ORDERBOOK L2)</span>
+          </span>
+          <span id="bookImbalance" class="text-[11px] text-slate-400">Tỷ lệ Mua: 52%</span>
+        </div>
+        
+        <!-- Orderbook Columns (Bids Left, Asks Right) -->
+        <div class="grid grid-cols-2 gap-2 text-[11px] font-mono flex-1 overflow-hidden">
+          <div>
+            <div class="text-slate-400 font-semibold mb-1 flex justify-between border-b border-borderDark pb-1">
+              <span>Giá Mua</span><span>KL</span>
+            </div>
+            <div id="bidsList" class="space-y-0.5 text-bullGreen overflow-y-auto max-h-[160px]">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+          <div>
+            <div class="text-slate-400 font-semibold mb-1 flex justify-between border-b border-borderDark pb-1">
+              <span>Giá Bán</span><span>KL</span>
+            </div>
+            <div id="asksList" class="space-y-0.5 text-bearRed overflow-y-auto max-h-[160px]">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. RECENT TRADES STREAM -->
+      <div id="tradesCard" class="bg-panelDark border border-borderDark rounded-lg p-3 flex-1 flex flex-col min-h-[220px]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="zap" class="w-3.5 h-3.5 text-yellow-400"></i>
+            <span>DÒNG LỆNH KHỚP (RECENT TRADES)</span>
+          </span>
+          <span class="text-[11px] text-slate-500">Realtime</span>
+        </div>
+        <div class="text-[11px] font-mono flex-1 overflow-hidden">
+          <div class="text-slate-400 font-semibold mb-1 flex justify-between border-b border-borderDark pb-1">
+            <span>Thời gian</span><span>Giá</span><span>Khối lượng</span>
+          </div>
+          <div id="tradesList" class="space-y-1 overflow-y-auto max-h-[160px]">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- MODAL: LOGIN / AUTHENTICATION -->
+  <div id="loginModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="shield-check" class="w-4 h-4 text-indigo-400"></i>
+          <span>ĐĂNG NHẬP HỆ THỐNG</span>
+        </h3>
+        <button onclick="closeLoginModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-400 mb-1">Tên đăng nhập</label>
+          <input type="text" id="loginUsername" class="w-full bg-bgDark border border-borderDark rounded px-3 py-2 text-white focus:outline-none focus:border-indigo-500" placeholder="admin hoặc user">
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Mật khẩu</label>
+          <input type="password" id="loginPassword" class="w-full bg-bgDark border border-borderDark rounded px-3 py-2 text-white focus:outline-none focus:border-indigo-500" placeholder="••••••••">
+        </div>
+
+        <!-- Quick Demo Fill -->
+        <div class="bg-slate-900 p-2.5 rounded border border-slate-800 text-[11px] space-y-1 text-slate-400">
+          <div class="font-semibold text-slate-300">Tài khoản mẫu:</div>
+          <div class="flex justify-between items-center">
+            <span>Admin (toàn quyền sửa DB):</span>
+            <button type="button" onclick="quickFill('admin', 'Admin@123456')" class="text-indigo-400 hover:underline">Điền nhanh</button>
+          </div>
+          <div class="flex justify-between items-center">
+            <span>User (chỉ xem, read-only):</span>
+            <button type="button" onclick="quickFill('user', 'User@123456')" class="text-indigo-400 hover:underline">Điền nhanh</button>
+          </div>
+        </div>
+
+        <button onclick="submitLogin()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded text-xs transition">Đăng Nhập Ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SETTINGS CONFIGURATION -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i data-lucide="sliders" class="w-4 h-4 text-indigo-400"></i>
+          <span>CẤU HÌNH THÔNG SỐ ĐẦU TƯ & RỦI RO</span>
+        </h3>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <!-- Role Permission Banner in Modal -->
+      <div id="settingsRoleBanner" class="text-xs p-2.5 rounded border">
+        <!-- Rendered via JS -->
+      </div>
+
+      <!-- Settings Form Fields -->
+      <div class="flex-1 overflow-y-auto space-y-3 text-xs pr-1" id="settingsFormContainer">
+        <!-- Injected via JS -->
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="border-t border-borderDark pt-3 flex justify-between items-center">
+        <button id="resetDefaultsBtn" onclick="resetDefaultSettings()" class="text-xs text-rose-400 hover:underline">Khôi phục mặc định</button>
+        <div class="space-x-2">
+          <button onclick="closeSettingsModal()" class="px-3 py-1.5 rounded bg-slate-800 text-slate-300 text-xs hover:bg-slate-700">Đóng</button>
+          <button id="saveSettingsBtn" onclick="saveSettings()" class="px-4 py-1.5 rounded bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500">💾 Lưu Cấu Hình Vào DB</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT APP LOGIC -->
+  <script>
+    let currentSymbol = 'BTC/USDT';
+    let currentTimeframe = '1h';
+    let currentAuthToken = localStorage.getItem('tw_token') || '';
+    let currentUser = JSON.parse(localStorage.getItem('tw_user') || 'null');
+
+    // Chart instances
+    let chart, candleSeries, volumeSeries;
+    let activePriceLines = [];
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', async () => {
+      lucide.createIcons();
+      initChart();
+      updateAuthUI();
+      await loadMarketData();
+      await loadOrderbook();
+      await loadRecentTrades();
+      await loadSentiment();
+      await loadPlans();
+
+      // Periodic auto-refreshes
+      setInterval(loadMarketData, 5000);
+      setInterval(loadOrderbook, 4000);
+      setInterval(loadRecentTrades, 3000);
+      setInterval(loadSentiment, 30000);
+    });
+
+    function initChart() {
+      const container = document.getElementById('chartContainer');
+      chart = LightweightCharts.createChart(container, {
+        layout: {
+          background: { type: 'solid', color: '#121721' },
+          textColor: '#94a3b8',
+        },
+        grid: {
+          vertLines: { color: '#1e2638' },
+          horzLines: { color: '#1e2638' },
+        },
+        crosshair: {
+          mode: LightweightCharts.CrosshairMode.Normal,
+        },
+        rightPriceScale: {
+          borderColor: '#1e2638',
+        },
+        timeScale: {
+          borderColor: '#1e2638',
+          timeVisible: true,
+          secondsVisible: false,
+        },
+      });
+
+      candleSeries = chart.addCandlestickSeries({
+        upColor: '#00c087',
+        downColor: '#ff3b69',
+        borderUpColor: '#00c087',
+        borderDownColor: '#ff3b69',
+        wickUpColor: '#00c087',
+        wickDownColor: '#ff3b69',
+      });
+
+      volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: '',
+        scaleMargins: { top: 0.8, bottom: 0 },
+      });
+
+      window.addEventListener('resize', () => {
+        if (chart) chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+      });
+    }
+
+    async function loadMarketData() {
+      try {
+        const resp = await fetch(`/api/v1/market/candles?symbol=${encodeURIComponent(currentSymbol)}&timeframe=${currentTimeframe}&limit=120`);
+        const json = await resp.json();
+        if (json.candles && json.candles.length > 0) {
+          candleSeries.setData(json.candles);
+          
+          const volData = json.candles.map(c => ({
+            time: c.time,
+            value: c.volume,
+            color: c.close >= c.open ? 'rgba(0, 192, 135, 0.4)' : 'rgba(255, 59, 105, 0.4)'
+          }));
+          volumeSeries.setData(volData);
+
+          const last = json.candles[json.candles.length - 1];
+          const first = json.candles[0];
+          const diff = last.close - first.close;
+          const diffPct = ((diff / first.close) * 100).toFixed(2);
+          
+          const priceEl = document.getElementById('livePriceText');
+          priceEl.innerText = `$${last.close.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+          priceEl.className = diff >= 0 ? 'text-base font-bold text-bullGreen' : 'text-base font-bold text-bearRed';
+          
+          document.getElementById('liveChangeText').innerText = `${diff >= 0 ? '+' : ''}${diffPct}% (${currentTimeframe})`;
+        }
+      } catch (err) {
+        console.error('loadMarketData error', err);
+      }
+    }
+
+    async function loadOrderbook() {
+      if (!document.getElementById('toggleOrderbook').checked) return;
+      try {
+        const resp = await fetch(`/api/v1/market/orderbook?symbol=${encodeURIComponent(currentSymbol)}&limit=12`);
+        const data = await resp.json();
+        
+        const bidsEl = document.getElementById('bidsList');
+        bidsEl.innerHTML = (data.bids || []).map(b => 
+          `<div class="flex justify-between hover:bg-slate-800/40 px-1 rounded"><span>${b[0].toLocaleString()}</span><span>${b[1]}</span></div>`
+        ).join('');
+
+        const asksEl = document.getElementById('asksList');
+        asksEl.innerHTML = (data.asks || []).map(a => 
+          `<div class="flex justify-between hover:bg-slate-800/40 px-1 rounded"><span>${a[0].toLocaleString()}</span><span>${a[1]}</span></div>`
+        ).join('');
+
+        const total = (data.total_bid_vol || 1) + (data.total_ask_vol || 1);
+        const buyPct = Math.round(((data.total_bid_vol || 1) / total) * 100);
+        document.getElementById('bookImbalance').innerText = `Tỷ lệ Mua: ${buyPct}%`;
+      } catch (err) {
+        console.error('loadOrderbook error', err);
+      }
+    }
+
+    async function loadRecentTrades() {
+      if (!document.getElementById('toggleTrades').checked) return;
+      try {
+        const resp = await fetch(`/api/v1/market/trades?symbol=${encodeURIComponent(currentSymbol)}&limit=15`);
+        const data = await resp.json();
+        
+        const tradesEl = document.getElementById('tradesList');
+        tradesEl.innerHTML = (data.trades || []).map(t => {
+          const d = new Date(t.time);
+          const timeStr = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`;
+          const isBuy = t.side === 'BUY';
+          return `<div class="flex justify-between text-[11px] ${isBuy ? 'text-bullGreen' : 'text-bearRed'} hover:bg-slate-800/40 px-1 rounded">
+            <span class="text-slate-400">${timeStr}</span>
+            <span class="font-semibold">${t.price.toLocaleString()}</span>
+            <span>${t.qty}</span>
+          </div>`;
+        }).join('');
+      } catch (err) {
+        console.error('loadRecentTrades error', err);
+      }
+    }
+
+    async function loadSentiment() {
+      if (!document.getElementById('toggleSentiment').checked) return;
+      try {
+        const resp = await fetch('/api/v1/market/sentiment');
+        const data = await resp.json();
+        document.getElementById('fngStatusBadge').innerText = `${data.value} / 100`;
+        document.getElementById('fngLabelText').innerText = data.label;
+        document.getElementById('fngPrevValue').innerText = data.previous_value;
+        document.getElementById('fngAvgValue').innerText = data.historical_avg;
+        document.getElementById('fngProgressBar').style.width = `${data.value}%`;
+      } catch (err) {
+        console.error('loadSentiment error', err);
+      }
+    }
+
+    async function loadPlans() {
+      try {
+        const resp = await fetch(`/api/v1/advisory/plans?symbol=${encodeURIComponent(currentSymbol)}`);
+        const json = await resp.json();
+        const container = document.getElementById('plansListContainer');
+        
+        if (!json.plans || json.plans.length === 0) {
+          container.innerHTML = '<div class="text-slate-500 py-2">Chưa có kịch bản cho cặp này</div>';
+          return;
+        }
+
+        container.innerHTML = json.plans.map(p => `
+          <div onclick="selectPlan(${JSON.stringify(p).replace(/"/g, '&quot;')})" 
+               class="p-2.5 rounded bg-slate-800/60 hover:bg-indigo-950/40 border border-slate-700/60 hover:border-indigo-500 cursor-pointer transition">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-slate-100 flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full ${p.direction === 'BULLISH' ? 'bg-bullGreen' : 'bg-bearRed'}"></span>
+                <span>${p.title}</span>
+              </span>
+              <span class="badge-pill bg-indigo-950 text-indigo-300 border border-indigo-800">Xác suất: ${Math.round(p.win_probability * 100)}%</span>
+            </div>
+            <div class="text-[11px] text-slate-400 grid grid-cols-2 gap-1 my-1">
+              <div>Entry: <span class="text-entryBlue font-mono font-semibold">${p.entry_low} - ${p.entry_high}</span></div>
+              <div>TP1: <span class="text-tpGreen font-mono font-semibold">${p.take_profit_1}</span></div>
+              <div>SL Bắt Buộc: <span class="text-slRed font-mono font-semibold">${p.stop_loss}</span></div>
+              <div>Invalidation: <span class="text-invalYellow font-mono font-semibold">${p.invalidation_price}</span></div>
+            </div>
+            <p class="text-[11px] text-slate-300 line-clamp-1 italic mt-1 font-serif">"${p.thesis}"</p>
+          </div>
+        `).join('');
+      } catch (err) {
+        console.error('loadPlans error', err);
+      }
+    }
+
+    // Interactive Plan Visual Overlay on TradingView Candlestick Chart
+    function selectPlan(plan) {
+      clearPlanOverlay();
+      if (!document.getElementById('togglePlans').checked) {
+        document.getElementById('togglePlans').checked = true;
+      }
+
+      // Draw Lines onto Chart
+      const entryHighLine = candleSeries.createPriceLine({
+        price: plan.entry_high,
+        color: '#38bdf8',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: 'ENTRY HIGH',
+      });
+      activePriceLines.push(entryHighLine);
+
+      const entryLowLine = candleSeries.createPriceLine({
+        price: plan.entry_low,
+        color: '#38bdf8',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: 'ENTRY LOW',
+      });
+      activePriceLines.push(entryLowLine);
+
+      const tp1Line = candleSeries.createPriceLine({
+        price: plan.take_profit_1,
+        color: '#10b981',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: 'TP 1',
+      });
+      activePriceLines.push(tp1Line);
+
+      if (plan.take_profit_2) {
+        const tp2Line = candleSeries.createPriceLine({
+          price: plan.take_profit_2,
+          color: '#34d399',
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: 'TP 2',
+        });
+        activePriceLines.push(tp2Line);
+      }
+
+      const slLine = candleSeries.createPriceLine({
+        price: plan.stop_loss,
+        color: '#ef4444',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Solid,
+        axisLabelVisible: true,
+        title: 'STOP LOSS',
+      });
+      activePriceLines.push(slLine);
+
+      const invalLine = candleSeries.createPriceLine({
+        price: plan.invalidation_price,
+        color: '#f59e0b',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: 'INVALIDATION',
+      });
+      activePriceLines.push(invalLine);
+
+      // Show Legend & Banner
+      document.getElementById('activePlanBanner').classList.remove('hidden');
+      document.getElementById('activePlanName').innerText = `Đang vẽ: ${plan.title}`;
+      
+      const legend = document.getElementById('planLegend');
+      legend.classList.remove('hidden');
+      document.getElementById('legendRR').innerText = `R:R ${plan.risk_reward_ratio || '2.0'}`;
+      document.getElementById('legendEntry').innerText = `${plan.entry_low} - ${plan.entry_high}`;
+      document.getElementById('legendTP1').innerText = `${plan.take_profit_1}`;
+      document.getElementById('legendTP2').innerText = `${plan.take_profit_2 || 'N/A'}`;
+      document.getElementById('legendSL').innerText = `${plan.stop_loss}`;
+      document.getElementById('legendInval').innerText = `${plan.invalidation_price}`;
+    }
+
+    function clearPlanOverlay() {
+      activePriceLines.forEach(line => {
+        try { candleSeries.removePriceLine(line); } catch (e) {}
+      });
+      activePriceLines = [];
+      document.getElementById('activePlanBanner').classList.add('hidden');
+      document.getElementById('planLegend').classList.add('hidden');
+    }
+
+    // Toggle Handlers
+    function toggleVolumeLayer(show) {
+      if (volumeSeries) {
+        volumeSeries.applyOptions({ visible: show });
+      }
+    }
+
+    function toggleSentimentLayer(show) {
+      document.getElementById('sentimentCard').style.display = show ? 'block' : 'none';
+    }
+
+    function toggleOrderbookLayer(show) {
+      document.getElementById('orderbookCard').style.display = show ? 'flex' : 'none';
+    }
+
+    function toggleTradesLayer(show) {
+      document.getElementById('tradesCard').style.display = show ? 'flex' : 'none';
+    }
+
+    function togglePlansOverlay(show) {
+      if (!show) {
+        clearPlanOverlay();
+      }
+    }
+
+    function changeSymbol(newSym) {
+      currentSymbol = newSym;
+      clearPlanOverlay();
+      loadMarketData();
+      loadOrderbook();
+      loadRecentTrades();
+      loadPlans();
+    }
+
+    function changeTimeframe(tf) {
+      currentTimeframe = tf;
+      document.querySelectorAll('.tf-btn').forEach(btn => {
+        if (btn.innerText.toLowerCase() === tf.toLowerCase()) {
+          btn.className = 'tf-btn px-2 py-1 rounded bg-indigo-600 font-bold text-white';
+        } else {
+          btn.className = 'tf-btn px-2 py-1 rounded bg-borderDark hover:bg-slate-700';
+        }
+      });
+      loadMarketData();
+    }
+
+    function refreshPlans() {
+      loadPlans();
+    }
+
+    // Auth Handlers
+    function updateAuthUI() {
+      const badge = document.getElementById('roleBadge');
+      const authBtn = document.getElementById('authBtn');
+      if (currentUser && currentAuthToken) {
+        const isAdmin = currentUser.role.toUpperCase() === 'ADMIN';
+        badge.innerText = `${currentUser.username.toUpperCase()} (${currentUser.role})`;
+        badge.className = isAdmin ? 'badge-pill bg-amber-950 text-amber-300 border border-amber-700' : 'badge-pill bg-blue-950 text-blue-300 border border-blue-700';
+        authBtn.innerText = 'Đăng Xuất';
+        authBtn.className = 'bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-3 py-1.5 rounded font-medium border border-slate-700';
+        authBtn.onclick = logout;
+      } else {
+        badge.innerText = 'Khách (Chưa đăng nhập)';
+        badge.className = 'badge-pill bg-slate-800 text-slate-300 border border-slate-700';
+        authBtn.innerText = 'Đăng Nhập';
+        authBtn.className = 'bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1.5 rounded font-medium';
+        authBtn.onclick = openLoginModal;
+      }
+    }
+
+    function openLoginModal() {
+      document.getElementById('loginModal').classList.remove('hidden');
+    }
+    function closeLoginModal() {
+      document.getElementById('loginModal').classList.add('hidden');
+    }
+
+    function quickFill(u, p) {
+      document.getElementById('loginUsername').value = u;
+      document.getElementById('loginPassword').value = p;
+    }
+
+    async function submitLogin() {
+      const u = document.getElementById('loginUsername').value.trim();
+      const p = document.getElementById('loginPassword').value.trim();
+      if (!u || !p) {
+        alert('Vui lòng điền đầy đủ tên đăng nhập và mật khẩu!');
+        return;
+      }
+      try {
+        const resp = await fetch('/api/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: p }),
+        });
+        if (!resp.ok) {
+          const err = await resp.json();
+          alert('Đăng nhập thất bại: ' + (err.detail || err.message || 'Mật khẩu sai'));
+          return;
+        }
+        const data = await resp.json();
+        currentAuthToken = data.access_token;
+        currentUser = data.user;
+        localStorage.setItem('tw_token', currentAuthToken);
+        localStorage.setItem('tw_user', JSON.stringify(currentUser));
+        closeLoginModal();
+        updateAuthUI();
+        alert(`Đăng nhập thành công! Quyền hạn: ${currentUser.role}`);
+      } catch (e) {
+        alert('Lỗi đăng nhập: ' + e.message);
+      }
+    }
+
+    function logout() {
+      currentAuthToken = '';
+      currentUser = null;
+      localStorage.removeItem('tw_token');
+      localStorage.removeItem('tw_user');
+      updateAuthUI();
+      alert('Đã đăng xuất!');
+    }
+
+    // Settings Modal Handlers
+    async function openSettingsModal() {
+      if (!currentAuthToken) {
+        alert('Vui lòng đăng nhập trước để xem hoặc chỉnh sửa cấu hình!');
+        openLoginModal();
+        return;
+      }
+      document.getElementById('settingsModal').classList.remove('hidden');
+      loadSettingsData();
+    }
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    async function loadSettingsData() {
+      try {
+        const resp = await fetch('/api/v1/settings', {
+          headers: { 'Authorization': `Bearer ${currentAuthToken}` }
+        });
+        if (!resp.ok) {
+          alert('Không thể tải cấu hình (Vui lòng kiểm tra quyền truy cập)');
+          closeSettingsModal();
+          return;
+        }
+        const data = await resp.json();
+        const isAdmin = data.is_editable;
+        
+        // Update banner
+        const banner = document.getElementById('settingsRoleBanner');
+        if (isAdmin) {
+          banner.className = 'text-xs p-2.5 rounded border bg-amber-950/60 text-amber-300 border-amber-800';
+          banner.innerHTML = '👑 <strong>Quyền ADMIN:</strong> Bạn có toàn quyền chỉnh sửa và bấm lưu trực tiếp vào cơ sở dữ liệu!';
+          document.getElementById('saveSettingsBtn').style.display = 'inline-block';
+          document.getElementById('resetDefaultsBtn').style.display = 'inline-block';
+        } else {
+          banner.className = 'text-xs p-2.5 rounded border bg-blue-950/60 text-blue-300 border-blue-800';
+          banner.innerHTML = '🔒 <strong>Quyền USER (Chỉ xem):</strong> Bạn chỉ có quyền theo dõi. Chức năng lưu cấu hình yêu cầu tài khoản ADMIN.';
+          document.getElementById('saveSettingsBtn').style.display = 'none';
+          document.getElementById('resetDefaultsBtn').style.display = 'none';
+        }
+
+        // Render form fields
+        const container = document.getElementById('settingsFormContainer');
+        const settings = data.settings || {};
+        
+        container.innerHTML = Object.keys(settings).map(key => {
+          const val = settings[key];
+          return `
+            <div class="bg-slate-900 p-2.5 rounded border border-slate-800">
+              <label class="block text-slate-300 font-mono font-semibold mb-1">${key}</label>
+              <input type="text" data-setting-key="${key}" value="${val}" ${isAdmin ? '' : 'disabled'}
+                     class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
+            </div>
+          `;
+        }).join('');
+
+      } catch (err) {
+        console.error('loadSettingsData error', err);
+      }
+    }
+
+    async function saveSettings() {
+      const inputs = document.querySelectorAll('[data-setting-key]');
+      const updateList = [];
+      inputs.forEach(inp => {
+        updateList.push({
+          key: inp.getAttribute('data-setting-key'),
+          value: inp.value.trim()
+        });
+      });
+
+      try {
+        const resp = await fetch('/api/v1/settings', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${currentAuthToken}`,
+          },
+          body: JSON.stringify({ settings: updateList }),
+        });
+        const res = await resp.json();
+        if (resp.ok) {
+          alert(res.message || 'Lưu cấu hình thành công!');
+          closeSettingsModal();
+        } else {
+          alert('Lỗi lưu cấu hình: ' + (res.detail || res.message));
+        }
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      }
+    }
+
+    async function resetDefaultSettings() {
+      if (!confirm('Bạn có chắc chắn muốn khôi phục toàn bộ tham số về giá trị mặc định ban đầu?')) return;
+      try {
+        const resp = await fetch('/api/v1/settings/reset_defaults', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${currentAuthToken}` }
+        });
+        const res = await resp.json();
+        if (resp.ok) {
+          alert(res.message);
+          loadSettingsData();
+        } else {
+          alert('Lỗi: ' + res.detail);
+        }
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      }
+    }
+  </script>
+</body>
+</html>
+"""
+
+@router.get("/dashboard", response_class=HTMLResponse)
+async def get_dashboard():
+    """Serve the complete Interactive Web Dashboard."""
+    return HTMLResponse(content=DASHBOARD_HTML)
+
+@router.get("/", response_class=RedirectResponse)
+async def root_redirect():
+    """Redirect home route to /dashboard."""
+    return RedirectResponse(url="/dashboard")

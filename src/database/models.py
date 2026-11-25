@@ -131,3 +131,15 @@ class TradeSetting(Base, TimestampMixin):
     data_type: Mapped[str] = mapped_column(String(16), nullable=False, default="str")  # float, int, bool, str
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="general", index=True)
     description: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
+class User(Base, TimestampMixin):
+    """User account with Role-Based Access Control (RBAC)."""
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    email: Mapped[Optional[str]] = mapped_column(String(128), unique=True, nullable=True)
+    hashed_password: Mapped[str] = mapped_column(String(256), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="USER", index=True)  # ADMIN | USER
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+

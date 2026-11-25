@@ -17,6 +17,11 @@ class AuthenticationException(TradingWarningException):
     def __init__(self, detail: str = "Authentication failed"):
         super().__init__(detail, code="AUTHENTICATION_FAILED")
 
+class PermissionDeniedException(TradingWarningException):
+    """Raised when user role has insufficient privileges."""
+    def __init__(self, detail: str = "Permission denied: admin privileges required"):
+        super().__init__(detail, code="PERMISSION_DENIED")
+
 class KeyRotationExhaustedException(TradingWarningException):
     """Raised when all LLM API keys in the pool are rate-limited or dead."""
     def __init__(self, provider: str = "Gemini"):

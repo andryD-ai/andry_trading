@@ -356,6 +356,9 @@ class TradeSettingService:
 
         return row
 
+    get_all_as_dict = get_all_settings
+    seed_from_example_if_empty = seed_default_settings
+
     @classmethod
     async def dump_to_env_file(cls, session: AsyncSession, target_path: str | Path) -> Path:
         """
@@ -421,3 +424,5 @@ class TradeSettingService:
         target.write_text(content, encoding="utf-8")
         logger.info("trade_settings_dumped", file_path=str(target), parameters_count=len(rows))
         return target
+
+TradeSettingsService = TradeSettingService

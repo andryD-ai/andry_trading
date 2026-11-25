@@ -23,6 +23,8 @@ AsyncSessionLocal = async_sessionmaker(
     autoflush=False,
 )
 
+async_session_factory = AsyncSessionLocal
+
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     """Dependency helper providing an async database session."""
     async with AsyncSessionLocal() as session:
@@ -30,3 +32,5 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
             yield session
         finally:
             await session.close()
+
+get_db = get_db_session
