@@ -73,6 +73,8 @@ async def lifespan(app: FastAPI):
                     "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS cached_change_24h_pct NUMERIC(8, 4);",
                     "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS volume_24h_usd NUMERIC(36, 18);",
                     "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS liquidity_usd NUMERIC(36, 18);",
+                    "ALTER TABLE market_intelligence_articles ADD COLUMN IF NOT EXISTS full_content TEXT;",
+                    "ALTER TABLE meme_social_signals ADD COLUMN IF NOT EXISTS source_url VARCHAR(512);",
                 ]:
                     try:
                         from sqlalchemy import text

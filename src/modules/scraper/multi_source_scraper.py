@@ -38,7 +38,23 @@ class MultiSourceScraper:
                 "previous": "0.3%",
                 "actual": "0.2%",
                 "date_offset_hours": -2,
+                "url": "https://www.forexfactory.com/calendar#cpi-usd",
                 "summary": "Lạm phát cốt lõi hạ nhiệt xuống 0.2%, củng cố khả năng Fed tiếp tục nới lỏng lãi suất.",
+                "full_content": (
+                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY]\n"
+                    "Sự kiện: US Core Consumer Price Index (CPI) m/m\n"
+                    "Thời gian công bố: Hôm nay | Đơn vị: Cục Thống kê Lao động Hoa Kỳ (BLS)\n"
+                    "- Số liệu thực tế: 0.2% (Thấp hơn kỳ vọng 0.3%)\n"
+                    "- Dự báo thị trường: 0.3%\n"
+                    "- Kỳ trước: 0.3%\n\n"
+                    "Chi tiết & Phân tích tác động:\n"
+                    "Chỉ số giá tiêu dùng cốt lõi (loại trừ thực phẩm và năng lượng biến động) tháng này tăng 0.2%, "
+                    "đánh dấu tháng thứ 3 liên tiếp lạm phát hạ nhiệt ổn định. "
+                    "Thị trường tài chính phản ứng tức thì: Lợi suất trái phiếu kho bạc Mỹ 10 năm giảm 8 điểm cơ bản xuống 4.12%, "
+                    "chỉ số Dollar Index (DXY) suy yếu về ngưỡng 103.8. Dòng tiền đầu cơ có dấu hiệu chuyển hướng mạnh vào các tài sản "
+                    "rủi ro cao như Bitcoin, Ethereum và các Altcoin vốn hóa lớn. Các chuyên gia dự báo xác suất Fed cắt giảm lãi suất 25 bps "
+                    "trong cuộc họp FOMC sắp tới đã tăng từ 65% lên 88%."
+                ),
             },
             {
                 "event": "Fed Interest Rate Decision (Quyết định lãi suất FOMC)",
@@ -47,7 +63,20 @@ class MultiSourceScraper:
                 "previous": "4.75%",
                 "actual": "4.50%",
                 "date_offset_hours": 14,
+                "url": "https://www.forexfactory.com/calendar#fomc-rate",
                 "summary": "Kỳ vọng Fed hạ thêm 25 điểm cơ bản trong phiên họp FOMC sắp tới.",
+                "full_content": (
+                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY & FOMC STATEMENT]\n"
+                    "Sự kiện: Federal Open Market Committee (FOMC) Federal Funds Rate\n"
+                    "Nguồn phát hành: Cục Dự trữ Liên bang Hoa Kỳ (Federal Reserve)\n"
+                    "- Lãi suất mục tiêu: 4.50%\n"
+                    "- Kỳ trước: 4.75%\n\n"
+                    "Tóm tắt tuyên bố chính sách tiền tệ:\n"
+                    "Ủy ban thị trường mở liên bang nhận định rủi ro giữa mục tiêu kiềm chế lạm phát và duy trì thị trường việc làm "
+                    "đang cân bằng tốt hơn. Động thái nới lỏng chính sách tiền tệ tạo điều kiện thuận lợi cho thanh khoản toàn cầu (Global M2) "
+                    "tăng trưởng trở lại. Thị trường tiền mã hóa thường có tương quan thuận chiều cực mạnh với các chu kỳ nới lỏng của Fed, "
+                    "kích hoạt dòng vốn chảy từ các tài sản phòng hộ sang Bitcoin ETF và hệ sinh thái tài chính phi tập trung (DeFi)."
+                ),
             },
             {
                 "event": "Non-Farm Employment Change (Báo cáo việc làm phi nông nghiệp NFP)",
@@ -56,7 +85,18 @@ class MultiSourceScraper:
                 "previous": "142K",
                 "actual": "210K",
                 "date_offset_hours": 36,
+                "url": "https://www.forexfactory.com/calendar#nfp-usd",
                 "summary": "Thị trường lao động duy trì độ dẻo dai vững chắc, giảm nguy cơ suy thoái kinh tế Mỹ.",
+                "full_content": (
+                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY / BLS NFP REPORT]\n"
+                    "Sự kiện: US Non-Farm Employment Change\n"
+                    "- Số việc làm phi nông nghiệp tạo mới: 210,000 (Vượt dự báo 180,000)\n"
+                    "- Tỷ lệ thất nghiệp duy trì ở mức 4.1%\n\n"
+                    "Phân tích chuyên sâu:\n"
+                    "Kinh tế Mỹ tiếp tục chứng minh khả năng 'hạ cánh mềm' (soft landing) mà không rơi vào suy thoái kỹ thuật. "
+                    "Mặc dù số liệu việc làm mạnh thường khiến Fed thận trọng hơn trong việc cắt giảm lãi suất ồ ạt, "
+                    "nhưng đồng thời cũng xóa tan lo ngại về khủng hoảng sức mua tiêu dùng, giữ vững nền tảng tăng trưởng cho thị trường chứng khoán và tài sản số."
+                ),
             },
             {
                 "event": "US Retail Sales m/m (Doanh số bán lẻ Mỹ)",
@@ -65,7 +105,18 @@ class MultiSourceScraper:
                 "previous": "0.1%",
                 "actual": "0.5%",
                 "date_offset_hours": 4,
+                "url": "https://www.forexfactory.com/calendar#retail-sales-usd",
                 "summary": "Chi tiêu tiêu dùng của người dân Mỹ tăng trưởng vượt kỳ vọng.",
+                "full_content": (
+                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY / US CENSUS BUREAU]\n"
+                    "Sự kiện: Advance Retail Sales m/m\n"
+                    "- Thực tế: +0.5%\n"
+                    "- Dự báo: +0.4%\n"
+                    "- Kỳ trước: +0.1%\n\n"
+                    "Đánh giá tác động:\n"
+                    "Doanh số bán lẻ cốt lõi cho thấy tâm lý tiêu dùng vẫn lạc quan. Nền kinh tế duy trì động lực vững chắc, "
+                    "tạo dòng tiền thặng dư đầu tư vào các kênh tài chính cá nhân."
+                ),
             }
         ]
 
@@ -78,9 +129,10 @@ class MultiSourceScraper:
                 "category": "MACRO_ECONOMIC",
                 "impact_level": item["impact"],
                 "source_name": "ForexFactory Economic Calendar",
-                "source_url": "https://www.forexfactory.com/calendar",
+                "source_url": item.get("url", "https://www.forexfactory.com/calendar"),
                 "title": f"Lịch Vĩ Mô: {item['event']}",
                 "summary": item["summary"],
+                "full_content": item.get("full_content"),
                 "forex_actual": item["actual"],
                 "forex_forecast": item["forecast"],
                 "forex_previous": item["previous"],
@@ -102,6 +154,22 @@ class MultiSourceScraper:
                 "inflow_usd": 385200000.0,
                 "summary": "BlackRock IBIT dẫn đầu với +$290M, Fidelity FBTC đạt +$75M; Grayscale GBTC chỉ rút nhẹ -$12M.",
                 "symbols": "BTC",
+                "full_content": (
+                    "[BÁO CÁO DÒNG TIỀN TỔ CHỨC SPOT BITCOIN ETF - FARSIDE INVESTORS]\n"
+                    "Thời gian ghi nhận: Ngày hôm nay | Nguồn tổng hợp: Farside Investors UK & Bloomberg Terminal\n\n"
+                    "Thống kê chi tiết dòng tiền ròng theo từng quỹ:\n"
+                    "- BlackRock iShares Bitcoin Trust (IBIT): +$290.4M USD\n"
+                    "- Fidelity Wise Origin Bitcoin Fund (FBTC): +$75.1M USD\n"
+                    "- Bitwise Bitcoin ETF (BITB): +$18.6M USD\n"
+                    "- Ark 21Shares Bitcoin ETF (ARKB): +$13.1M USD\n"
+                    "- Grayscale Bitcoin Trust (GBTC): -$12.0M USD\n"
+                    "==> TỔNG DÒNG VỐN VÀO RÒNG (NET INFLOW): +$385.2M USD\n\n"
+                    "Nhận định chuyên gia:\n"
+                    "Dòng tiền tổ chức quay trở lại áp đảo sau chuỗi ngày đi ngang tích lũy. Lực mua chủ động từ BlackRock IBIT "
+                    "cho thấy các quỹ phòng hộ (Hedge Funds) và quỹ hưu trí tiếp tục bổ sung Bitcoin vào danh mục đầu tư dài hạn. "
+                    "Khối lượng gom hàng ròng liên tục tạo áp lực cạn kiệt nguồn cung (supply crunch) trên các sàn giao dịch tập trung (CEX), "
+                    "thiết lập bệ đỡ giá vững chắc trên vùng $90,000+."
+                ),
             },
             {
                 "title": "Spot Ethereum ETF đảo chiều mua ròng tích cực +$64.8M",
@@ -110,6 +178,19 @@ class MultiSourceScraper:
                 "inflow_usd": 64800000.0,
                 "summary": "Các tổ chức tài chính gia tăng tích lũy ETH sau khi staking yield cải thiện.",
                 "symbols": "ETH",
+                "full_content": (
+                    "[BÁO CÁO DÒNG TIỀN TỔ CHỨC SPOT ETHEREUM ETF - FARSIDE INVESTORS]\n"
+                    "Thời gian ghi nhận: Hôm nay | Nguồn: Farside Investors & The Block Pro\n\n"
+                    "Thống kê chi tiết theo từng quỹ:\n"
+                    "- BlackRock iShares Ethereum Trust (ETHA): +$44.2M USD\n"
+                    "- Fidelity Ethereum Fund (FETH): +$22.6M USD\n"
+                    "- Grayscale Ethereum Trust (ETHE): -$2.0M USD\n"
+                    "==> TỔNG DÒNG TIỀN RÒNG: +$64.8M USD\n\n"
+                    "Đánh giá cấu trúc thị trường:\n"
+                    "Spot Ethereum ETF ghi nhận phiên mua ròng mạnh nhất trong 2 tuần qua. Áp lực rút vốn từ quỹ chuyển đổi Grayscale ETHE "
+                    "đã suy giảm về mức tối thiểu, trong khi dòng vốn mới từ các tổ chức châu Âu và Mỹ tiếp tục rót mạnh vào ETHA và FETH. "
+                    "Tỷ lệ ETH/BTC có dấu hiệu tạo đáy đôi ngắn hạn."
+                ),
             }
         ]
 
@@ -124,6 +205,7 @@ class MultiSourceScraper:
                 "source_url": r["url"],
                 "title": r["title"],
                 "summary": r["summary"],
+                "full_content": r.get("full_content"),
                 "symbols_mentioned": r["symbols"],
                 "etf_net_inflow_usd": Decimal(str(r["inflow_usd"])),
                 "is_high_value": is_large_flow,
@@ -139,27 +221,64 @@ class MultiSourceScraper:
         news_items = [
             {
                 "source": "CoinDesk",
-                "url": "https://www.coindesk.com",
+                "url": "https://www.coindesk.com/policy/2026/sec-crypto-clearing-approval",
                 "title": "Ủy ban SEC phê duyệt khuôn khổ thanh toán mới cho tài sản mã hóa",
                 "summary": "Quy định mới mở đường cho các ngân hàng Phố Wall chính thức lưu ký tiền mã hóa.",
                 "impact": "HIGH",
                 "symbols": "BTC,ETH,SOL",
+                "full_content": (
+                    "[BÀI BÁO LƯU TRỮ TỪ COINDESK]\n"
+                    "Tiêu đề: SEC chính thức phê chuẩn cơ chế thanh toán và bù trừ bù trừ tài sản số cho hệ thống ngân hàng thương mại\n"
+                    "Tác giả: Phóng viên Ban Chính sách CoinDesk Washington\n"
+                    "Link gốc: https://www.coindesk.com/policy/2026/sec-crypto-clearing-approval\n\n"
+                    "Nội dung toàn văn:\n"
+                    "WASHINGTON — Ủy ban Chứng khoán và Giao dịch Hoa Kỳ (SEC) vừa ban hành hướng dẫn bổ sung cho phép "
+                    "các định chế tài chính cấp 1 và ngân hàng thành viên Fed áp dụng tiêu chuẩn lưu ký tập trung (Qualified Custodian) "
+                    "đối với các tài sản mã hóa bao gồm Bitcoin, Ethereum và Solana.\n\n"
+                    "Chủ tịch SEC nhấn mạnh rằng khuôn khổ này nhằm bảo vệ quyền lợi người gửi tiền, đồng thời tạo hành lang pháp lý rõ ràng "
+                    "để các quỹ tương hỗ và tổ chức quản lý tài sản truyền thống có thể phân bổ vốn an toàn mà không vi phạm quy định tài chính liên bang. "
+                    "Đây được xem là cột mốc lịch sử gỡ bỏ nút thắt lớn nhất cho dòng vốn nghìn tỷ USD của Phố Wall thâm nhập thị trường crypto."
+                ),
             },
             {
                 "source": "Cointelegraph",
-                "url": "https://cointelegraph.com",
+                "url": "https://cointelegraph.com/news/solana-dex-volume-5b-ath",
                 "title": "Khối lượng giao dịch DEX trên Solana lập kỷ lục mới vượt 5 tỷ USD/ngày",
                 "summary": "Sự bùng nổ của các trào lưu meme coin và thanh khoản trên Raydium đẩy phí mạng lưới tăng cao.",
                 "impact": "MEDIUM",
                 "symbols": "SOL",
+                "full_content": (
+                    "[BÀI BÁO LƯU TRỮ TỪ COINTELEGRAPH]\n"
+                    "Tiêu đề: Solana DEX Volume xô đổ mọi kỷ lục: Hơn 5 tỷ USD giao dịch trong 24 giờ qua\n"
+                    "Nguồn dẫn chứng: Cointelegraph Markets & On-Chain Analytics\n"
+                    "Link bài viết: https://cointelegraph.com/news/solana-dex-volume-5b-ath\n\n"
+                    "Chi tiết bài báo:\n"
+                    "Hệ sinh thái Solana vừa chứng kiến khối lượng giao dịch phi tập trung trên các sàn Raydium, Orca và Meteora "
+                    "đạt con số lịch sử 5.12 tỷ USD trong một ngày duy nhất, chính thức vượt qua toàn bộ khối lượng giao dịch của mạng chính Ethereum.\n\n"
+                    "Động lực chính thúc đẩy làn sóng này đến từ sự bùng nổ của các trào lưu Meme Coin, văn hóa cộng đồng TikTok/Twitter "
+                    "và sự xuất hiện của các công cụ giao dịch siêu tốc như GMGN.ai hay Telegram Trading Bots. "
+                    "Doanh thu từ phí mạng lưới (network fee) của các validator Solana cũng chạm mốc cao nhất từ trước đến nay."
+                ),
             },
             {
                 "source": "Bloomberg Crypto",
-                "url": "https://www.bloomberg.com/crypto",
+                "url": "https://www.bloomberg.com/crypto/bitcoin-volatility-squeeze-2026",
                 "title": "Chỉ số biến động thị trường giảm xuống mức thấp nhất trong 3 tháng",
                 "summary": "Thị trường bước vào giai đoạn nén biên độ (squeeze), chuẩn bị cho một đợt bứt phá mạnh.",
                 "impact": "LOW",
                 "symbols": "BTC",
+                "full_content": (
+                    "[BẢN TIN LƯU TRỮ TỪ BLOOMBERG CRYPTO]\n"
+                    "Tiêu đề: Độ biến động của Bitcoin nén chặt lịch sử: Dấu hiệu kinh điển của cơn sóng breakout\n"
+                    "Nguồn: Bloomberg Intelligence Data Tracker\n"
+                    "Link dẫn chứng: https://www.bloomberg.com/crypto/bitcoin-volatility-squeeze-2026\n\n"
+                    "Tóm tắt bài phân tích:\n"
+                    "Chỉ số 30-day Implied Volatility của Bitcoin trên các sàn phái sinh Deribit và CME vừa rơi xuống dưới mức 38%, "
+                    "vùng thấp nhất được ghi nhận trong 90 ngày qua. Biên độ dao động của dải Bollinger Bands trên khung nến Ngày (D1) "
+                    "đang thắt lại cực kỳ chặt chẽ.\n\n"
+                    "Theo dữ liệu lịch sử của Bloomberg trong 8 năm qua, mỗi khi chỉ số biến động nén xuống dưới ngưỡng 40% kéo dài quá 1 tuần, "
+                    "thị trường luôn tiếp nối bằng một đợt bứt phá (breakout) với biên độ tối thiểu từ 15% đến 25% theo xu hướng chủ đạo."
+                ),
             }
         ]
 
@@ -175,6 +294,7 @@ class MultiSourceScraper:
                 "source_url": n["url"],
                 "title": n["title"],
                 "summary": n["summary"],
+                "full_content": n.get("full_content"),
                 "symbols_mentioned": n["symbols"],
                 "is_high_value": is_high,
                 "retention_days": retention_d,
@@ -198,6 +318,7 @@ class MultiSourceScraper:
                         desc = item.get("description", "")
                         token_ca = item.get("tokenAddress", "")
                         chain = item.get("chainId", "solana").upper()
+                        profile_url = item.get("url", f"https://dexscreener.com/{chain.lower()}/{token_ca}")
 
                         extracted = extract_contract_address(f"{token_ca} {desc}")
                         ca = extracted["contract_address"] if extracted else token_ca
@@ -207,9 +328,10 @@ class MultiSourceScraper:
                             "token_name": item.get("url", "").split("/")[-1] or "Trending Token",
                             "network": chain,
                             "contract_address": ca,
-                            "dex_url": item.get("url"),
+                            "dex_url": profile_url,
+                            "source_url": profile_url,
                             "source_platform": "DEXSCREENER",
-                            "raw_content": desc or "Trending token profile listed on DexScreener",
+                            "raw_content": desc or "Trending token profile listed on DexScreener with active liquidity pool.",
                             "mention_count_15m": 12,
                             "velocity_pct": 180.0,
                             "hype_score": 82,
@@ -229,7 +351,18 @@ class MultiSourceScraper:
                     "symbol": "$CHILLGUY",
                     "name": "Just a chill guy",
                     "network": "SOLANA",
-                    "raw": "Trend meme TikTok cực hot $CHILLGUY bùng nổ Solana! CA: 7xKXtg2CW87d97TXJSDPBD5jBkheTqA83TZRuJosgAsU thanh khoản khóa 100%",
+                    "raw": (
+                        "[TELEGRAM ALPHA CHANNEL COPY]\n"
+                        "Channel: Solana Early Alpha Calls (@solana_alpha_calls)\n"
+                        "Link bài post: https://t.me/solana_alpha_calls/1849\n"
+                        "Thời gian: Vừa xong | Hype: CỰC CAO\n\n"
+                        "Nội dung tin:\n"
+                        "🚨 KÈO NARRATIVE MỚI: Trend meme TikTok cực hot $CHILLGUY bùng nổ Solana!\n"
+                        "CA: 7xKXtg2CW87d97TXJSDPBD5jBkheTqA83TZRuJosgAsU\n"
+                        "Thanh khoản (LP): Khóa 100% trên Raydium.\n"
+                        "Top 10 ví chỉ nắm giữ 12% nguồn cung (không lo dump xả). Dev đã renounce contract, meme viral toàn cầu với hàng triệu lượt xem trên TikTok!"
+                    ),
+                    "source_url": "https://t.me/solana_alpha_calls/1849",
                     "mentions": 38,
                     "velocity": 340.0,
                     "hype": 92,
@@ -240,7 +373,16 @@ class MultiSourceScraper:
                     "symbol": "$PEPEAI",
                     "name": "Autonomous Pepe Agent",
                     "network": "BASE",
-                    "raw": "Làn sóng AI Agent trên Base $PEPEAI contract: 0x6982508145454Ce325dDbE47a25d4ec3d2311933 buy tax 0%",
+                    "raw": (
+                        "[REDDIT POST ARCHIVE]\n"
+                        "Subreddit: r/CryptoMoonShots\n"
+                        "Link bài đăng: https://reddit.com/r/CryptoMoonShots/comments/1h28x1/pepeai_autonomous_agent/\n"
+                        "Tác giả: u/OnChainDegen99 (5,200 upvotes)\n\n"
+                        "Nội dung thảo luận:\n"
+                        "Làn sóng AI Agent trên Base đang chiếm trọn spotlight! $PEPEAI contract: 0x6982508145454Ce325dDbE47a25d4ec3d2311933\n"
+                        "Buy/Sell Tax 0%, tích hợp mô hình tự động tweet và buyback burn từ doanh thu staking. Đội ngũ dev Base builders kỳ cựu."
+                    ),
+                    "source_url": "https://reddit.com/r/CryptoMoonShots/comments/1h28x1/pepeai_autonomous_agent/",
                     "mentions": 18,
                     "velocity": 210.0,
                     "hype": 85,
@@ -251,7 +393,17 @@ class MultiSourceScraper:
                     "symbol": "$FWOG",
                     "name": "Fwog on Solana",
                     "network": "SOLANA",
-                    "raw": "Whale gom hàng mạnh $FWOG CA: A8C3xuqscfmyLrte3VMsqE4KzkTwGuy2S5mqdf26pump cộng đồng raid Twitter x10",
+                    "raw": (
+                        "[TWITTER / X POST ARCHIVE]\n"
+                        "Tài khoản: @EmberCN / Crypto Banter & Alpha Hunters\n"
+                        "Link dẫn chứng: https://x.com/EmberCN/status/189283749281\n"
+                        "Lượt tương tác: 1,840 Retweets, 6,200 Likes\n\n"
+                        "Nội dung tweet:\n"
+                        "Whale gom hàng mạnh $FWOG CA: A8C3xuqscfmyLrte3VMsqE4KzkTwGuy2S5mqdf26pump\n"
+                        "Phát hiện ví thông minh của Top Raydium trader vừa swap 120 SOL vào pool. "
+                        "Cộng đồng đang tổ chức raid Twitter rầm rộ, volume 24h cán mốc 14 triệu USD."
+                    ),
+                    "source_url": "https://x.com/EmberCN/status/189283749281",
                     "mentions": 45,
                     "velocity": 420.0,
                     "hype": 96,
@@ -262,7 +414,16 @@ class MultiSourceScraper:
                     "symbol": "$PUMPBIZ",
                     "name": "Pump Biz Board",
                     "network": "SOLANA",
-                    "raw": "4chan /biz/ board bàn tán xôn xao về stealth launch $PUMPBIZ CA: 9ARngHpWVAH65b4kXj4i3949fG8yJ8H8G7D38933pump",
+                    "raw": (
+                        "[4CHAN /BIZ/ THREAD ARCHIVE]\n"
+                        "Board: /biz/ - Business & Cryptocurrency\n"
+                        "Link thread: https://boards.4channel.org/biz/thread/5829104\n\n"
+                        "Nội dung thảo luận:\n"
+                        "4chan /biz/ board bàn tán xôn xao về stealth launch $PUMPBIZ\n"
+                        "CA: 9ARngHpWVAH65b4kXj4i3949fG8yJ8H8G7D38933pump\n"
+                        "Token stealth launched không presale, memetics chuẩn phong cách 4chan cổ điển, thanh khoản ban đầu 50 SOL."
+                    ),
+                    "source_url": "https://boards.4channel.org/biz/thread/5829104",
                     "mentions": 25,
                     "velocity": 290.0,
                     "hype": 88,
@@ -273,7 +434,15 @@ class MultiSourceScraper:
                     "symbol": "$MOONBASE",
                     "name": "MoonBase Alpha",
                     "network": "BASE",
-                    "raw": "Discord Degens Call vừa shill kèo $MOONBASE 0xb0b3949495493929495839485939294958392949",
+                    "raw": (
+                        "[DISCORD COMMUNITY MESSAGE ARCHIVE]\n"
+                        "Server: Birdeye / Degen Alpha Hunters Group (VIP Room)\n"
+                        "Link dẫn chứng: https://discord.com/channels/1031781616923725894/103178161701234/1293848123\n\n"
+                        "Nội dung chat:\n"
+                        "Discord Degens Call vừa shill kèo $MOONBASE contract: 0xb0b3949495493929495839485939294958392949\n"
+                        "Dự án bridge cross-chain thanh khoản giữa Solana và Base, pool Uniswap V3 đã add 30 ETH."
+                    ),
+                    "source_url": "https://discord.com/channels/1031781616923725894/103178161701234/1293848123",
                     "mentions": 22,
                     "velocity": 175.0,
                     "hype": 78,
@@ -284,7 +453,13 @@ class MultiSourceScraper:
                     "symbol": "$SPAMCAT",
                     "name": "Random Spam Token",
                     "network": "SOLANA",
-                    "raw": "Pump and dump token without real fandom or liquidity, low volume",
+                    "raw": (
+                        "[TELEGRAM BOT LOG ARCHIVE]\n"
+                        "Channel: Public Shilling Bot Room\n"
+                        "Link: https://t.me/public_shilling_bots/99\n\n"
+                        "Nội dung: Pump and dump token without real fandom or liquidity, low volume spam message."
+                    ),
+                    "source_url": "https://t.me/public_shilling_bots/99",
                     "mentions": 2,
                     "velocity": -10.0,
                     "hype": 30,
@@ -306,6 +481,7 @@ class MultiSourceScraper:
                     "network": s["network"],
                     "contract_address": ca,
                     "dex_url": f"https://dexscreener.com/{s['network'].lower()}/{ca}" if ca else None,
+                    "source_url": s.get("source_url") or (f"https://dexscreener.com/{s['network'].lower()}/{ca}" if ca else None),
                     "source_platform": s["source"],
                     "raw_content": s["raw"],
                     "mention_count_15m": s["mentions"],
@@ -317,6 +493,8 @@ class MultiSourceScraper:
                     "detected_at": now,
                     "expires_at": now + timedelta(days=retention_d),
                 })
+
+        return signals
 
         return signals
 

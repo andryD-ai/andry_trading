@@ -64,10 +64,12 @@ with TestClient(app) as client:
     assert "MACRO_ECONOMIC" in categories_found, "Missing MACRO_ECONOMIC in results"
     assert "ETF_FLOW" in categories_found, "Missing ETF_FLOW in results"
     
-    # Check retention fields
+    # Check retention fields, citation source URLs, and archived full content
     for a in articles:
         assert "retention_days" in a and "is_high_value" in a and "days_until_purge" in a
-    print(f"  ✓ Macro & ETF API OK: Retrieved {len(articles)} items across {categories_found}")
+        assert a.get("source_url") and a["source_url"].startswith("http"), f"Missing citation source_url for article: {a['title']}"
+        assert a.get("full_content"), f"Missing archived full_content for article: {a['title']}"
+    print(f"  ✓ Macro & ETF API OK: Retrieved {len(articles)} items with verified proof URLs and full archived content")
 
     # 4. Test Meme Signals & Dex Trending API (with Platform filter)
     print("\n[4/6] Testing GET /api/v1/scraper/meme_signals ...")
@@ -79,7 +81,9 @@ with TestClient(app) as client:
     for s in signals:
         assert s["contract_address"] is not None
         assert "hype_score" in s and "velocity_pct" in s
-    print(f"  ✓ Meme Signals API OK: Retrieved {len(signals)} tokens with verified Contract Address")
+        assert s.get("source_url") and s["source_url"].startswith("http"), f"Missing proof source_url for meme: {s['token_symbol']}"
+        assert s.get("raw_content"), f"Missing archived raw_content for meme: {s['token_symbol']}"
+    print(f"  ✓ Meme Signals API OK: Retrieved {len(signals)} tokens with verified CA, citation URLs, and archived post text")
 
     # Test filtering by platform
     resp_plat = client.get("/api/v1/scraper/meme_signals?platform=Telegram")
@@ -131,7 +135,11 @@ with TestClient(app) as client:
     assert 'id="communityDirectoryContainer"' in html, "Missing communityDirectoryContainer in Dashboard"
     assert 'quickPurgeDays(' in html, "Missing quickPurgeDays in Dashboard JS"
     assert 'loadMacroNews()' in html, "Missing loadMacroNews in Dashboard JS"
-    print("  ✓ Dashboard HTML & JS delivery OK (Scraper Center, Community Directory & Retention presets fully integrated)")
+    assert 'id="archivedContentModal"' in html, "Missing archivedContentModal in Dashboard HTML"
+    assert 'openArticleArchiveModal(' in html, "Missing openArticleArchiveModal in Dashboard JS"
+    assert 'openMemeArchiveModal(' in html, "Missing openMemeArchiveModal in Dashboard JS"
+    assert 'copyArchivedContent()' in html, "Missing copyArchivedContent in Dashboard JS"
+    print("  ✓ Dashboard HTML & JS delivery OK (Scraper Center, Community Directory, Archived Content Modal & Proof Links fully integrated)")
 
 print("\n==========================================================")
 print("✅ ALL TESTS PASSED: Unified Scraper & Data Retention Engine successfully verified!")

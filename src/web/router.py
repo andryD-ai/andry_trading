@@ -604,9 +604,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <th class="py-2 px-2">Contract Address (CA)</th>
                 <th class="py-2 px-2">Động Lượng (Hype)</th>
                 <th class="py-2 px-2">Tốc Độ Bàn Tán</th>
-                <th class="py-2 px-2">Nguồn Bắt Gặp</th>
+                <th class="py-2 px-2">Nguồn & Dẫn Chứng</th>
                 <th class="py-2 px-2">Hạn Lưu Trữ</th>
-                <th class="py-2 px-2 text-right">Theo Dõi</th>
+                <th class="py-2 px-2 text-right">Thao Tác</th>
               </tr>
             </thead>
             <tbody id="memeSignalsTableBody" class="divide-y divide-borderDark text-[11px]">
@@ -820,6 +820,62 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
 
         <button onclick="closeReasoningModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-2 rounded text-xs">Đóng Cửa Sổ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ARCHIVED CONTENT & PROOF LINK VIEWER -->
+  <div id="archivedContentModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-2xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-lg">📖</span>
+          <span>NỘI DUNG TIN LƯU TRỮ CỤC BỘ & LINK DẪN CHỨNG</span>
+        </h3>
+        <button onclick="closeArchivedContentModal()" class="text-slate-400 hover:text-white text-base">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto space-y-3 text-xs pr-1">
+        <!-- Header Info -->
+        <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800 space-y-1.5">
+          <div id="archiveModalTitle" class="font-bold text-white text-sm leading-snug">--</div>
+          <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+            <span>Nguồn: <b id="archiveModalSource" class="text-cyan-400 font-medium">--</b></span>
+            <span id="archiveModalRetention" class="text-amber-400 font-mono text-[10px]">--</span>
+          </div>
+        </div>
+
+        <!-- Citation Link Banner -->
+        <div class="p-2.5 rounded-lg bg-indigo-950/60 border border-indigo-800/60 flex items-start gap-2">
+          <span class="text-indigo-400 font-bold">🔗</span>
+          <div class="text-[11px] flex-1">
+            <span class="text-slate-300 font-medium">Link Dẫn Chứng Gốc: </span>
+            <a id="archiveModalUrl" href="#" target="_blank" class="text-cyan-400 hover:underline break-all font-mono ml-1">-- ↗</a>
+          </div>
+        </div>
+
+        <!-- Full Archived Content Box -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-slate-400 text-[11px]">
+            <span class="font-semibold text-slate-300">Nội Dung Đã Copy Lưu Trữ Vào Database:</span>
+            <button onclick="copyArchivedContent()" class="text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-mono text-[10px]">
+              📋 Sao Chép Toàn Bộ
+            </button>
+          </div>
+          <div id="archiveModalBody" class="whitespace-pre-wrap font-sans text-xs bg-slate-950 p-4 rounded-lg border border-slate-800 text-slate-200 max-h-72 overflow-y-auto leading-relaxed">
+            <!-- Injected via JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="border-t border-borderDark pt-3 flex justify-between items-center">
+        <button onclick="copyArchivedContent()" class="px-3 py-1.5 rounded bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-700 text-xs font-semibold flex items-center gap-1">
+          📋 Copy Nội Dung
+        </button>
+        <button onclick="closeArchivedContentModal()" class="px-4 py-1.5 rounded bg-slate-800 text-slate-300 text-xs hover:bg-slate-700 font-medium">
+          Đóng
+        </button>
       </div>
     </div>
   </div>
@@ -1496,6 +1552,47 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       filterMemeByPlatform(platformName);
     }
 
+    let cachedArticlesMap = {};
+    let cachedMemeSignalsMap = {};
+
+    function openArticleArchiveModal(id) {
+      const art = cachedArticlesMap[id];
+      if (!art) return;
+      document.getElementById('archiveModalTitle').innerText = art.title;
+      document.getElementById('archiveModalSource').innerText = `${art.source_name} (${art.category || 'VĨ MÔ'})`;
+      const urlEl = document.getElementById('archiveModalUrl');
+      urlEl.href = art.source_url || '#';
+      urlEl.innerText = art.source_url || 'Không có liên kết dẫn chứng';
+      document.getElementById('archiveModalRetention').innerText = `Hạn lưu trữ: Còn ${art.days_until_purge} ngày (${art.retention_days} ngày ban đầu)`;
+      document.getElementById('archiveModalBody').innerText = art.full_content || art.summary || 'Chưa có nội dung toàn văn';
+      document.getElementById('archivedContentModal').classList.remove('hidden');
+    }
+
+    function openMemeArchiveModal(id) {
+      const sig = cachedMemeSignalsMap[id];
+      if (!sig) return;
+      document.getElementById('archiveModalTitle').innerText = `${sig.token_symbol} - ${sig.token_name} (${sig.network})`;
+      document.getElementById('archiveModalSource').innerText = `${sig.source_platform} [Hype: ${sig.hype_score}/100]`;
+      const urlEl = document.getElementById('archiveModalUrl');
+      const citationUrl = sig.source_url || sig.dex_url || '#';
+      urlEl.href = citationUrl;
+      urlEl.innerText = citationUrl !== '#' ? citationUrl : 'Không có liên kết dẫn chứng';
+      document.getElementById('archiveModalRetention').innerText = `Hạn lưu trữ: Còn ${sig.days_until_purge} ngày | CA: ${sig.contract_address || 'Chưa có'}`;
+      document.getElementById('archiveModalBody').innerText = sig.raw_content || 'Chưa có nội dung bài đăng lưu trữ';
+      document.getElementById('archivedContentModal').classList.remove('hidden');
+    }
+
+    function closeArchivedContentModal() {
+      document.getElementById('archivedContentModal').classList.add('hidden');
+    }
+
+    function copyArchivedContent() {
+      const text = document.getElementById('archiveModalBody').innerText;
+      if (!text) return;
+      navigator.clipboard.writeText(text);
+      alert('Đã sao chép toàn bộ nội dung bài lưu trữ vào clipboard!');
+    }
+
     async function loadMacroNews() {
       try {
         const resp = await fetch('/api/v1/scraper/macro_and_etf?limit=12');
@@ -1506,7 +1603,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           return;
         }
 
+        cachedArticlesMap = {};
         container.innerHTML = d.articles.map(a => {
+          cachedArticlesMap[a.id] = a;
           const isHigh = a.impact_level === 'HIGH';
           const isEtf = a.category === 'ETF_FLOW';
           const impactBadge = isHigh ? '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">HIGH IMPACT (ĐỎ)</span>' : '<span class="badge-pill bg-amber-950 text-amber-400 border border-amber-800">MEDIUM</span>';
@@ -1521,17 +1620,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           }
 
           return `
-            <div class="p-2.5 rounded bg-slate-900 border border-slate-800 hover:border-cyan-800 transition">
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[10px] text-cyan-400 font-semibold">${a.source_name}</span>
-                <div class="flex items-center space-x-1">
-                  ${impactBadge}
-                  <span class="text-[9px] text-slate-500 font-mono">Lưu ${a.days_until_purge}d</span>
+            <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-cyan-800/80 transition flex flex-col justify-between space-y-2">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[10px] text-cyan-400 font-semibold flex items-center gap-1">
+                    <span>📡</span>
+                    <span>${a.source_name}</span>
+                  </span>
+                  <div class="flex items-center space-x-1.5">
+                    ${impactBadge}
+                    <span class="text-[9px] text-slate-500 font-mono">Lưu ${a.days_until_purge}d</span>
+                  </div>
                 </div>
+                <a href="${a.source_url || '#'}" target="_blank" class="font-bold text-white hover:text-cyan-300 block line-clamp-2 text-xs leading-snug">${a.title}</a>
+                <p class="text-[11px] text-slate-400 line-clamp-2 mt-1.5 leading-relaxed">${a.summary || ''}</p>
+                ${subDetails}
               </div>
-              <a href="${a.source_url || '#'}" target="_blank" class="font-bold text-white hover:text-cyan-300 block line-clamp-1">${a.title}</a>
-              <p class="text-[11px] text-slate-400 line-clamp-2 mt-1">${a.summary || ''}</p>
-              ${subDetails}
+
+              <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-1 text-[10px]">
+                <a href="${a.source_url || '#'}" target="_blank" class="text-cyan-400 hover:text-cyan-300 font-medium flex items-center gap-0.5">
+                  <span>🔗 Dẫn Chứng Nguồn</span> ↗
+                </a>
+                <button onclick="openArticleArchiveModal(${a.id})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1 font-medium transition">
+                  <span>📖 Đọc Bài Lưu</span>
+                </button>
+              </div>
             </div>
           `;
         }).join('');
@@ -1551,7 +1664,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           return;
         }
 
+        cachedMemeSignalsMap = {};
         tbody.innerHTML = d.signals.map(s => {
+          cachedMemeSignalsMap[s.id] = s;
           const caDisplay = s.contract_address ? 
             `<div class="flex items-center space-x-1"><span class="text-indigo-400 font-mono">${s.contract_address.substring(0, 6)}...${s.contract_address.substring(s.contract_address.length - 4)}</span><button onclick="navigator.clipboard.writeText('${s.contract_address}'); alert('Đã sao chép CA: ${s.contract_address}');" class="text-slate-400 hover:text-white" title="Sao chép CA">📋</button></div>` :
             '<span class="text-slate-500 italic">Chưa có CA</span>';
@@ -1563,12 +1678,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <td class="py-2.5 px-2">${caDisplay}</td>
               <td class="py-2.5 px-2"><span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800 font-bold">${s.hype_score} / 100 🔥</span></td>
               <td class="py-2.5 px-2 text-bullGreen font-bold">+${s.velocity_pct}%</td>
-              <td class="py-2.5 px-2 text-slate-400 text-[10px]">${s.source_platform}</td>
+              <td class="py-2.5 px-2">
+                <div class="text-slate-300 text-[10px] line-clamp-1">${s.source_platform}</div>
+                <a href="${s.source_url || s.dex_url || '#'}" target="_blank" class="text-indigo-400 hover:text-indigo-300 text-[10px] inline-flex items-center gap-0.5 mt-0.5 font-medium">
+                  <span>🔗 Dẫn Chứng</span> ↗
+                </a>
+              </td>
               <td class="py-2.5 px-2 font-mono text-slate-400 text-[10px]">Còn ${s.days_until_purge} ngày</td>
               <td class="py-2.5 px-2 text-right">
-                <button onclick="quickAddMemeToWatchlist('${s.contract_address || s.token_symbol}')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800 text-[10px] font-semibold flex items-center gap-0.5 ml-auto">
-                  ⭐ + Watchlist
-                </button>
+                <div class="flex items-center justify-end gap-1">
+                  <button onclick="openMemeArchiveModal(${s.id})" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 font-medium" title="Đọc bài đăng đã lưu trữ">
+                    📄 Bài Lưu
+                  </button>
+                  <button onclick="quickAddMemeToWatchlist('${s.contract_address || s.token_symbol}')" class="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800 text-[10px] font-semibold flex items-center gap-0.5">
+                    ⭐ + Watchlist
+                  </button>
+                </div>
               </td>
             </tr>
           `;

@@ -206,6 +206,7 @@ class MarketIntelligenceArticle(Base, TimestampMixin):
     source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    full_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Archived full text / article content
     symbols_mentioned: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     
     # Specific fields for ETF and ForexFactory
@@ -230,6 +231,7 @@ class MemeSocialSignal(Base, TimestampMixin):
     network: Mapped[str] = mapped_column(String(32), nullable=False, default="SOLANA", index=True)  # SOLANA | BASE | ETHEREUM | BSC
     contract_address: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)  # Extracted CA
     dex_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)  # Proof / citation link to forum, TG message, or post
     
     # Social & Volume Velocity
     source_platform: Mapped[str] = mapped_column(String(64), nullable=False, index=True)  # DEXSCREENER | TWITTER_FEEDS | REDDIT_ALPHA
