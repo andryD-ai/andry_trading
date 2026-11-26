@@ -149,10 +149,10 @@ PUBLIC_DOMAIN=""
 CF_BIN=""
 
 # Check if cloudflared binary exists in bin/ or PATH
-if [ -f "$PROJECT_ROOT/bin/cloudflared" ]; then
+if [ -x "$PROJECT_ROOT/bin/cloudflared" ]; then
     CF_BIN="$PROJECT_ROOT/bin/cloudflared"
 elif command -v cloudflared &> /dev/null; then
-    CF_BIN="cloudflared"
+    CF_BIN="$(command -v cloudflared)"
 fi
 
 # Auto-download free cloudflared binary if missing and tunnel requested
@@ -192,7 +192,13 @@ if [ -n "$CUSTOM_DOMAIN" ]; then
 fi
 
 # Priority 2: Free Cloudflare Quick Tunnel (*.trycloudflare.com)
-if [ -z "$PUBLIC_DOMAIN" ] && [ "$ENABLE_TUNNEL" = true ] && [ -n "$CF_BIN" ]; then
+if [ -z "$PUBLIC_DOMAIN" ] && [ "$ENABLE_TUNNEL" = true ]; then
+    if [ -z "$CF_BIN" ] || [ ! -x "$CF_BIN" ]; then
+        echo "❌ LỖI NGHIÊM TRỌNG: Không tìm thấy hoặc không thể tải binary cloudflared!"
+        echo "   Không thể xây dựng Cloudflare Tunnel. Kết thúc process khởi động."
+        exit 1
+    fi
+
     echo "   • Initiating Free Cloudflare Quick Tunnel on port 8000..."
     TUNNEL_LOG="/tmp/cloudflared_quick_tunnel.log"
     rm -f "$TUNNEL_LOG"
@@ -200,24 +206,45 @@ if [ -z "$PUBLIC_DOMAIN" ] && [ "$ENABLE_TUNNEL" = true ] && [ -n "$CF_BIN" ]; t
     "$CF_BIN" tunnel --url http://localhost:8000 > "$TUNNEL_LOG" 2>&1 &
     TUNNEL_PID=$!
     
-    # Wait up to 10 seconds to capture trycloudflare.com URL
-    for i in {1..20}; do
-        DETECTED_URL=$(grep -oE "https://[a-zA-Z0-9-]+\.trycloudflare\.com" "$TUNNEL_LOG" 2>/dev/null | head -n 1 || echo "")
-        if [ -n "$DETECTED_URL" ]; then
+    # Wait up to 20 seconds to capture trycloudflare.com URL AND verify tunnel connection registration
+    DETECTED_URL=""
+    IS_REGISTERED="0"
+    for i in {1..40}; do
+        if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+            echo "❌ LỖI NGHIÊM TRỌNG: Tiến trình cloudflared (PID: $TUNNEL_PID) đã bị dừng đột ngột!"
+            echo "   Chi tiết log ($TUNNEL_LOG):"
+            tail -n 20 "$TUNNEL_LOG" 2>/dev/null || true
+            exit 1
+        fi
+
+        DETECTED_URL=$(grep -oE "https://[a-zA-Z0-9-]+\.trycloudflare\.com" "$TUNNEL_LOG" 2>/dev/null | head -n 1 || true)
+        IS_REGISTERED=$(grep -c "Registered tunnel connection" "$TUNNEL_LOG" 2>/dev/null || true)
+        IS_REGISTERED=${IS_REGISTERED:-0}
+
+        if [ -n "$DETECTED_URL" ] && [ "$IS_REGISTERED" -ge 1 ]; then
             PUBLIC_DOMAIN="$DETECTED_URL"
             break
         fi
         sleep 0.5
     done
 
-    if [ -n "$PUBLIC_DOMAIN" ]; then
-        echo "   🎉 Khởi tạo Domain Free Cloudflare thành công: $PUBLIC_DOMAIN"
+    # Accept URL if captured and process is still healthy even if registration log is slightly delayed
+    if [ -z "$PUBLIC_DOMAIN" ] && [ -n "$DETECTED_URL" ] && kill -0 "$TUNNEL_PID" 2>/dev/null; then
+        PUBLIC_DOMAIN="$DETECTED_URL"
+    fi
+
+    if [ -n "$PUBLIC_DOMAIN" ] && kill -0 "$TUNNEL_PID" 2>/dev/null; then
+        echo "   🎉 Khởi tạo & kết nối Cloudflare Tunnel thành công: $PUBLIC_DOMAIN (PID: $TUNNEL_PID)"
     else
-        echo "   ⚠️ Chưa bắt kịp URL tunnel trong 8s, tunnel chạy ngầm với PID: $TUNNEL_PID"
+        echo "❌ LỖI NGHIÊM TRỌNG: Không thể xây dựng Cloudflare Tunnel sau 20s!"
+        echo "   Chi tiết log ($TUNNEL_LOG):"
+        tail -n 20 "$TUNNEL_LOG" 2>/dev/null || true
+        echo "   Kết thúc process khởi động. Không gửi thông báo tới Telegram."
+        exit 1
     fi
 fi
 
-# Fallback default if tunnel disabled or offline
+# Fallback default only when tunnel is explicitly disabled (--no-tunnel)
 if [ -z "$PUBLIC_DOMAIN" ]; then
     PUBLIC_DOMAIN="http://localhost:8000"
     echo "   • Running on local address: $PUBLIC_DOMAIN"
