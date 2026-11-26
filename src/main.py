@@ -90,6 +90,8 @@ async def lifespan(app: FastAPI):
                     "ALTER TABLE tracked_trading_plans ADD COLUMN IF NOT EXISTS onchain_flow_context TEXT;",
                     "ALTER TABLE tracked_trading_plans ADD COLUMN IF NOT EXISTS etf_macro_context TEXT;",
                     "ALTER TABLE tracked_trading_plans ADD COLUMN IF NOT EXISTS meme_hype_context TEXT;",
+                    "ALTER TABLE paper_positions ADD COLUMN IF NOT EXISTS capital_bucket VARCHAR(32) DEFAULT 'STABLECOIN';",
+                    "ALTER TABLE paper_positions ADD COLUMN IF NOT EXISTS realized_pnl_usd NUMERIC(16, 4) DEFAULT 0.0000;",
                 ]:
                     try:
                         from sqlalchemy import text

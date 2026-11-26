@@ -26,6 +26,194 @@ class PlanTrackingService:
             raise RuntimeError("Database session not bound to PlanTrackingService")
         return self._session
 
+    @staticmethod
+    def compute_setup_safety_score(
+        symbol: str,
+        entry_low: float,
+        entry_high: float,
+        stop_loss: float,
+        initial_price: float,
+        risk_reward_ratio: float = 2.0,
+        asset_class: str = "MAINSTREAM_ALTCOIN",
+    ) -> float:
+        """
+        Score a setup (0 - 100) prioritizing safety & Risk:Reward quality:
+        - R:R ratio (up to 35 pts)
+        - Stop-loss buffer safety (up to 25 pts)
+        - Asset quality / stability (up to 25 pts)
+        - Entry proximity (up to 15 pts)
+        """
+        # 1. R:R score (35 pts max)
+        rr_score = min(35.0, max(0.0, float(risk_reward_ratio or 1.5)) * 10.0)
+
+        # 2. Stop-loss safety buffer (25 pts max)
+        entry_mid = (float(entry_low) + float(entry_high)) / 2.0 if (entry_low and entry_high) else float(initial_price or 1.0)
+        sl_dist_pct = abs(entry_mid - float(stop_loss)) / entry_mid * 100.0 if entry_mid > 0 else 5.0
+        if 2.0 <= sl_dist_pct <= 10.0:
+            sl_score = 25.0
+        elif 1.0 <= sl_dist_pct < 2.0:
+            sl_score = 16.0
+        elif 10.0 < sl_dist_pct <= 15.0:
+            sl_score = 15.0
+        elif sl_dist_pct < 1.0:
+            sl_score = 8.0  # Too tight, high wick stop-out risk
+        else:
+            sl_score = 10.0
+
+        # 3. Asset stability (25 pts max)
+        base_sym = symbol.replace("$", "").split("/")[0].strip().upper()
+        if base_sym in {"BTC", "ETH", "SOL", "BNB"}:
+            asset_score = 25.0
+        elif "MEME" in (asset_class or "").upper():
+            asset_score = 12.0
+        else:
+            asset_score = 21.0
+
+        # 4. Entry proximity (15 pts max)
+        init_p = float(initial_price or entry_mid or 1.0)
+        entry_gap_pct = abs(init_p - entry_mid) / init_p * 100.0 if init_p > 0 else 2.0
+        if entry_gap_pct <= 2.0:
+            prox_score = 15.0
+        elif entry_gap_pct <= 5.0:
+            prox_score = 10.0
+        else:
+            prox_score = 5.0
+
+        return round(rr_score + sl_score + asset_score + prox_score, 2)
+
+    async def evaluate_capital_and_replace_if_needed(
+        self,
+        symbol: str,
+        direction: str,
+        asset_class: str,
+        execution_strategy: str,
+        allocation_pct: float,
+        initial_price: float,
+        entry_low: float,
+        entry_high: float,
+        stop_loss: float,
+        risk_reward_ratio: float,
+    ) -> tuple[bool, Optional[TrackedTradingPlan]]:
+        """
+        When bucket capital is constrained, compare the new setup's safety score against
+        existing WAITING_ENTRY plans in the same bucket. Replace the weakest pending plan
+        if the new setup is clearly safer/better (+5 pts); otherwise reject the weaker new setup.
+        """
+        from src.database.models import PaperPosition, Portfolio
+        from src.modules.execution.paper_simulator import resolve_capital_bucket
+        from src.modules.settings.service import TradeSettingsService
+
+        trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        bucket = resolve_capital_bucket(symbol, asset_class, execution_strategy, direction, trading_mode)
+        bucket_caps = {
+            "MEMECOIN": TradeSettingsService.get_cached_float("CAPITAL_MEMECOIN_USD", 200.0),
+            "STABLECOIN": TradeSettingsService.get_cached_float("CAPITAL_STABLECOIN_USD", 1000.0),
+            "MARGIN": TradeSettingsService.get_cached_float("CAPITAL_MARGIN_USD", 300.0),
+        }
+        b_cap = bucket_caps.get(bucket, 1000.0)
+        max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 10.0)
+        meme_ticket = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)
+
+        new_est_usd = meme_ticket if bucket == "MEMECOIN" else b_cap * (min(allocation_pct or 5.0, max_weight_pct) / 100.0)
+
+        # Check open positions & realized PnL in this bucket
+        stmt_port = select(Portfolio).where(Portfolio.name == "DEFAULT_PAPER")
+        portfolio = (await self.session.execute(stmt_port)).scalars().first()
+        used_margin = 0.0
+        realized = 0.0
+        if portfolio:
+            stmt_pos = select(PaperPosition).where(
+                PaperPosition.portfolio_id == portfolio.id,
+                PaperPosition.capital_bucket == bucket,
+            )
+            b_pos = (await self.session.execute(stmt_pos)).scalars().all()
+            used_margin = sum(float(pos.allocated_margin_usd) for pos in b_pos if pos.status == "OPEN")
+            realized = sum(float(pos.realized_pnl_usd or 0.0) for pos in b_pos if pos.status != "OPEN")
+
+        available_cash = max(0.0, b_cap + realized - used_margin)
+
+        # Fetch existing WAITING_ENTRY plans in same bucket (excluding same symbol)
+        stmt_wait = select(TrackedTradingPlan).where(
+            TrackedTradingPlan.status == "WAITING_ENTRY",
+            TrackedTradingPlan.symbol != symbol,
+        )
+        waiting_plans = [
+            wp for wp in (await self.session.execute(stmt_wait)).scalars().all()
+            if resolve_capital_bucket(wp.symbol, wp.asset_class, wp.execution_strategy, wp.direction, trading_mode) == bucket
+        ]
+
+        pending_est_total = sum(
+            meme_ticket if bucket == "MEMECOIN" else b_cap * (min(float(wp.allocation_pct or 5.0), max_weight_pct) / 100.0)
+            for wp in waiting_plans
+        )
+
+        # Enough cash for existing waiting plans + new plan
+        if available_cash >= (pending_est_total + new_est_usd):
+            return True, None
+
+        # Constrained capital: compare new setup safety score vs weakest WAITING_ENTRY
+        if not waiting_plans:
+            return (available_cash >= 10.0), None
+
+        new_score = self.compute_setup_safety_score(
+            symbol=symbol,
+            entry_low=entry_low,
+            entry_high=entry_high,
+            stop_loss=stop_loss,
+            initial_price=initial_price,
+            risk_reward_ratio=risk_reward_ratio,
+            asset_class=asset_class,
+        )
+
+        scored_waiting = sorted(
+            waiting_plans,
+            key=lambda wp: self.compute_setup_safety_score(
+                symbol=wp.symbol,
+                entry_low=float(wp.entry_low),
+                entry_high=float(wp.entry_high),
+                stop_loss=float(wp.stop_loss),
+                initial_price=float(wp.initial_price),
+                risk_reward_ratio=float(wp.risk_reward_ratio or 2.0),
+                asset_class=wp.asset_class or "MAINSTREAM_ALTCOIN",
+            ),
+        )
+        weakest = scored_waiting[0]
+        weakest_score = self.compute_setup_safety_score(
+            symbol=weakest.symbol,
+            entry_low=float(weakest.entry_low),
+            entry_high=float(weakest.entry_high),
+            stop_loss=float(weakest.stop_loss),
+            initial_price=float(weakest.initial_price),
+            risk_reward_ratio=float(weakest.risk_reward_ratio or 2.0),
+            asset_class=weakest.asset_class or "MAINSTREAM_ALTCOIN",
+        )
+
+        if new_score >= weakest_score + 5.0:
+            weakest.status = "REPLACED_BY_BETTER_SETUP"
+            weakest.prediction_result = "REPLACED_LOW_SAFETY"
+            weakest.closed_at = datetime.now(timezone.utc)
+            await self.session.commit()
+            logger.info(
+                "pending_plan_replaced_by_safer_setup",
+                replaced_plan=weakest.plan_code,
+                replaced_symbol=weakest.symbol,
+                replaced_score=weakest_score,
+                new_symbol=symbol,
+                new_score=new_score,
+                bucket=bucket,
+            )
+            return True, weakest
+
+        logger.info(
+            "new_plan_skipped_weaker_than_pending",
+            new_symbol=symbol,
+            new_score=new_score,
+            best_pending=weakest.symbol,
+            pending_score=weakest_score,
+            bucket=bucket,
+        )
+        return False, weakest
+
     async def create_plan(
         self,
         symbol: str,
@@ -145,15 +333,73 @@ class PlanTrackingService:
         logger.info("trading_plan_created", plan_code=plan.plan_code, symbol=symbol, expires_at=expires_at.isoformat())
         return plan
 
-    async def update_plans_with_market_price(self, symbol: str, current_price: float) -> List[TrackedTradingPlan]:
-        """Evaluate all active/waiting plans against current price to update status, expiration, and PnL."""
+    @staticmethod
+    def _is_trend_reversed(
+        direction: str,
+        trend_regime: Optional[str],
+        rsi_14: Optional[float],
+    ) -> bool:
+        """Detect strong trend reversal opposite to the plan's direction."""
+        if not trend_regime:
+            return False
+        reg = trend_regime.upper()
+        d = (direction or "BULLISH").upper()
+        if d == "BULLISH":
+            if "TRENDING_BEARISH" in reg:
+                return True
+            if "BEARISH" in reg and rsi_14 is not None and rsi_14 < 40.0:
+                return True
+        elif d == "BEARISH":
+            if "TRENDING_BULLISH" in reg:
+                return True
+            if "BULLISH" in reg and rsi_14 is not None and rsi_14 > 60.0:
+                return True
+        return False
+
+    @classmethod
+    def _resolve_tp1_exit_ratio(
+        cls,
+        direction: str,
+        trend_regime: Optional[str],
+        rsi_14: Optional[float],
+        has_tp2: bool,
+    ) -> float:
+        """
+        Decide dynamically how much of the position to close at TP1 based on market strength:
+        - 1.00 (100%): No TP2, trend reversed, or extreme overbought/oversold (RSI > 78 / < 22)
+        - 0.25 (25%): Strong favorable trend with room to run -> ride 75% to TP2
+        - 0.70 (70%): Neutral / ranging market -> lock most profit, ride 30% to TP2
+        """
+        if not has_tp2:
+            return 1.0
+        d = (direction or "BULLISH").upper()
+        if cls._is_trend_reversed(d, trend_regime, rsi_14):
+            return 1.0
+        if d == "BULLISH" and rsi_14 is not None and rsi_14 > 78.0:
+            return 1.0
+        if d == "BEARISH" and rsi_14 is not None and rsi_14 < 22.0:
+            return 1.0
+
+        reg = (trend_regime or "").upper()
+        if (d == "BULLISH" and "TRENDING_BULLISH" in reg) or (d == "BEARISH" and "TRENDING_BEARISH" in reg):
+            return 0.25
+        return 0.70
+
+    async def update_plans_with_market_price(
+        self,
+        symbol: str,
+        current_price: float,
+        trend_regime: Optional[str] = None,
+        rsi_14: Optional[float] = None,
+    ) -> List[TrackedTradingPlan]:
+        """Evaluate all active/waiting/partial plans against current price to update status, trailing SL, and PnL."""
         now = datetime.now(timezone.utc)
         curr_dec = Decimal(str(round(current_price, 8)))
 
         # Fetch open plans for this symbol
         stmt = select(TrackedTradingPlan).where(
             TrackedTradingPlan.symbol == symbol,
-            TrackedTradingPlan.status.in_(["WAITING_ENTRY", "ACTIVE"])
+            TrackedTradingPlan.status.in_(["WAITING_ENTRY", "ACTIVE", "TP1_PARTIAL"])
         )
         result = await self.session.execute(stmt)
         plans = result.scalars().all()
@@ -192,6 +438,23 @@ class PlanTrackingService:
                     updated.append(p)
                     continue
 
+                # Cancel pending WAITING_ENTRY order if live market trend reversed against the plan
+                if self._is_trend_reversed(p.direction, trend_regime, rsi_14):
+                    p.status = "CANCELLED_TREND_REVERSAL"
+                    p.prediction_result = "PRE_ENTRY_REVERSAL_CANCELLED"
+                    p.closed_at = now
+                    p.realized_pnl_pct = Decimal("0.0")
+                    p.holding_duration_seconds = 0
+                    logger.info(
+                        "plan_cancelled_trend_reversal",
+                        plan_code=p.plan_code,
+                        direction=p.direction,
+                        trend_regime=trend_regime,
+                        rsi_14=rsi_14,
+                    )
+                    updated.append(p)
+                    continue
+
                 # Check if triggered into Entry Zone
                 is_triggered = False
                 if p.entry_low <= curr_dec <= p.entry_high:
@@ -213,14 +476,16 @@ class PlanTrackingService:
                         logger.warning("paper_simulator_entry_failed", error=str(sim_err), plan_code=p.plan_code)
                     updated.append(p)
 
-            # Case 2: Active Plan - evaluate TP, SL, or current floating PnL
-            elif p.status == "ACTIVE":
+            # Case 2: Active or TP1_PARTIAL Plan - evaluate TP1/TP2, Trailing SL, or trend reversal exit
+            elif p.status in ("ACTIVE", "TP1_PARTIAL"):
                 entry_p = p.entry_executed_price or ((p.entry_low + p.entry_high) / Decimal("2"))
                 duration_sec = int((now - (p.activated_at or now)).total_seconds())
                 p.holding_duration_seconds = max(duration_sec, 60)
 
                 closed_reason = None
                 exit_price_val = None
+                partial_ratio_to_close = None
+                partial_new_sl = None
 
                 if p.direction == "BULLISH":
                     # Check TP2 Hit
@@ -232,30 +497,71 @@ class PlanTrackingService:
                         closed_reason = "HIT_TP2"
                         exit_price_val = float(p.take_profit_2)
                         logger.info("plan_hit_tp2", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
-                    # Check TP1 Hit
-                    elif curr_dec >= p.take_profit_1:
-                        p.status = "HIT_TP1"
-                        p.prediction_result = "ACCURATE_WIN"
-                        p.closed_at = now
-                        p.realized_pnl_pct = ((p.take_profit_1 - entry_p) / entry_p) * Decimal("100")
-                        closed_reason = "HIT_TP1"
-                        exit_price_val = float(p.take_profit_1)
-                        logger.info("plan_hit_tp1", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
-                    # Check Stop Loss Hit
+                    # Check TP1 Hit (only when not yet partial-closed)
+                    elif p.status == "ACTIVE" and curr_dec >= p.take_profit_1:
+                        close_ratio = self._resolve_tp1_exit_ratio(p.direction, trend_regime, rsi_14, bool(p.take_profit_2))
+                        if close_ratio >= 0.99:
+                            p.status = "HIT_TP1"
+                            p.prediction_result = "ACCURATE_WIN"
+                            p.closed_at = now
+                            p.realized_pnl_pct = ((p.take_profit_1 - entry_p) / entry_p) * Decimal("100")
+                            closed_reason = "HIT_TP1"
+                            exit_price_val = float(p.take_profit_1)
+                            logger.info("plan_hit_tp1_full", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                        else:
+                            # Lock profit SL above entry (+20% of TP1 distance) and ride remainder to TP2
+                            locked_sl = entry_p + (p.take_profit_1 - entry_p) * Decimal("0.20")
+                            p.stop_loss = max(p.stop_loss, locked_sl)
+                            p.status = "TP1_PARTIAL"
+                            p.realized_pnl_pct = ((curr_dec - entry_p) / entry_p) * Decimal("100")
+                            partial_ratio_to_close = close_ratio
+                            partial_new_sl = float(p.stop_loss)
+                            logger.info("plan_tp1_partial_riding_tp2", plan_code=p.plan_code, close_ratio=close_ratio, locked_sl=partial_new_sl)
+                    # Check Stop Loss / Trailing SL Hit
                     elif curr_dec <= p.stop_loss:
-                        p.status = "HIT_STOP_LOSS"
-                        p.prediction_result = "INACCURATE_LOSS"
+                        if p.status == "TP1_PARTIAL":
+                            p.status = "HIT_TP1_TRAILING"
+                            p.prediction_result = "ACCURATE_WIN"
+                            closed_reason = "HIT_TP1_TRAILING"
+                        else:
+                            p.status = "HIT_STOP_LOSS"
+                            p.prediction_result = "INACCURATE_LOSS"
+                            closed_reason = "HIT_STOP_LOSS"
                         p.closed_at = now
                         p.realized_pnl_pct = ((p.stop_loss - entry_p) / entry_p) * Decimal("100")
-                        closed_reason = "HIT_STOP_LOSS"
                         exit_price_val = float(p.stop_loss)
-                        logger.info("plan_hit_sl", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                        logger.info("plan_hit_sl_or_trailing", plan_code=p.plan_code, status=p.status, pnl=float(p.realized_pnl_pct))
+                    # Early exit on confirmed trend reversal
+                    elif self._is_trend_reversed(p.direction, trend_regime, rsi_14):
+                        pnl_pct = ((curr_dec - entry_p) / entry_p) * Decimal("100")
+                        if p.status == "TP1_PARTIAL":
+                            p.status = "HIT_TP1_TRAILING"
+                            p.prediction_result = "ACCURATE_WIN"
+                            closed_reason = "HIT_TP1_TRAILING"
+                        else:
+                            p.status = "EARLY_EXIT_REVERSAL"
+                            p.prediction_result = "ACCURATE_WIN" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED"
+                            closed_reason = "EARLY_EXIT_REVERSAL"
+                        p.closed_at = now
+                        p.realized_pnl_pct = pnl_pct
+                        exit_price_val = float(curr_dec)
+                        logger.info("plan_early_exit_trend_reversal", plan_code=p.plan_code, status=p.status, pnl=float(pnl_pct), trend_regime=trend_regime)
                     else:
-                        # Floating PnL while active
+                        # Floating PnL while active / riding to TP2
                         p.realized_pnl_pct = ((curr_dec - entry_p) / entry_p) * Decimal("100")
+                        if p.status == "TP1_PARTIAL" and p.take_profit_2 and p.take_profit_2 > p.take_profit_1:
+                            # Trail SL up toward TP1 as price climbs toward TP2
+                            if curr_dec >= p.take_profit_1 + (p.take_profit_2 - p.take_profit_1) * Decimal("0.50") and p.stop_loss < p.take_profit_1:
+                                p.stop_loss = p.take_profit_1
+                                logger.info("plan_trailing_sl_locked_at_tp1", plan_code=p.plan_code, locked_sl=float(p.stop_loss))
+                        elif p.take_profit_1 > entry_p and p.stop_loss < entry_p:
+                            # Breakeven Lock: move SL to entry once >= 50% progress toward TP1
+                            progress = (curr_dec - entry_p) / (p.take_profit_1 - entry_p)
+                            if progress >= Decimal("0.50"):
+                                p.stop_loss = entry_p
+                                logger.info("plan_sl_moved_to_breakeven", plan_code=p.plan_code, breakeven=float(entry_p))
 
                 elif p.direction == "BEARISH":
-                    # For Short/Bearish, profit is made when price drops below entry price
                     # Check TP2 Hit
                     if p.take_profit_2 and curr_dec <= p.take_profit_2:
                         p.status = "HIT_TP2"
@@ -265,29 +571,80 @@ class PlanTrackingService:
                         closed_reason = "HIT_TP2"
                         exit_price_val = float(p.take_profit_2)
                         logger.info("plan_hit_tp2_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
-                    # Check TP1 Hit
-                    elif curr_dec <= p.take_profit_1:
-                        p.status = "HIT_TP1"
-                        p.prediction_result = "ACCURATE_WIN"
-                        p.closed_at = now
-                        p.realized_pnl_pct = ((entry_p - p.take_profit_1) / entry_p) * Decimal("100")
-                        closed_reason = "HIT_TP1"
-                        exit_price_val = float(p.take_profit_1)
-                        logger.info("plan_hit_tp1_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
-                    # Check Stop Loss Hit (price rose above stop loss)
+                    # Check TP1 Hit (only when not yet partial-closed)
+                    elif p.status == "ACTIVE" and curr_dec <= p.take_profit_1:
+                        close_ratio = self._resolve_tp1_exit_ratio(p.direction, trend_regime, rsi_14, bool(p.take_profit_2))
+                        if close_ratio >= 0.99:
+                            p.status = "HIT_TP1"
+                            p.prediction_result = "ACCURATE_WIN"
+                            p.closed_at = now
+                            p.realized_pnl_pct = ((entry_p - p.take_profit_1) / entry_p) * Decimal("100")
+                            closed_reason = "HIT_TP1"
+                            exit_price_val = float(p.take_profit_1)
+                            logger.info("plan_hit_tp1_bearish_full", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                        else:
+                            locked_sl = entry_p - (entry_p - p.take_profit_1) * Decimal("0.20")
+                            p.stop_loss = min(p.stop_loss, locked_sl)
+                            p.status = "TP1_PARTIAL"
+                            p.realized_pnl_pct = ((entry_p - curr_dec) / entry_p) * Decimal("100")
+                            partial_ratio_to_close = close_ratio
+                            partial_new_sl = float(p.stop_loss)
+                            logger.info("plan_tp1_partial_bearish_riding_tp2", plan_code=p.plan_code, close_ratio=close_ratio, locked_sl=partial_new_sl)
+                    # Check Stop Loss / Trailing SL Hit
                     elif curr_dec >= p.stop_loss:
-                        p.status = "HIT_STOP_LOSS"
-                        p.prediction_result = "INACCURATE_LOSS"
+                        if p.status == "TP1_PARTIAL":
+                            p.status = "HIT_TP1_TRAILING"
+                            p.prediction_result = "ACCURATE_WIN"
+                            closed_reason = "HIT_TP1_TRAILING"
+                        else:
+                            p.status = "HIT_STOP_LOSS"
+                            p.prediction_result = "INACCURATE_LOSS"
+                            closed_reason = "HIT_STOP_LOSS"
                         p.closed_at = now
                         p.realized_pnl_pct = ((entry_p - p.stop_loss) / entry_p) * Decimal("100")
-                        closed_reason = "HIT_STOP_LOSS"
                         exit_price_val = float(p.stop_loss)
-                        logger.info("plan_hit_sl_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
+                        logger.info("plan_hit_sl_or_trailing_bearish", plan_code=p.plan_code, status=p.status, pnl=float(p.realized_pnl_pct))
+                    # Early exit on confirmed bullish reversal
+                    elif self._is_trend_reversed(p.direction, trend_regime, rsi_14):
+                        pnl_pct = ((entry_p - curr_dec) / entry_p) * Decimal("100")
+                        if p.status == "TP1_PARTIAL":
+                            p.status = "HIT_TP1_TRAILING"
+                            p.prediction_result = "ACCURATE_WIN"
+                            closed_reason = "HIT_TP1_TRAILING"
+                        else:
+                            p.status = "EARLY_EXIT_REVERSAL"
+                            p.prediction_result = "ACCURATE_WIN" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED"
+                            closed_reason = "EARLY_EXIT_REVERSAL"
+                        p.closed_at = now
+                        p.realized_pnl_pct = pnl_pct
+                        exit_price_val = float(curr_dec)
+                        logger.info("plan_early_exit_trend_reversal_bearish", plan_code=p.plan_code, status=p.status, pnl=float(pnl_pct), trend_regime=trend_regime)
                     else:
-                        # Floating PnL while active
+                        # Floating PnL while active / riding to TP2
                         p.realized_pnl_pct = ((entry_p - curr_dec) / entry_p) * Decimal("100")
+                        if p.status == "TP1_PARTIAL" and p.take_profit_2 and p.take_profit_1 > p.take_profit_2:
+                            if curr_dec <= p.take_profit_1 - (p.take_profit_1 - p.take_profit_2) * Decimal("0.50") and p.stop_loss > p.take_profit_1:
+                                p.stop_loss = p.take_profit_1
+                                logger.info("plan_trailing_sl_locked_at_tp1_bearish", plan_code=p.plan_code, locked_sl=float(p.stop_loss))
+                        elif entry_p > p.take_profit_1 and p.stop_loss > entry_p:
+                            progress = (entry_p - curr_dec) / (entry_p - p.take_profit_1)
+                            if progress >= Decimal("0.50"):
+                                p.stop_loss = entry_p
+                                logger.info("plan_sl_moved_to_breakeven_bearish", plan_code=p.plan_code, breakeven=float(entry_p))
 
-                if closed_reason and exit_price_val:
+                if partial_ratio_to_close is not None:
+                    try:
+                        sim = PaperTradingSimulator(self.session)
+                        await sim.partial_close_position_by_plan(
+                            p.id,
+                            float(p.take_profit_1),
+                            close_ratio=partial_ratio_to_close,
+                            new_stop_loss=partial_new_sl,
+                            reason="PARTIAL_TP1",
+                        )
+                    except Exception as sim_part_err:
+                        logger.warning("paper_simulator_partial_close_failed", error=str(sim_part_err), plan_code=p.plan_code)
+                elif closed_reason and exit_price_val:
                     try:
                         sim = PaperTradingSimulator(self.session)
                         await sim.close_position_by_plan(p.id, exit_price_val, reason=closed_reason)
@@ -326,7 +683,7 @@ class PlanTrackingService:
             elif status_filter.upper() == "EXPIRED":
                 query = query.where(TrackedTradingPlan.status == "EXPIRED")
             elif status_filter.upper() == "ACTIVE":
-                query = query.where(TrackedTradingPlan.status.in_(["WAITING_ENTRY", "ACTIVE"]))
+                query = query.where(TrackedTradingPlan.status.in_(["WAITING_ENTRY", "ACTIVE", "TP1_PARTIAL"]))
             else:
                 query = query.where(TrackedTradingPlan.status == status_filter.upper())
 
@@ -334,8 +691,55 @@ class PlanTrackingService:
         plans = result.scalars().all()
         now = datetime.now(timezone.utc)
 
+        # Batch-load PaperPositions for accurate executed order volume & quantity
+        from src.database.models import PaperPosition
+        from src.modules.execution.paper_simulator import resolve_capital_bucket
+        from src.modules.settings.service import TradeSettingsService
+
+        plan_ids = [p.id for p in plans]
+        pos_by_plan: Dict[int, PaperPosition] = {}
+        if plan_ids:
+            pos_res = await self.session.execute(
+                select(PaperPosition).where(PaperPosition.plan_id.in_(plan_ids))
+            )
+            for pos in pos_res.scalars().all():
+                if pos.plan_id is not None and pos.plan_id not in pos_by_plan:
+                    pos_by_plan[pos.plan_id] = pos
+
+        trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
+        meme_ticket = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)
+        bucket_caps = {
+            "MEMECOIN": TradeSettingsService.get_cached_float("CAPITAL_MEMECOIN_USD", 200.0),
+            "STABLECOIN": TradeSettingsService.get_cached_float("CAPITAL_STABLECOIN_USD", 1000.0),
+            "MARGIN": TradeSettingsService.get_cached_float("CAPITAL_MARGIN_USD", 300.0),
+        }
+
         output = []
         for p in plans:
+            bucket = resolve_capital_bucket(
+                symbol=p.symbol,
+                asset_class=p.asset_class,
+                execution_strategy=p.execution_strategy,
+                direction=p.direction,
+                trading_mode=trading_mode,
+            )
+            pos = pos_by_plan.get(p.id)
+            if pos:
+                order_volume_usd = round(float(pos.allocated_margin_usd), 2)
+                order_quantity = float(pos.quantity)
+                is_actual_pos = True
+            else:
+                b_cap = bucket_caps.get(bucket, 1000.0)
+                if bucket == "MEMECOIN":
+                    est_usd = min(meme_ticket, b_cap * 0.5) if b_cap > 0 else meme_ticket
+                else:
+                    eff_pct = min(float(p.allocation_pct or 5.0), max_weight_pct)
+                    est_usd = b_cap * (eff_pct / 100.0)
+                ref_price = float(p.entry_executed_price or ((p.entry_low + p.entry_high) / Decimal("2")) or p.initial_price)
+                order_volume_usd = round(est_usd, 2)
+                order_quantity = round(est_usd / ref_price, 6) if ref_price > 0 else 0.0
+                is_actual_pos = False
             # Calculate remaining time to expire
             rem_sec = int((p.expires_at - now).total_seconds()) if p.expires_at else 0
             if rem_sec > 0 and p.status in ["WAITING_ENTRY"]:
@@ -385,6 +789,10 @@ class PlanTrackingService:
                 "asset_class": p.asset_class or "MAINSTREAM_ALTCOIN",
                 "execution_strategy": p.execution_strategy or "SWING_TRADE",
                 "allocation_pct": float(p.allocation_pct) if p.allocation_pct else 5.0,
+                "capital_bucket": bucket,
+                "order_volume_usd": order_volume_usd,
+                "order_quantity": order_quantity,
+                "is_actual_position": is_actual_pos,
                 "onchain_flow_context": p.onchain_flow_context,
                 "etf_macro_context": p.etf_macro_context,
                 "meme_hype_context": p.meme_hype_context,

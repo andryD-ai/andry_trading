@@ -12,8 +12,14 @@ from src.modules.worker.autonomous_worker import autonomous_worker
 router = APIRouter(prefix="/api/v1/advisory", tags=["Advisory & Investment Planning"])
 advisory_service = AdvisoryService()
 
-# In-memory watchlist store for demo/initial phase
-_in_memory_watchlist: List[str] = ["BTC/USDT", "ETH/USDT", "SOL/USDT"]
+# In-memory watchlist store expanded across large-cap, L1/L2, and meme coins
+_in_memory_watchlist: List[str] = [
+    "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT",
+    "ADA/USDT", "AVAX/USDT", "LINK/USDT", "SUI/USDT", "NEAR/USDT",
+    "APT/USDT", "ARB/USDT", "OP/USDT", "TON/USDT", "MNT/USDT",
+    "AAVE/USDT", "FET/USDT", "DOGE/USDT", "PEPE/USDT", "SHIB/USDT",
+    "WIF/USDT", "BONK/USDT", "FLOKI/USDT",
+]
 _advisory_plans_cache: Dict[str, Any] = {}
 
 class AnalyzeCoinRequest(BaseModel):
@@ -344,9 +350,7 @@ async def get_advisory_plans(
     # 2. Fast fallback based on market candles without blocking on external RSS/LLM (~0.2s)
     is_down = False
     try:
-        from src.modules.market.service import MarketDataService
-        m_service = MarketDataService()
-        candles = await m_service.fetch_historical_candles(clean_sym, timeframe="1h", limit=5)
+        candles = await advisory_service.market.fetch_historical_candles(clean_sym, timeframe="1h", limit=5)
         curr = float(candles[-1].close) if candles else 90000.0
         if candles and len(candles) >= 2:
             is_down = float(candles[-1].close) < float(candles[0].close)
@@ -412,5 +416,170 @@ async def get_advisory_plans(
     result = {"symbol": clean_sym, "plans": plans}
     _advisory_plans_cache[clean_sym] = {"timestamp": now, "data": result}
     return result
+
+
+class RecommendStrategyRequest(BaseModel):
+    capital_usd: float = Field(..., gt=0, description="User inputted trading capital in USD")
+    preferred_mode: Optional[str] = Field(
+        default="AUTO",
+        description="AUTO | SPOT_STABLECOIN | MARGIN_1X | HYBRID_BOTH",
+    )
+
+
+@router.post("/recommend-strategy")
+async def recommend_strategy_by_market_and_capital(
+    req: RecommendStrategyRequest,
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    AI Agent analyzes live market conditions (BTC regime, RSI, ATR volatility, Macro Storm, Circuit Breaker)
+    combined with the user's capital to recommend optimal strategy parameters, trading mode, and Short toggle.
+    """
+    from src.modules.quant.features import QuantFeatureEngine
+    from src.modules.risk.macro_sensor import macro_sensor
+    from src.modules.risk.circuit_breaker import circuit_breaker
+
+    capital = float(req.capital_usd)
+    pref_mode = (req.preferred_mode or "AUTO").strip().upper()
+
+    # 1. Gather live market snapshot (BTC/USDT)
+    btc_price = 90000.0
+    btc_regime = "RANGING_ACCUMULATION"
+    btc_rsi = 50.0
+    atr_pct = 2.2
+    try:
+        candles = await advisory_service.market.fetch_historical_candles("BTC/USDT", timeframe="1h", limit=50)
+        if candles:
+            feats = QuantFeatureEngine.extract_summary_features(candles)
+            btc_price = float(feats.get("current_price", btc_price))
+            btc_regime = str(feats.get("market_regime", btc_regime))
+            btc_rsi = float(feats.get("rsi_14", btc_rsi))
+            atr_val = float(feats.get("atr_14", btc_price * 0.02))
+            atr_pct = round((atr_val / btc_price) * 100.0, 2) if btc_price > 0 else 2.2
+    except Exception:
+        pass
+
+    # 2. Check Risk Sensors
+    is_storm = False
+    storm_reason = None
+    try:
+        macro_cond = await macro_sensor.check_macro_market_condition(db)
+        is_storm = bool(macro_cond.get("is_storm_active", False))
+        storm_reason = macro_cond.get("trip_reason")
+    except Exception:
+        pass
+    cb_active = circuit_breaker.is_currently_paused
+
+    # 3. Determine optimal strategy & trading mode based on market + capital
+    is_bearish = "BEARISH" in btc_regime.upper() or btc_rsi < 45.0
+    is_bullish = "BULLISH" in btc_regime.upper() or btc_rsi >= 55.0
+    high_volatility = atr_pct >= 4.0 or is_storm or cb_active
+
+    if high_volatility:
+        rec_strategy = "CONSERVATIVE"
+        rec_weight = 5.0
+        rec_daily_loss = 2.0
+        rec_atr_mult = 2.5
+        rec_meme_ratio = 0.02
+    elif is_bearish:
+        rec_strategy = "CONSERVATIVE" if capital < 2000 else "BALANCED"
+        rec_weight = 6.0 if capital < 2000 else 8.0
+        rec_daily_loss = 2.5
+        rec_atr_mult = 2.3
+        rec_meme_ratio = 0.02
+    elif is_bullish and capital >= 2000:
+        rec_strategy = "BALANCED"
+        rec_weight = 12.0
+        rec_daily_loss = 3.5
+        rec_atr_mult = 2.0
+        rec_meme_ratio = 0.06
+    else:
+        rec_strategy = "BALANCED" if capital >= 1000 else "CONSERVATIVE"
+        rec_weight = 10.0 if capital >= 1000 else 7.0
+        rec_daily_loss = 3.0
+        rec_atr_mult = 2.0
+        rec_meme_ratio = 0.04
+
+    # Mode & Short recommendation
+    if pref_mode in {"SPOT_STABLECOIN", "MARGIN_1X", "HYBRID_BOTH"}:
+        rec_mode = pref_mode
+    else:
+        if capital < 1000 and not is_bearish:
+            rec_mode = "SPOT_STABLECOIN"
+        else:
+            rec_mode = "HYBRID_BOTH"
+
+    if rec_mode == "SPOT_STABLECOIN":
+        rec_allow_short = False
+    elif high_volatility and cb_active:
+        rec_allow_short = False
+    elif is_bearish:
+        rec_allow_short = True
+    else:
+        rec_allow_short = (rec_mode in {"MARGIN_1X", "HYBRID_BOTH"})
+
+    rec_meme_cap = 0.0 if rec_mode == "MARGIN_1X" else round(capital * rec_meme_ratio, 2)
+    if rec_mode == "SPOT_STABLECOIN":
+        rec_cap_margin = 0.0
+        rec_cap_stable = round(capital - rec_meme_cap, 2)
+    elif rec_mode == "MARGIN_1X":
+        rec_cap_stable = 0.0
+        rec_cap_margin = round(capital, 2)
+    else:
+        margin_ratio = 0.40 if is_bearish else 0.30
+        rec_cap_margin = round(capital * margin_ratio, 2)
+        rec_cap_stable = round(capital - rec_meme_cap - rec_cap_margin, 2)
+
+    max_order_usd = round(max(rec_cap_stable, rec_cap_margin, capital) * (rec_weight / 100.0), 2)
+
+    # 4. Build clear Vietnamese reasoning
+    reasons = []
+    if is_storm or cb_active:
+        reasons.append(f"⚠️ Hệ thống phát hiện rủi ro vĩ mô/Circuit Breaker ({storm_reason or 'Chuỗi SL'}), ưu tiên chế độ {rec_strategy} để bảo vệ NAV.")
+    elif is_bearish:
+        reasons.append(f"📉 Thị trường BTC đang thiên hướng giảm ({btc_regime}, RSI {btc_rsi:.1f}). Khuyến nghị giữ tỷ trọng lệnh thấp ({rec_weight}% = ${max_order_usd:,.2f}/lệnh) và {'bật Short Margin x1 để phòng hộ/kiếm lợi nhuận chiều xuống' if rec_allow_short else 'giữ Stablecoin đứng ngoài chờ xác nhận'}.")
+    elif is_bullish:
+        reasons.append(f"📈 Xu hướng BTC tích cực ({btc_regime}, RSI {btc_rsi:.1f}, ATR {atr_pct:.2f}%). Phù hợp phân bổ {rec_weight}%/lệnh (${max_order_usd:,.2f}) để tối ưu tăng trưởng.")
+    else:
+        reasons.append(f"⚖️ Thị trường đi ngang tích lũy ({btc_regime}, RSI {btc_rsi:.1f}). Chiến lược {rec_strategy} giúp cân bằng giữa hiệu suất và an toàn.")
+
+    if rec_mode == "HYBRID_BOTH":
+        reasons.append("🔄 Mode HYBRID_BOTH (Bật cả 2): Kết hợp Spot Stablecoin (coin lớn) + Memecoin tách quỹ riêng + Margin x1 để chủ động Short các cặp lớn khi đảo chiều.")
+    elif rec_mode == "SPOT_STABLECOIN":
+        reasons.append("💵 Mode SPOT_STABLECOIN: Chỉ giao dịch Spot bằng USDT, mở rộng nhiều cặp coin lớn/meme (tách riêng 2 quỹ) mà không lo rủi ro thanh lý.")
+    else:
+        reasons.append("⚡ Mode MARGIN_1X: Tập trung các cặp Margin/Futures thanh khoản cao với đòn bẩy an toàn 1x.")
+
+    reasons.append(
+        f"💰 Phân bổ 3 quỹ từ tổng ${capital:,.2f}: 🐶 Memecoin ${rec_meme_cap:,.2f} | 💵 Stablecoin (Coin lớn) ${rec_cap_stable:,.2f} | ⚡ Margin x1 ${rec_cap_margin:,.2f}."
+    )
+
+    return {
+        "status": "SUCCESS",
+        "market_snapshot": {
+            "btc_price": btc_price,
+            "btc_regime": btc_regime,
+            "btc_rsi_14": round(btc_rsi, 2),
+            "btc_atr_pct": atr_pct,
+            "macro_storm_active": is_storm,
+            "circuit_breaker_active": cb_active,
+        },
+        "recommended_config": {
+            "trading_capital_usd": capital,
+            "capital_memecoin_usd": rec_meme_cap,
+            "capital_stablecoin_usd": rec_cap_stable,
+            "capital_margin_usd": rec_cap_margin,
+            "capital_strategy": rec_strategy,
+            "trading_mode": rec_mode,
+            "allow_short": rec_allow_short,
+            "execution_mode": "DRY_RUN",
+            "max_weight_per_asset_pct": rec_weight,
+            "max_daily_loss_pct": rec_daily_loss,
+            "meme_portfolio_total_cap": rec_meme_cap,
+            "advisory_atr_multiplier": rec_atr_mult,
+            "max_order_size_usd": max_order_usd,
+        },
+        "reasoning": reasons,
+    }
 
 

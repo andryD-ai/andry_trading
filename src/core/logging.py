@@ -1,16 +1,31 @@
 """Structured logging configuration with per-module rotating file handlers and active retention."""
+import gzip
 import logging
 from logging.handlers import TimedRotatingFileHandler
+import os
 from pathlib import Path
+import shutil
 import sys
 from typing import Dict, Optional
 import structlog
 
 _MODULE_HANDLERS: Dict[str, TimedRotatingFileHandler] = {}
 _LOG_DIR = Path("logs")
-_RETENTION_DAYS = 5
+_RETENTION_DAYS = 10
 _FORMATTER: Optional[structlog.stdlib.ProcessorFormatter] = None
 _LOG_LEVEL = logging.INFO
+
+
+def _gzip_namer(default_name: str) -> str:
+    """Append .gz extension to rotated daily log files."""
+    return f"{default_name}.gz"
+
+
+def _gzip_rotator(source: str, dest: str) -> None:
+    """Compress rotated log file with gzip at midnight and remove raw rotated file."""
+    with open(source, "rb") as f_in, gzip.open(dest, "wb") as f_out:
+        shutil.copyfileobj(f_in, f_out)
+    os.remove(source)
 
 
 def resolve_module_group(logger_name: Optional[str]) -> str:
@@ -52,6 +67,8 @@ def _get_or_create_module_handler(module_group: str) -> TimedRotatingFileHandler
         backupCount=_RETENTION_DAYS,
         encoding="utf-8",
     )
+    handler.namer = _gzip_namer
+    handler.rotator = _gzip_rotator
     if _FORMATTER:
         handler.setFormatter(_FORMATTER)
 
@@ -63,7 +80,7 @@ def setup_logging(
     log_level: str = "INFO",
     json_logs: bool = True,
     log_dir: str = "logs",
-    retention_days: int = 5,
+    retention_days: int = 10,
 ) -> None:
     """Initialize structured logging pipeline with console and per-module rotating files."""
     global _LOG_DIR, _RETENTION_DAYS, _FORMATTER, _LOG_LEVEL

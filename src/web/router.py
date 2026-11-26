@@ -174,6 +174,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-400"></i>
         <span>⚙️ Dọn Rác & Bộ Nhớ</span>
       </button>
+
+      <button id="mainTabCapitalStrategy" onclick="switchMainTab('CAPITAL_STRATEGY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <i data-lucide="sliders" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span>⚙️ Vốn, Mode & AI Agent</span>
+      </button>
     </div>
 
     <!-- Active Plan Label Banner & Backward-compatibility toggles -->
@@ -595,6 +600,39 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <!-- ACCURACY REPORT & TRACKED PLANS DASHBOARD SECTION -->
   <section id="accuracyReportSection" class="px-3 pb-4 space-y-3" style="display: none;">
+    <!-- Bucket Tick Filter & Per-Bucket + Combined Summary -->
+    <div class="bg-panelDark border border-borderDark rounded-lg p-3 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderDark pb-2">
+        <div class="flex items-center gap-2 text-xs font-bold text-slate-200">
+          <i data-lucide="layers" class="w-4 h-4 text-emerald-400"></i>
+          <span>CHỌN LOẠI ĐẦU TƯ ĐỂ XEM HIỆU SUẤT RIÊNG HOẶC GỘP TỔNG:</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded bg-amber-950/40 border border-amber-800/60 text-amber-300 font-semibold">
+            <input id="accChkMeme" type="checkbox" checked onchange="onAccuracyBucketToggle()" class="accent-amber-400 rounded cursor-pointer" />
+            <span>🐶 Memecoin</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded bg-cyan-950/40 border border-cyan-800/60 text-cyan-300 font-semibold">
+            <input id="accChkStable" type="checkbox" checked onchange="onAccuracyBucketToggle()" class="accent-cyan-400 rounded cursor-pointer" />
+            <span>💵 Spot Stablecoin</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded bg-rose-950/40 border border-rose-800/60 text-rose-300 font-semibold">
+            <input id="accChkMargin" type="checkbox" checked onchange="onAccuracyBucketToggle()" class="accent-rose-400 rounded cursor-pointer" />
+            <span>⚡ Margin x1</span>
+          </label>
+          <button type="button" onclick="selectAllAccuracyBuckets()" class="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] transition">
+            🏆 Xem Tổng Hợp
+          </button>
+        </div>
+      </div>
+      <div id="accuracyBucketCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+        <div class="text-slate-400 col-span-full text-center py-2">Đang nạp tình hình đầu tư từng loại...</div>
+      </div>
+      <div id="currentlyInvestedSection" class="mt-2.5 p-2.5 rounded-lg bg-bgDark border border-indigo-900/50 text-xs">
+        <div class="text-slate-400">💼 Đang nạp danh mục đang đầu tư...</div>
+      </div>
+    </div>
+
     <!-- Top Stats Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
       <div class="bg-panelDark border border-borderDark rounded-lg p-3">
@@ -640,14 +678,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       <div class="bg-panelDark border border-borderDark rounded-lg p-3">
         <div class="text-slate-400 flex items-center justify-between mb-1">
-          <span>💰 TỔNG LÃI / LỖ RÒNG (PnL)</span>
+          <span>💰 TỔNG LÃI / LỖ RÒNG (Trên Tổng Vốn)</span>
           <i data-lucide="trending-up" class="w-4 h-4 text-bullGreen"></i>
         </div>
         <div class="text-xl font-bold font-mono flex items-baseline gap-2" id="statNetPnLContainer">
           <span id="statNetPnL">+0.00%</span>
         </div>
         <div class="text-[11px] text-slate-400 mt-1">
-          Tổng số kịch bản phát ra: <span id="statTotalPlans" class="text-slate-200 font-bold font-mono">0</span>
+          Đang chạy: <span id="statInvestedCapital" class="text-indigo-300 font-bold font-mono">$0.00</span> • Kịch bản: <span id="statTotalPlans" class="text-slate-200 font-bold font-mono">0</span>
         </div>
       </div>
     </div>
@@ -680,7 +718,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <th class="py-2 px-2">Hướng</th>
               <th class="py-2 px-2">Vùng Entry</th>
               <th class="py-2 px-2">Mục Tiêu TP / SL</th>
+              <th class="py-2 px-2 text-right">Volume Lệnh</th>
               <th class="py-2 px-2">Hạn Hiệu Lực (Expire)</th>
+              <th class="py-2 px-2">Thời Gian Tạo</th>
               <th class="py-2 px-2">Thời Gian Đầu Tư</th>
               <th class="py-2 px-2 text-right">Lãi/Lỗ (PnL)</th>
               <th class="py-2 px-2 text-center">Trạng Thái Dự Đoán</th>
@@ -688,7 +728,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </thead>
           <tbody id="trackedPlansTableBody" class="divide-y divide-borderDark text-[11px]">
             <tr>
-              <td colspan="9" class="py-4 text-center text-slate-500">Đang nạp dữ liệu theo dõi kế hoạch...</td>
+              <td colspan="11" class="py-4 text-center text-slate-500">Đang nạp dữ liệu theo dõi kế hoạch...</td>
             </tr>
           </tbody>
         </table>
@@ -1014,6 +1054,197 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
       </div>
 
+    </div>
+  </section>
+
+  <!-- CAPITAL, STRATEGY, TRADING MODE & AI AGENT RECOMMEND SECTION -->
+  <section id="capitalStrategySection" class="px-3 pb-4 space-y-3" style="display: none;">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <!-- Left: Capital & Trading Mode Config -->
+      <div class="lg:col-span-7 bg-panelDark border border-borderDark rounded-lg p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderDark pb-2.5">
+          <div>
+            <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <i data-lucide="sliders" class="w-4 h-4 text-emerald-400"></i>
+              <span>CẤU HÌNH VỐN ĐẦU TƯ, CHIẾN LƯỢC & MODE ĐÁNH</span>
+            </h2>
+            <p class="text-[11px] text-slate-400 mt-0.5">Thiết lập số vốn, bật/tắt Short (Margin x1), hoặc chọn Spot Stablecoin để mở rộng nhiều cặp coin.</p>
+          </div>
+          <span id="cfgStatusBadge" class="text-[11px] px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 font-mono">Đang đồng bộ</span>
+        </div>
+
+        <!-- 1. Chia 3 quỹ vốn đầu tư rõ ràng (Memecoin | Spot Stablecoin Coin Lớn | Margin x1) -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-bold text-slate-200">💰 Phân Bổ 3 Quỹ Vốn Độc Lập (USD):</label>
+            <div class="flex flex-wrap gap-1.5 text-[11px]">
+              <button type="button" onclick="setCapitalPreset(500)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">$500</button>
+              <button type="button" onclick="setCapitalPreset(1000)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">$1,000</button>
+              <button type="button" onclick="setCapitalPreset(5000)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">$5,000</button>
+              <button type="button" onclick="setCapitalPreset(10000)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">$10,000</button>
+              <button type="button" onclick="setCapitalPreset(50000)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">$50,000</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <div class="p-2.5 rounded-lg bg-bgDark border border-amber-800/50">
+              <label class="text-[11px] font-bold text-amber-300 block mb-1">🐶 Vốn Memecoin ($)</label>
+              <input id="cfgCapitalMemecoin" type="number" min="0" step="50" value="500" oninput="recalcTotalCapital()" class="w-full bg-slate-900 border border-borderDark rounded px-2.5 py-1 text-sm font-mono font-bold text-amber-300 focus:border-amber-500 outline-none" />
+              <div class="text-[10px] text-slate-400 mt-1">Tất cả Memecoin (kể cả Meme/USDT & DEX).</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-bgDark border border-cyan-800/50">
+              <label class="text-[11px] font-bold text-cyan-300 block mb-1">💵 Vốn Spot Stablecoin ($)</label>
+              <input id="cfgCapitalStablecoin" type="number" min="0" step="100" value="6500" oninput="recalcTotalCapital()" class="w-full bg-slate-900 border border-borderDark rounded px-2.5 py-1 text-sm font-mono font-bold text-cyan-300 focus:border-cyan-500 outline-none" />
+              <div class="text-[10px] text-slate-400 mt-1">Chỉ Coin lớn/Mainstream (BTC, ETH, MNT, SOL...).</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-bgDark border border-rose-800/50">
+              <label class="text-[11px] font-bold text-rose-300 block mb-1">⚡ Vốn Margin x1 ($)</label>
+              <input id="cfgCapitalMargin" type="number" min="0" step="100" value="3000" oninput="recalcTotalCapital()" class="w-full bg-slate-900 border border-borderDark rounded px-2.5 py-1 text-sm font-mono font-bold text-rose-300 focus:border-rose-500 outline-none" />
+              <div class="text-[10px] text-slate-400 mt-1">Lệnh Short & Margin x1 trên cặp lớn.</div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between px-3 py-1.5 rounded bg-slate-900/80 border border-borderDark text-xs">
+            <span class="text-slate-300 font-semibold">📊 Tổng Vốn Đầu Tư (Gộp 3 Quỹ):</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-emerald-400 font-mono font-bold text-sm">$</span>
+              <input id="cfgTradingCapital" type="number" readonly value="10000" class="w-28 bg-transparent text-right font-mono font-bold text-sm text-emerald-400 outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Cơ chế / Mode đánh (Spot Stablecoin vs Margin x1 vs Bật cả 2) -->
+        <div class="space-y-1.5">
+          <label class="text-xs font-bold text-slate-200">⚡ Chế Độ Đánh (Trading Mode):</label>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <button type="button" id="modeBtnSpot" onclick="selectTradingMode('SPOT_STABLECOIN')" class="p-2.5 rounded-lg border text-left transition bg-slate-800/60 border-slate-700 hover:border-cyan-500">
+              <div class="text-xs font-bold text-cyan-300">💵 Chỉ Spot Stablecoin</div>
+              <div class="text-[10px] text-slate-400 mt-1">Chỉ đánh Long (USDT), mở rộng nhiều cặp Altcoin & Meme DEX, không lo thanh lý.</div>
+            </button>
+            <button type="button" id="modeBtnMargin" onclick="selectTradingMode('MARGIN_1X')" class="p-2.5 rounded-lg border text-left transition bg-slate-800/60 border-slate-700 hover:border-amber-500">
+              <div class="text-xs font-bold text-amber-300">⚡ Margin x1 (Long/Short)</div>
+              <div class="text-[10px] text-slate-400 mt-1">Đòn bẩy an toàn 1x cho các cặp Margin/Futures thanh khoản cao, hỗ trợ Short.</div>
+            </button>
+            <button type="button" id="modeBtnHybrid" onclick="selectTradingMode('HYBRID_BOTH')" class="p-2.5 rounded-lg border text-left transition bg-indigo-950/50 border-indigo-500">
+              <div class="text-xs font-bold text-indigo-300">🔄 Bật Cả 2 (Hybrid)</div>
+              <div class="text-[10px] text-slate-400 mt-1">Kết hợp Spot Stablecoin (đa cặp/Meme) + Margin x1 (Short các cặp lớn).</div>
+            </button>
+          </div>
+          <input type="hidden" id="cfgTradingMode" value="HYBRID_BOTH" />
+        </div>
+
+        <!-- 3. Bật tắt cho phép Short & Execution Mode -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+          <div class="p-2.5 rounded-lg bg-slate-800/40 border border-borderDark flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-slate-200">📉 Cho Phép Đánh Short (Margin x1)</div>
+              <div id="cfgShortHint" class="text-[10px] text-slate-400">Bật để cho phép mở lệnh Short khi trend Down.</div>
+            </div>
+            <label class="inline-flex items-center cursor-pointer">
+              <input id="cfgAllowShort" type="checkbox" checked class="w-4 h-4 accent-rose-500 rounded cursor-pointer" />
+            </label>
+          </div>
+
+          <div class="p-2.5 rounded-lg bg-slate-800/40 border border-borderDark flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-slate-200">🛡️ Execution Mode</div>
+              <div class="text-[10px] text-slate-400">Chế độ thực thi lệnh</div>
+            </div>
+            <select id="cfgExecutionMode" class="bg-bgDark border border-borderDark rounded px-2 py-1 text-xs font-bold text-slate-200">
+              <option value="DRY_RUN">DRY_RUN (Paper)</option>
+              <option value="CANARY">CANARY (Testnet)</option>
+              <option value="FULL_LIVE">FULL_LIVE (Mainnet)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 4. Chiến lược vốn & Tham số rủi ro -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-2 pt-1">
+          <div class="col-span-2 md:col-span-1">
+            <label class="text-[10px] text-slate-400 block mb-1">Chiến Lược Vốn</label>
+            <select id="cfgCapitalStrategy" onchange="onCapitalStrategyPresetChange()" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-xs font-bold text-amber-300">
+              <option value="CONSERVATIVE">CONSERVATIVE (An toàn)</option>
+              <option value="BALANCED" selected>BALANCED (Cân bằng)</option>
+              <option value="AGGRESSIVE">AGGRESSIVE (Tăng trưởng)</option>
+              <option value="CUSTOM">CUSTOM (Tùy chỉnh)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] text-slate-400 block mb-1">% Tối Đa / Lệnh</label>
+            <input id="cfgMaxWeightPct" type="number" min="1" max="50" step="0.5" value="10" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-xs font-mono text-slate-100" />
+          </div>
+          <div>
+            <label class="text-[10px] text-slate-400 block mb-1">% Lỗ Tối Đa / Ngày</label>
+            <input id="cfgMaxDailyLossPct" type="number" min="0.5" max="20" step="0.5" value="3" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-xs font-mono text-slate-100" />
+          </div>
+          <div>
+            <label class="text-[10px] text-slate-400 block mb-1">Trần Quỹ Meme ($)</label>
+            <input id="cfgMemeCapUsd" type="number" min="0" step="50" value="500" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-xs font-mono text-slate-100" />
+          </div>
+          <div>
+            <label class="text-[10px] text-slate-400 block mb-1">Hệ số ATR SL</label>
+            <input id="cfgAtrMult" type="number" min="1" max="5" step="0.1" value="2.0" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-xs font-mono text-slate-100" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderDark">
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input id="cfgSyncPaperBalance" type="checkbox" checked class="accent-emerald-500 rounded" />
+            <span>Đồng bộ & Reset số dư ví Paper Trading theo Số vốn trên</span>
+          </label>
+          <button id="btnSaveStrategyConfig" onclick="saveStrategyConfig()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow transition">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span>Lưu Cấu Hình & Áp Dụng Vốn</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Right: AI Agent Strategy Recommender -->
+      <div class="lg:col-span-5 bg-panelDark border border-borderDark rounded-lg p-4 flex flex-col justify-between space-y-3">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-indigo-300 flex items-center gap-2">
+                <i data-lucide="bot" class="w-4 h-4 text-indigo-400"></i>
+                <span>AI AGENT ĐỀ XUẤT CHIẾN LƯỢC</span>
+              </h2>
+              <p class="text-[11px] text-slate-400 mt-0.5">Tự động quét thị trường (BTC Regime, RSI, ATR, Macro) + số vốn bạn nhập để recommend thông số tối ưu.</p>
+            </div>
+          </div>
+
+          <button id="btnRunAgentRecommend" onclick="runAgentStrategyRecommend()" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow transition">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>🤖 Agent Phân Tích Thị Trường & Đề Xuất Chiến Lược</span>
+          </button>
+
+          <div id="agentRecommendResult" class="p-3 rounded-lg bg-bgDark border border-borderDark text-xs space-y-2.5 min-h-[210px]">
+            <div class="text-slate-400 text-center py-8">
+              Nhập số vốn bên trái và bấm nút trên để AI Agent tự động phân tích thị trường và đề xuất chiến lược vốn + mode đánh phù hợp.
+            </div>
+          </div>
+        </div>
+
+        <button id="btnApplyAgentRec" onclick="applyAgentRecommendation()" class="hidden w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow transition">
+          <i data-lucide="check-circle" class="w-4 h-4"></i>
+          <span>✅ Áp Dụng Thông Số Agent Đề Xuất & Lưu Ngay</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom: Separate & Combined Profit Breakdown Across 3 Buckets -->
+    <div class="bg-panelDark border border-borderDark rounded-lg p-4 space-y-3">
+      <div class="flex items-center justify-between border-b border-borderDark pb-2">
+        <h3 class="text-xs font-bold text-slate-200 flex items-center gap-2">
+          <i data-lucide="pie-chart" class="w-4 h-4 text-emerald-400"></i>
+          <span>HIỆU SUẤT & LỢI NHUẬN RIÊNG TỪNG QUỸ + GỘP TỔNG (REAL-TIME)</span>
+        </h3>
+        <button type="button" onclick="loadBucketProfitBreakdown()" class="text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
+          <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Cập nhật PnL</span>
+        </button>
+      </div>
+      <div id="bucketProfitCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div class="text-slate-400 col-span-full text-center py-4">Đang tải dữ liệu lợi nhuận từng quỹ...</div>
+      </div>
     </div>
   </section>
 
@@ -1811,6 +2042,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'MEME': { id: 'mainTabMeme', activeColor: 'bg-amber-600 text-white font-bold shadow' },
         'COMMUNITY': { id: 'mainTabCommunity', activeColor: 'bg-purple-600 text-white font-bold shadow' },
         'RETENTION': { id: 'mainTabRetention', activeColor: 'bg-rose-600 text-white font-bold shadow' },
+        'CAPITAL_STRATEGY': { id: 'mainTabCapitalStrategy', activeColor: 'bg-emerald-600 text-white font-bold shadow' },
       };
 
       Object.keys(tabConfig).forEach(k => {
@@ -1831,6 +2063,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const accuracyEl = document.getElementById('accuracyReportSection');
       const dailyReportEl = document.getElementById('dailyReportSection');
       const scraperEl = document.getElementById('scraperCenterSection');
+      const capitalStrategyEl = document.getElementById('capitalStrategySection');
 
       if (tab === 'TERMINAL') {
         if (terminalEl) terminalEl.style.display = 'flex';
@@ -1840,6 +2073,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (dailyReportEl) dailyReportEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
         setTimeout(() => {
           if (typeof setChartFitMode === 'function') setChartFitMode(currentChartFitMode);
           window.dispatchEvent(new Event('resize'));
@@ -1852,6 +2086,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (dailyReportEl) dailyReportEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
         loadWatchlistData();
       } else if (tab === 'PLANNER') {
         if (terminalEl) terminalEl.style.display = 'none';
@@ -1861,6 +2096,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (dailyReportEl) dailyReportEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
         loadCuratedOpportunities();
       } else if (tab === 'ACCURACY') {
         if (terminalEl) terminalEl.style.display = 'none';
@@ -1870,6 +2106,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (accuracyEl) accuracyEl.style.display = 'block';
         if (dailyReportEl) dailyReportEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
         loadAccuracyReport();
         loadTrackedPlans();
       } else if (tab === 'DAILY_REPORT') {
@@ -1880,7 +2117,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (dailyReportEl) dailyReportEl.style.display = 'block';
         if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
         loadDailyReport();
+      } else if (tab === 'CAPITAL_STRATEGY') {
+        if (terminalEl) terminalEl.style.display = 'none';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (watchlistEl) watchlistEl.style.display = 'none';
+        if (plannerEl) plannerEl.style.display = 'none';
+        if (accuracyEl) accuracyEl.style.display = 'none';
+        if (dailyReportEl) dailyReportEl.style.display = 'none';
+        if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'block';
+        loadStrategyConfig();
       } else {
         // Scraper Sub-sections: MACRO | MEME | COMMUNITY | RETENTION
         if (terminalEl) terminalEl.style.display = 'none';
@@ -1889,9 +2137,284 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (plannerEl) plannerEl.style.display = 'none';
         if (accuracyEl) accuracyEl.style.display = 'none';
         if (dailyReportEl) dailyReportEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'block';
         switchScraperTab(tab);
       }
+    }
+
+    // === CAPITAL, STRATEGY, TRADING MODE & AI AGENT RECOMMEND LOGIC ===
+    let lastAgentRecommendation = null;
+    const strategyPresetMap = {
+      'CONSERVATIVE': { weight: 5.0, loss: 2.0, memeRatio: 0.03, atr: 2.5 },
+      'BALANCED': { weight: 10.0, loss: 3.0, memeRatio: 0.05, atr: 2.0 },
+      'AGGRESSIVE': { weight: 20.0, loss: 5.0, memeRatio: 0.10, atr: 1.8 },
+    };
+
+    function recalcTotalCapital() {
+      const m = parseFloat(document.getElementById('cfgCapitalMemecoin')?.value || '0');
+      const s = parseFloat(document.getElementById('cfgCapitalStablecoin')?.value || '0');
+      const g = parseFloat(document.getElementById('cfgCapitalMargin')?.value || '0');
+      const total = Math.round((m + s + g) * 100) / 100;
+      const totEl = document.getElementById('cfgTradingCapital');
+      if (totEl) totEl.value = total;
+      const memeCapEl = document.getElementById('cfgMemeCapUsd');
+      if (memeCapEl) memeCapEl.value = m;
+    }
+
+    function setCapitalPreset(amount) {
+      const mode = document.getElementById('cfgTradingMode')?.value || 'HYBRID_BOTH';
+      const strat = document.getElementById('cfgCapitalStrategy')?.value || 'BALANCED';
+      const p = strategyPresetMap[strat] || strategyPresetMap['BALANCED'];
+      let meme = 0, stable = 0, margin = 0;
+      if (mode === 'SPOT_STABLECOIN') {
+        meme = Math.round(amount * p.memeRatio);
+        stable = amount - meme;
+      } else if (mode === 'MARGIN_1X') {
+        margin = amount;
+      } else {
+        meme = Math.round(amount * p.memeRatio);
+        margin = Math.round(amount * 0.30);
+        stable = amount - meme - margin;
+      }
+      document.getElementById('cfgCapitalMemecoin').value = meme;
+      document.getElementById('cfgCapitalStablecoin').value = stable;
+      document.getElementById('cfgCapitalMargin').value = margin;
+      recalcTotalCapital();
+      onCapitalStrategyPresetChange();
+    }
+
+    function selectTradingMode(mode) {
+      document.getElementById('cfgTradingMode').value = mode;
+      const btnSpot = document.getElementById('modeBtnSpot');
+      const btnMargin = document.getElementById('modeBtnMargin');
+      const btnHybrid = document.getElementById('modeBtnHybrid');
+
+      const inactiveCls = 'p-2.5 rounded-lg border text-left transition bg-slate-800/60 border-slate-700 hover:border-slate-500';
+      if (btnSpot) btnSpot.className = mode === 'SPOT_STABLECOIN' ? 'p-2.5 rounded-lg border text-left transition bg-cyan-950/60 border-cyan-500 shadow' : inactiveCls;
+      if (btnMargin) btnMargin.className = mode === 'MARGIN_1X' ? 'p-2.5 rounded-lg border text-left transition bg-amber-950/60 border-amber-500 shadow' : inactiveCls;
+      if (btnHybrid) btnHybrid.className = mode === 'HYBRID_BOTH' ? 'p-2.5 rounded-lg border text-left transition bg-indigo-950/60 border-indigo-500 shadow' : inactiveCls;
+
+      const shortChk = document.getElementById('cfgAllowShort');
+      const shortHint = document.getElementById('cfgShortHint');
+      if (mode === 'SPOT_STABLECOIN') {
+        if (shortChk) { shortChk.checked = false; shortChk.disabled = true; }
+        if (shortHint) shortHint.innerText = 'Spot Stablecoin chỉ đánh Long (đã khóa Short).';
+      } else {
+        if (shortChk) { shortChk.disabled = false; }
+        if (shortHint) shortHint.innerText = mode === 'HYBRID_BOTH'
+          ? 'Cho phép Short 1x trên các cặp Margin & mở rộng Long đa cặp Spot/Meme.'
+          : 'Cho phép Short 1x trên các cặp Margin/Futures.';
+      }
+    }
+
+    function onCapitalStrategyPresetChange() {
+      const strat = document.getElementById('cfgCapitalStrategy').value;
+      const p = strategyPresetMap[strat];
+      if (!p) return;
+      document.getElementById('cfgMaxWeightPct').value = p.weight;
+      document.getElementById('cfgMaxDailyLossPct').value = p.loss;
+      document.getElementById('cfgAtrMult').value = p.atr;
+    }
+
+    async function loadBucketProfitBreakdown() {
+      const container = document.getElementById('bucketProfitCards');
+      if (!container) return;
+      try {
+        const resp = await fetch('/api/v1/paper-trading/portfolio');
+        if (!resp.ok) return;
+        const p = await resp.json();
+        const b = p.buckets || {};
+        const c = p.combined || {};
+
+        const renderCard = (title, icon, borderCls, obj) => {
+          const net = Number(obj?.net_profit_usd || 0);
+          const roi = Number(obj?.roi_pct || 0);
+          const cap = Number(obj?.allocated_capital_usd ?? obj?.total_capital_usd ?? 0);
+          const avail = obj?.available_cash_usd !== undefined ? `$${Number(obj.available_cash_usd).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : `$${Number(obj?.total_equity_usd || cap).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+          const pnlColor = net >= 0 ? 'text-emerald-400' : 'text-rose-400';
+          const sign = net >= 0 ? '+' : '';
+          return `
+            <div class="p-3 rounded-lg bg-bgDark border ${borderCls} space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-slate-200">${icon} ${title}</span>
+                <span class="text-[11px] font-mono font-bold ${pnlColor}">${sign}${roi.toFixed(2)}%</span>
+              </div>
+              <div class="text-base font-mono font-bold ${pnlColor}">${sign}$${net.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+              <div class="text-[10px] text-slate-400 grid grid-cols-2 gap-1 pt-1 border-t border-slate-800">
+                <div>Vốn cấp: <span class="text-slate-200 font-mono">$${cap.toLocaleString()}</span></div>
+                <div>${obj?.available_cash_usd !== undefined ? 'Khả dụng:' : 'Tổng Equity:'} <span class="text-slate-200 font-mono">${avail}</span></div>
+                <div>Đã chốt: <span class="font-mono">${Number(obj?.realized_pnl_usd || 0) >= 0 ? '+' : ''}$${Number(obj?.realized_pnl_usd || 0).toFixed(2)}</span></div>
+                <div>Thắng/Thua: <span class="font-mono">${obj?.win_trades || 0}W / ${obj?.loss_trades || 0}L</span></div>
+              </div>
+            </div>
+          `;
+        };
+
+        container.innerHTML = [
+          renderCard('Quỹ Memecoin', '🐶', 'border-amber-800/60', b.MEMECOIN),
+          renderCard('Spot Stablecoin (Coin lớn)', '💵', 'border-cyan-800/60', b.STABLECOIN),
+          renderCard('Quỹ Margin x1', '⚡', 'border-rose-800/60', b.MARGIN),
+          renderCard('Gộp Tổng Danh Mục', '🏆', 'border-emerald-600/70 bg-emerald-950/10', c),
+        ].join('');
+      } catch (e) {
+        console.error('loadBucketProfitBreakdown error', e);
+      }
+    }
+
+    async function loadStrategyConfig() {
+      try {
+        const resp = await fetch('/api/v1/paper-trading/strategy-config');
+        if (!resp.ok) return;
+        const c = await resp.json();
+        document.getElementById('cfgCapitalMemecoin').value = c.capital_memecoin_usd ?? 500;
+        document.getElementById('cfgCapitalStablecoin').value = c.capital_stablecoin_usd ?? 6500;
+        document.getElementById('cfgCapitalMargin').value = c.capital_margin_usd ?? 3000;
+        recalcTotalCapital();
+        document.getElementById('cfgCapitalStrategy').value = c.capital_strategy || 'BALANCED';
+        document.getElementById('cfgExecutionMode').value = c.execution_mode || 'DRY_RUN';
+        document.getElementById('cfgMaxWeightPct').value = c.max_weight_per_asset_pct ?? 10;
+        document.getElementById('cfgMaxDailyLossPct').value = c.max_daily_loss_pct ?? 3;
+        document.getElementById('cfgMemeCapUsd').value = c.meme_portfolio_total_cap ?? c.capital_memecoin_usd ?? 500;
+        document.getElementById('cfgAtrMult').value = c.advisory_atr_multiplier ?? 2.0;
+        selectTradingMode(c.trading_mode || 'HYBRID_BOTH');
+        if (c.trading_mode !== 'SPOT_STABLECOIN') {
+          document.getElementById('cfgAllowShort').checked = !!c.allow_short;
+        }
+        document.getElementById('cfgStatusBadge').innerText = `${c.trading_mode} | ${c.capital_strategy}`;
+        await loadBucketProfitBreakdown();
+      } catch (e) {
+        console.error('loadStrategyConfig error', e);
+      }
+    }
+
+    async function saveStrategyConfig() {
+      const btn = document.getElementById('btnSaveStrategyConfig');
+      recalcTotalCapital();
+      const capMeme = parseFloat(document.getElementById('cfgCapitalMemecoin').value || '0');
+      const capStable = parseFloat(document.getElementById('cfgCapitalStablecoin').value || '0');
+      const capMargin = parseFloat(document.getElementById('cfgCapitalMargin').value || '0');
+      const totalCap = capMeme + capStable + capMargin;
+      if (totalCap <= 0) {
+        alert('Tổng vốn 3 quỹ phải lớn hơn 0 USD!');
+        return;
+      }
+
+      const payload = {
+        trading_capital_usd: totalCap,
+        capital_memecoin_usd: capMeme,
+        capital_stablecoin_usd: capStable,
+        capital_margin_usd: capMargin,
+        capital_strategy: document.getElementById('cfgCapitalStrategy').value,
+        trading_mode: document.getElementById('cfgTradingMode').value,
+        allow_short: document.getElementById('cfgAllowShort').checked,
+        execution_mode: document.getElementById('cfgExecutionMode').value,
+        max_weight_per_asset_pct: parseFloat(document.getElementById('cfgMaxWeightPct').value || '10'),
+        max_daily_loss_pct: parseFloat(document.getElementById('cfgMaxDailyLossPct').value || '3'),
+        meme_portfolio_total_cap: capMeme,
+        advisory_atr_multiplier: parseFloat(document.getElementById('cfgAtrMult').value || '2.0'),
+        sync_paper_balance: document.getElementById('cfgSyncPaperBalance').checked,
+      };
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch('/api/v1/paper-trading/strategy-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          alert('Lỗi lưu cấu hình: ' + (data.detail || 'Unknown error'));
+          return;
+        }
+        document.getElementById('cfgStatusBadge').innerText = `${data.config.trading_mode} | ${data.config.capital_strategy}`;
+        if (data.portfolio && data.portfolio.total_equity_usd !== undefined) {
+          const navEl = document.getElementById('headerNavValue');
+          if (navEl) navEl.innerText = `$${Number(data.portfolio.total_equity_usd).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        }
+        await loadBucketProfitBreakdown();
+        alert('✅ ' + (data.message || 'Đã lưu cấu hình thành công!'));
+      } catch (e) {
+        alert('Lỗi kết nối: ' + e.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function runAgentStrategyRecommend() {
+      recalcTotalCapital();
+      const capital = parseFloat(document.getElementById('cfgTradingCapital').value || '10000');
+      const box = document.getElementById('agentRecommendResult');
+      const applyBtn = document.getElementById('btnApplyAgentRec');
+      const runBtn = document.getElementById('btnRunAgentRecommend');
+
+      if (!capital || capital <= 0) {
+        alert('Vui lòng nhập tổng vốn hợp lệ (> 0 USD)!');
+        return;
+      }
+      if (runBtn) runBtn.disabled = true;
+      if (box) box.innerHTML = '<div class="text-indigo-300 text-center py-8 animate-pulse">🤖 AI Agent đang phân tích dữ liệu thị trường BTC, RSI, ATR, Macro & chia 3 quỹ vốn...</div>';
+
+      try {
+        const resp = await fetch('/api/v1/advisory/recommend-strategy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ capital_usd: capital, preferred_mode: 'AUTO' }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          box.innerHTML = `<div class="text-rose-400">Lỗi: ${data.detail || 'Không thể phân tích'}</div>`;
+          return;
+        }
+        lastAgentRecommendation = data.recommended_config;
+        const m = data.market_snapshot;
+        const rc = data.recommended_config;
+        const reasonsHtml = (data.reasoning || []).map(r => `<li class="text-[11px] text-slate-300 leading-relaxed">• ${r}</li>`).join('');
+
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+            <span class="text-[11px] font-bold text-cyan-300">📊 BTC: $${Number(m.btc_price).toLocaleString()} | ${m.btc_regime}</span>
+            <span class="text-[11px] font-mono text-slate-400">RSI: ${m.btc_rsi_14} | ATR: ${m.btc_atr_pct}%</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 text-[11px] bg-slate-900/80 p-2 rounded border border-indigo-800/50">
+            <div>🐶 Memecoin: <strong class="text-amber-300">$${Number(rc.capital_memecoin_usd).toLocaleString()}</strong></div>
+            <div>💵 Stablecoin: <strong class="text-cyan-300">$${Number(rc.capital_stablecoin_usd).toLocaleString()}</strong></div>
+            <div>⚡ Margin x1: <strong class="text-rose-300">$${Number(rc.capital_margin_usd).toLocaleString()}</strong></div>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-900/70 p-2 rounded border border-slate-800">
+            <div>Mode Đề Xuất: <strong class="text-indigo-300">${rc.trading_mode}</strong></div>
+            <div>Chiến Lược: <strong class="text-amber-300">${rc.capital_strategy}</strong></div>
+            <div>Cho Phép Short: <strong class="${rc.allow_short ? 'text-rose-400' : 'text-emerald-400'}">${rc.allow_short ? 'BẬT (Margin x1)' : 'TẮT (Spot Only)'}</strong></div>
+            <div>Max / Lệnh: <strong class="text-emerald-400">${rc.max_weight_per_asset_pct}% ($${Number(rc.max_order_size_usd).toLocaleString()})</strong></div>
+          </div>
+          <ul class="space-y-1 pt-1">${reasonsHtml}</ul>
+        `;
+        if (applyBtn) applyBtn.classList.remove('hidden');
+      } catch (e) {
+        if (box) box.innerHTML = `<div class="text-rose-400">Lỗi kết nối: ${e.message}</div>`;
+      } finally {
+        if (runBtn) runBtn.disabled = false;
+      }
+    }
+
+    async function applyAgentRecommendation() {
+      if (!lastAgentRecommendation) return;
+      const rc = lastAgentRecommendation;
+      document.getElementById('cfgCapitalMemecoin').value = rc.capital_memecoin_usd;
+      document.getElementById('cfgCapitalStablecoin').value = rc.capital_stablecoin_usd;
+      document.getElementById('cfgCapitalMargin').value = rc.capital_margin_usd;
+      recalcTotalCapital();
+      document.getElementById('cfgCapitalStrategy').value = rc.capital_strategy;
+      document.getElementById('cfgExecutionMode').value = rc.execution_mode || 'DRY_RUN';
+      document.getElementById('cfgMaxWeightPct').value = rc.max_weight_per_asset_pct;
+      document.getElementById('cfgMaxDailyLossPct').value = rc.max_daily_loss_pct;
+      document.getElementById('cfgMemeCapUsd').value = rc.meme_portfolio_total_cap;
+      document.getElementById('cfgAtrMult').value = rc.advisory_atr_multiplier;
+      selectTradingMode(rc.trading_mode);
+      if (rc.trading_mode !== 'SPOT_STABLECOIN') {
+        document.getElementById('cfgAllowShort').checked = !!rc.allow_short;
+      }
+      await saveStrategyConfig();
     }
 
     // === DUAL-ENGINE INVESTMENT PLANNER LOGIC ===
@@ -2298,6 +2821,197 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       loadTrackedPlans();
     }
 
+    let cachedAccuracyPlans = [];
+    let cachedPortfolioSummary = null;
+
+    function getSelectedAccuracyBuckets() {
+      const selected = [];
+      if (document.getElementById('accChkMeme')?.checked) selected.push('MEMECOIN');
+      if (document.getElementById('accChkStable')?.checked) selected.push('STABLECOIN');
+      if (document.getElementById('accChkMargin')?.checked) selected.push('MARGIN');
+      return selected;
+    }
+
+    function selectAllAccuracyBuckets() {
+      ['accChkMeme', 'accChkStable', 'accChkMargin'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.checked = true;
+      });
+      onAccuracyBucketToggle();
+    }
+
+    function onAccuracyBucketToggle() {
+      renderAccuracyBucketCards();
+      renderAccuracyKpisFromFiltered();
+      renderTrackedPlansTable();
+    }
+
+    function getSelectedPortfolioMetrics() {
+      const b = (cachedPortfolioSummary && cachedPortfolioSummary.buckets) ? cachedPortfolioSummary.buckets : {};
+      const selected = getSelectedAccuracyBuckets();
+      let selCap = 0, selUsed = 0, selRealized = 0, selUnrealized = 0, selWin = 0, selLoss = 0, selOpenCount = 0;
+      selected.forEach(k => {
+        const bk = b[k] || {};
+        selCap += Number(bk.allocated_capital_usd || 0);
+        selUsed += Number(bk.used_margin_usd || 0);
+        selRealized += Number(bk.realized_pnl_usd || 0);
+        selUnrealized += Number(bk.unrealized_pnl_usd || 0);
+        selWin += Number(bk.win_trades || 0);
+        selLoss += Number(bk.loss_trades || 0);
+        selOpenCount += Number(bk.open_positions_count || 0);
+      });
+      const selNet = selRealized + selUnrealized;
+      const selRoi = selCap > 0 ? (selNet / selCap * 100) : 0;
+      return { selected, selCap, selUsed, selRealized, selUnrealized, selNet, selRoi, selWin, selLoss, selOpenCount };
+    }
+
+    function renderAccuracyBucketCards() {
+      const container = document.getElementById('accuracyBucketCards');
+      if (!container || !cachedPortfolioSummary) return;
+      const b = cachedPortfolioSummary.buckets || {};
+      const m = getSelectedPortfolioMetrics();
+      const selected = m.selected;
+
+      const buildCard = (title, icon, borderCls, obj, dimmed) => {
+        const net = Number(obj?.net_profit_usd || 0);
+        const roi = Number(obj?.roi_pct || 0);
+        const cap = Number(obj?.allocated_capital_usd ?? obj?.total_capital_usd ?? 0);
+        const used = Number(obj?.used_margin_usd || 0);
+        const openCnt = Number(obj?.open_positions_count || 0);
+        const avail = obj?.available_cash_usd !== undefined
+          ? `$${Number(obj.available_cash_usd).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+          : `$${Number(obj?.total_equity_usd || cap).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const pnlColor = net >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const sign = net >= 0 ? '+' : '';
+        return `
+          <div class="p-2.5 rounded-lg bg-bgDark border ${borderCls} ${dimmed ? 'opacity-40' : ''} transition">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-bold text-slate-200">${icon} ${title}</span>
+              <span class="font-mono font-bold ${pnlColor}">${sign}${roi.toFixed(2)}%</span>
+            </div>
+            <div class="text-sm font-mono font-bold ${pnlColor}">${sign}$${net.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+            <div class="text-[10px] text-indigo-300 mt-1 flex justify-between">
+              <span>💼 Đang đầu tư: <b class="font-mono">$${used.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b></span>
+              <span class="text-slate-400">${openCnt} lệnh mở</span>
+            </div>
+            <div class="text-[10px] text-slate-400 flex justify-between mt-1 pt-1 border-t border-slate-800">
+              <span>Vốn: <b class="text-slate-200">$${cap.toLocaleString()}</b></span>
+              <span>${obj?.available_cash_usd !== undefined ? 'Khả dụng:' : 'Equity:'} <b class="text-slate-200">${avail}</b></span>
+              <span>${obj?.win_trades || 0}W/${obj?.loss_trades || 0}L</span>
+            </div>
+          </div>
+        `;
+      };
+
+      const combinedSelectedObj = {
+        total_capital_usd: m.selCap,
+        used_margin_usd: m.selUsed,
+        open_positions_count: m.selOpenCount,
+        total_equity_usd: m.selCap + m.selNet,
+        net_profit_usd: m.selNet,
+        roi_pct: m.selRoi,
+        win_trades: m.selWin,
+        loss_trades: m.selLoss,
+      };
+      const combLabel = selected.length === 3 ? 'Tổng Toàn Danh Mục' : (selected.length === 0 ? 'Chưa Chọn Loại' : `Gộp (${selected.length} Loại Đã Tick)`);
+
+      container.innerHTML = [
+        buildCard('Memecoin', '🐶', 'border-amber-800/60', b.MEMECOIN, !selected.includes('MEMECOIN')),
+        buildCard('Spot Stablecoin', '💵', 'border-cyan-800/60', b.STABLECOIN, !selected.includes('STABLECOIN')),
+        buildCard('Margin x1', '⚡', 'border-rose-800/60', b.MARGIN, !selected.includes('MARGIN')),
+        buildCard(combLabel, '🏆', 'border-emerald-600/70 bg-emerald-950/10', combinedSelectedObj, false),
+      ].join('');
+
+      const investedEl = document.getElementById('currentlyInvestedSection');
+      if (investedEl) {
+        const openPos = (cachedPortfolioSummary.open_positions || []).filter(p =>
+          selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase())
+        );
+        const usedPct = m.selCap > 0 ? (m.selUsed / m.selCap * 100) : 0;
+        const unrlSign = m.selUnrealized >= 0 ? '+' : '-';
+        const unrlCls = m.selUnrealized >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const posPills = openPos.length > 0
+          ? openPos.map(p => {
+              const upnl = Number(p.unrealized_pnl_usd || 0);
+              const upct = Number(p.unrealized_pnl_pct || 0);
+              const pCls = upnl >= 0 ? 'text-emerald-300 border-emerald-800/60 bg-emerald-950/20' : 'text-rose-300 border-rose-800/60 bg-rose-950/20';
+              const pSign = upnl >= 0 ? '+' : '';
+              const dirCls = p.direction === 'LONG' ? 'text-emerald-400' : 'text-rose-400';
+              return `<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded border ${pCls} font-mono text-[11px]">
+                <b class="text-white">${p.symbol}</b>
+                <span class="${dirCls} font-bold">${p.direction}</span>
+                <span class="text-slate-300">$${Number(p.allocated_margin_usd || 0).toFixed(2)}</span>
+                <span class="font-bold">${pSign}$${upnl.toFixed(2)} (${pSign}${upct.toFixed(2)}%)</span>
+              </span>`;
+            }).join('')
+          : `<span class="text-slate-400 italic">Chưa có lệnh nào đang mở — 100% vốn đang ở tiền mặt khả dụng.</span>`;
+
+        investedEl.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-indigo-300">💼 ĐANG ĐẦU TƯ HIỆN TẠI</span>
+              <span class="px-2 py-0.5 rounded bg-indigo-950/60 border border-indigo-800/60 font-mono text-indigo-200 font-bold">
+                $${m.selUsed.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} / $${m.selCap.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} (${usedPct.toFixed(1)}% vốn)
+              </span>
+            </div>
+            <div class="font-mono text-[11px]">
+              Lãi/lỗ tạm tính (Unrealized): <span class="font-bold ${unrlCls}">${unrlSign}$${Math.abs(m.selUnrealized).toFixed(2)}</span> • <span class="text-slate-300">${openPos.length} vị thế mở</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">${posPills}</div>
+        `;
+      }
+    }
+
+    function renderAccuracyKpisFromFiltered() {
+      const selected = getSelectedAccuracyBuckets();
+      const filtered = cachedAccuracyPlans.filter(p => selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()));
+      const total = filtered.length;
+      const wins = filtered.filter(p => p.prediction_result === 'ACCURATE_WIN').length;
+      const losses = filtered.filter(p => p.prediction_result === 'INACCURATE_LOSS').length;
+      const active = filtered.filter(p => p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL').length;
+      const waiting = filtered.filter(p => p.status === 'WAITING_ENTRY').length;
+      const expired = filtered.filter(p => p.status === 'EXPIRED').length;
+      const decided = wins + losses;
+      const accRate = decided > 0 ? ((wins / decided) * 100).toFixed(1) : '0.0';
+      const triggered = filtered.filter(p => p.activated_at || p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL' || decided > 0).length;
+      const actRate = total > 0 ? ((triggered / total) * 100).toFixed(1) : '0.0';
+
+      const closedOrActiveWithDur = filtered.filter(p => (p.holding_duration_seconds || 0) > 0);
+      const avgSec = closedOrActiveWithDur.length > 0
+        ? Math.round(closedOrActiveWithDur.reduce((a, b) => a + (b.holding_duration_seconds || 0), 0) / closedOrActiveWithDur.length)
+        : 0;
+      const avgStr = avgSec >= 3600 ? `${Math.floor(avgSec / 3600)}h ${Math.floor((avgSec % 3600) / 60)}m` : (avgSec > 0 ? `${Math.floor(avgSec / 60)} phút` : '--');
+
+      document.getElementById('statAccuracyRate').innerText = `${accRate}%`;
+      document.getElementById('statWinCount').innerText = wins;
+      document.getElementById('statLossCount').innerText = losses;
+      document.getElementById('statActivationRate').innerText = `${actRate}%`;
+      document.getElementById('statActiveCount').innerText = active;
+      document.getElementById('statWaitingCount').innerText = waiting;
+      document.getElementById('statAvgHoldingTime').innerText = avgStr;
+      document.getElementById('statExpiredCount').innerText = expired;
+
+      const netPnLEl = document.getElementById('statNetPnL');
+      const investedStatEl = document.getElementById('statInvestedCapital');
+      if (cachedPortfolioSummary) {
+        const m = getSelectedPortfolioMetrics();
+        const isPos = m.selNet >= 0;
+        const sign = isPos ? '+' : '-';
+        netPnLEl.innerText = `${isPos ? '+' : ''}${m.selRoi.toFixed(2)}% (${sign}$${Math.abs(m.selNet).toFixed(2)})`;
+        netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
+        if (investedStatEl) {
+          investedStatEl.innerText = `$${m.selUsed.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} / $${m.selCap.toLocaleString()}`;
+        }
+      } else {
+        const netPct = filtered.reduce((acc, p) => acc + Number(p.realized_pnl_pct || 0), 0);
+        const isPos = netPct >= 0;
+        netPnLEl.innerText = `${isPos ? '+' : ''}${netPct.toFixed(2)}%`;
+        netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
+      }
+      document.getElementById('statTotalPlans').innerText = total;
+    }
+
     async function loadAccuracyReport() {
       try {
         const resp = await fetch('/api/v1/plan_tracking/accuracy_report');
@@ -2313,22 +3027,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         
         document.getElementById('statAvgHoldingTime').innerText = d.avg_holding_time_str || '--';
         document.getElementById('statExpiredCount').innerText = d.counts ? d.counts.expired : 0;
-        
-        const netPnLEl = document.getElementById('statNetPnL');
-        const isPos = d.net_pnl_pct >= 0;
-        netPnLEl.innerText = `${isPos ? '+' : ''}${d.net_pnl_pct}%`;
-        netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
         document.getElementById('statTotalPlans').innerText = d.total_plans || 0;
 
-        // Fetch Paper Trading NAV
+        // Fetch Paper Trading NAV & 3-bucket breakdown
         try {
           const pResp = await fetch('/api/v1/paper-trading/portfolio');
           if (pResp.ok) {
             const pData = await pResp.json();
+            cachedPortfolioSummary = pData;
             const navEl = document.getElementById('headerNavValue');
-            if (navEl && pData.total_equity_usd) {
-              navEl.innerText = `$${pData.total_equity_usd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+            if (navEl && pData.total_equity_usd !== undefined) {
+              navEl.innerText = `$${Number(pData.total_equity_usd).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
             }
+            renderAccuracyBucketCards();
+            renderAccuracyKpisFromFiltered();
           }
         } catch (pe) {}
       } catch (err) {
@@ -2385,18 +3097,39 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    function formatCryptoPrice(val) {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n === 0) return '0';
+      if (Math.abs(n) >= 1000) return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+      if (Math.abs(n) >= 1) return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
+      if (Math.abs(n) >= 0.001) return n.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+      return n.toFixed(8).replace(/\.?0+$/, '');
+    }
+
     async function loadTrackedPlans() {
       try {
         const resp = await fetch(`/api/v1/plan_tracking/plans?status=${currentPlanStatusFilter}`);
         const data = await resp.json();
-        const tbody = document.getElementById('trackedPlansTableBody');
-        
-        if (!data.plans || data.plans.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="9" class="py-4 text-center text-slate-500">Không có kịch bản nào khớp bộ lọc</td></tr>';
-          return;
-        }
+        cachedAccuracyPlans = data.plans || [];
+        renderAccuracyKpisFromFiltered();
+        renderTrackedPlansTable();
+      } catch (err) {
+        console.error('loadTrackedPlans error', err);
+      }
+    }
 
-        tbody.innerHTML = data.plans.map(p => {
+    function renderTrackedPlansTable() {
+      const tbody = document.getElementById('trackedPlansTableBody');
+      if (!tbody) return;
+      const selected = getSelectedAccuracyBuckets();
+      const filteredPlans = cachedAccuracyPlans.filter(p => selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()));
+
+      if (!filteredPlans || filteredPlans.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="11" class="py-4 text-center text-slate-500">Không có kịch bản nào khớp bộ lọc / loại đầu tư đã chọn</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filteredPlans.map(p => {
           const isWin = p.prediction_result === 'ACCURATE_WIN';
           const isLoss = p.prediction_result === 'INACCURATE_LOSS';
           const isExpired = p.status === 'EXPIRED';
@@ -2410,6 +3143,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             statusBadge = '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">❌ ĐOÁN SAI (SL)</span>';
           } else if (isExpired) {
             statusBadge = '<span class="badge-pill bg-slate-800 text-slate-400 border border-slate-700">⌛ HẾT HẠN (EXPIRED)</span>';
+          } else if (p.status === 'TP1_PARTIAL') {
+            statusBadge = '<span class="badge-pill bg-emerald-950/80 text-emerald-300 border border-emerald-700">🎯 CHỐT 1 PHẦN TP1 • GỒNG TP2</span>';
+          } else if (p.status === 'HIT_TP1_TRAILING') {
+            statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🟢 CHỐT TRAILING (SAU TP1)</span>';
+          } else if (p.status === 'EARLY_EXIT_REVERSAL') {
+            statusBadge = '<span class="badge-pill bg-cyan-950 text-cyan-300 border border-cyan-700">🛡️ THOÁT SỚM (ĐẢO TREND)</span>';
+          } else if (p.status === 'CANCELLED_TREND_REVERSAL') {
+            statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">🚫 HỦY CHỜ (ĐẢO TREND)</span>';
+          } else if (p.status === 'REPLACED_BY_BETTER_SETUP') {
+            statusBadge = '<span class="badge-pill bg-purple-950 text-purple-300 border border-purple-700">🔄 THAY THẾ (KÈO AN TOÀN HƠN)</span>';
           } else if (isActive) {
             statusBadge = '<span class="badge-pill bg-indigo-950 text-indigo-300 border border-indigo-700">⚡ ĐANG CHẠY (ACTIVE)</span>';
           } else if (isWaiting) {
@@ -2420,6 +3163,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
           const pnlColor = p.realized_pnl_pct > 0 ? 'text-bullGreen font-bold' : (p.realized_pnl_pct < 0 ? 'text-bearRed font-bold' : 'text-slate-400');
           const pnlSign = p.realized_pnl_pct > 0 ? '+' : '';
+          const createdDisplay = p.created_at
+            ? new Date(p.created_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
+            : '--';
+          const volUsd = Number(p.order_volume_usd || 0);
+          const qtyVal = Number(p.order_quantity || 0);
+          const qtyStr = qtyVal >= 1000 ? Math.round(qtyVal).toLocaleString() : (qtyVal >= 1 ? qtyVal.toFixed(2) : qtyVal.toFixed(5));
+          const baseSym = (p.symbol || '').replace('$', '').split('/')[0];
+          const bktTag = p.capital_bucket === 'MEMECOIN' ? '🐶' : (p.capital_bucket === 'MARGIN' ? '⚡' : '💵');
 
           return `
             <tr onclick="showReasoningDetail(${JSON.stringify(p).replace(/"/g, '&quot;')})" class="hover:bg-indigo-950/40 cursor-pointer transition">
@@ -2431,23 +3182,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <td class="py-2.5 px-2">
                 <span class="${p.direction === 'BULLISH' ? 'text-bullGreen' : 'text-bearRed'} font-bold">${p.direction}</span>
               </td>
-              <td class="py-2.5 px-2 text-entryBlue font-semibold">${p.entry_low.toLocaleString()} - ${p.entry_high.toLocaleString()}</td>
+              <td class="py-2.5 px-2 text-entryBlue font-semibold">${formatCryptoPrice(p.entry_low)} - ${formatCryptoPrice(p.entry_high)}</td>
               <td class="py-2.5 px-2 text-slate-300">
-                <span class="text-tpGreen">TP: ${p.take_profit_1.toLocaleString()}</span> / <span class="text-slRed">SL: ${p.stop_loss.toLocaleString()}</span>
+                <span class="text-tpGreen">TP: ${formatCryptoPrice(p.take_profit_1)}</span> / <span class="text-slRed">SL: ${formatCryptoPrice(p.stop_loss)}</span>
+              </td>
+              <td class="py-2.5 px-2 text-right">
+                <div class="text-emerald-300 font-bold">${bktTag} $${volUsd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+                <div class="text-[10px] text-slate-400">${qtyStr} ${baseSym}</div>
               </td>
               <td class="py-2.5 px-2">
                 <span class="${p.is_expired ? 'text-rose-400' : 'text-amber-300'} font-medium">${p.time_to_expire_display}</span>
               </td>
+              <td class="py-2.5 px-2 text-slate-400">${createdDisplay}</td>
               <td class="py-2.5 px-2 text-slate-300">${p.holding_duration_display}</td>
               <td class="py-2.5 px-2 text-right ${pnlColor}">${pnlSign}${p.realized_pnl_pct}%</td>
               <td class="py-2.5 px-2 text-center">${statusBadge}</td>
             </tr>
           `;
         }).join('');
-
-      } catch (err) {
-        console.error('loadTrackedPlans error', err);
-      }
     }
 
     function showReasoningDetail(p) {

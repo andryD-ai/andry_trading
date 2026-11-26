@@ -487,26 +487,48 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             atr_mult = TradeSettingsService.get_cached_float("ADVISORY_ATR_MULTIPLIER", default=2.0)
             sl_buffer_mult = max(atr_mult, 2.5)
             max_asset_weight = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", default=15.0)
+            trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", default="HYBRID_BOTH").upper()
+            allow_short = TradeSettingsService.get_cached_bool("ALLOW_SHORT", default=True)
+            if trading_mode == "SPOT_STABLECOIN":
+                allow_short = False
 
             if is_bearish:
                 direction = "BEARISH"
-                action = "SELL"
-                strategy = "SWING_SHORT"
-                # For SHORT: Wait for pullback up to resistance to enter
-                entry_low = round(p + atr * 0.4, n)
-                entry_high = round(p + atr * 1.2, n)
-                tp1 = round(p - atr * 2.2, n)
-                tp2 = round(p - atr * 4.0, n)
-                tp3 = round(p - atr * 6.5, n)
-                stop_loss = round(p + atr * sl_buffer_mult, n)  # Safe buffer above resistance
-                inval_price = round(p + atr * (sl_buffer_mult + 0.5), n)
-                inval_cond = "Giá breakout mạnh vượt EMA50/EMA200 kèm khối lượng mua hấp thụ lớn hoặc cá mập dừng nạp xả sàn CEX."
-                thesis = (
-                    f"Cấu trúc thị trường suy yếu rõ rệt ({regime}, RSI {round(rsi, 1)}). "
-                    f"Áp lực nạp xả CEX và nguồn cung bán ra lấn át. Canh bán khống (Short) hoặc hạ tỷ trọng khi giá hồi kỹ thuật về kháng cự."
-                )
-                advice_unpos = f"Kiên nhẫn chờ nhịp hồi kỹ thuật lên vùng kháng cự ${entry_low} - ${entry_high} để mở vị thế Short hoặc bảo toàn tiền mặt."
-                advice_pos = f"Cắt giảm bớt vị thế Long khi giá hồi lên ${entry_low}. Nếu mở Short, đặt Stop Loss an toàn tại ${stop_loss}."
+                if allow_short:
+                    action = "SELL"
+                    strategy = "SWING_SHORT"
+                    # For SHORT (1x Margin): Wait for pullback up to resistance to enter
+                    entry_low = round(p + atr * 0.4, n)
+                    entry_high = round(p + atr * 1.2, n)
+                    tp1 = round(p - atr * 2.2, n)
+                    tp2 = round(p - atr * 4.0, n)
+                    tp3 = round(p - atr * 6.5, n)
+                    stop_loss = round(p + atr * sl_buffer_mult, n)  # Safe buffer above resistance
+                    inval_price = round(p + atr * (sl_buffer_mult + 0.5), n)
+                    inval_cond = "Giá breakout mạnh vượt EMA50/EMA200 kèm khối lượng mua hấp thụ lớn hoặc cá mập dừng nạp xả sàn CEX."
+                    thesis = (
+                        f"Cấu trúc thị trường suy yếu rõ rệt ({regime}, RSI {round(rsi, 1)}). "
+                        f"Áp lực nạp xả CEX và nguồn cung bán ra lấn át. Canh bán khống (Short Margin x1) khi giá hồi kỹ thuật về kháng cự."
+                    )
+                    advice_unpos = f"Kiên nhẫn chờ nhịp hồi kỹ thuật lên vùng kháng cự ${entry_low} - ${entry_high} để mở vị thế Short x1 hoặc giữ Stablecoin bảo toàn vốn."
+                    advice_pos = f"Cắt giảm bớt vị thế Long khi giá hồi lên ${entry_low}. Nếu mở Short x1, đặt Stop Loss an toàn tại ${stop_loss}."
+                else:
+                    action = "STAND_ASIDE"
+                    strategy = "CASH_PRESERVATION"
+                    entry_low = round(p + atr * 0.4, n)
+                    entry_high = round(p + atr * 1.2, n)
+                    tp1 = round(p - atr * 2.2, n)
+                    tp2 = round(p - atr * 4.0, n)
+                    tp3 = round(p - atr * 6.5, n)
+                    stop_loss = round(p + atr * sl_buffer_mult, n)
+                    inval_price = round(p + atr * (sl_buffer_mult + 0.5), n)
+                    inval_cond = "Giá đảo chiều phá vỡ kháng cự EMA50 kèm volume mua mạnh."
+                    thesis = (
+                        f"Cảnh báo Trend đang DOWN ({regime}, RSI {round(rsi, 1)}). "
+                        f"Chế độ hiện tại ({trading_mode}) đang TẮT Short — TUYỆT ĐỐI KHÔNG ÉP MUA BẮT ĐÁY! Ưu tiên giữ Stablecoin (USDT) bảo toàn vốn."
+                    )
+                    advice_unpos = "Giữ 100% Stablecoin (USDT), đứng ngoài quan sát. Nếu muốn đánh Short theo chiều giảm, hãy bật chế độ Margin x1 + Cho phép Short trên Dashboard."
+                    advice_pos = f"Đang giữ Spot: Cân nhắc hạ tỷ trọng hoặc chốt bảo toàn vốn khi giá hồi kỹ thuật lên vùng ${entry_low} - ${entry_high}."
                 bear_risks = [
                     "Nguy cơ Short Squeeze nếu xuất hiện tin tức vĩ mô bất ngờ đảo chiều",
                     "Khối lượng bán cạn kiệt tạo phân kỳ đáy RSI ngắn hạn",

@@ -135,6 +135,55 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "category": "execution",
         "description": "Execution safety mode: DRY_RUN, CANARY, or FULL_LIVE",
     },
+    {
+        "key": "TRADING_CAPITAL_USD",
+        "value": "10000.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Total configured investment capital (USD = Memecoin + Stablecoin + Margin)",
+    },
+    {
+        "key": "CAPITAL_MEMECOIN_USD",
+        "value": "500.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Dedicated capital for Memecoin bucket (USD)",
+    },
+    {
+        "key": "CAPITAL_STABLECOIN_USD",
+        "value": "6500.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Dedicated capital for Spot Stablecoin (Mainstream/Large Caps) bucket (USD)",
+    },
+    {
+        "key": "CAPITAL_MARGIN_USD",
+        "value": "3000.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Dedicated capital for Margin x1 bucket (USD)",
+    },
+    {
+        "key": "CAPITAL_STRATEGY",
+        "value": "BALANCED",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Capital allocation strategy: CONSERVATIVE, BALANCED, AGGRESSIVE, or CUSTOM",
+    },
+    {
+        "key": "TRADING_MODE",
+        "value": "HYBRID_BOTH",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Trading mode: SPOT_STABLECOIN, MARGIN_1X, or HYBRID_BOTH",
+    },
+    {
+        "key": "ALLOW_SHORT",
+        "value": "true",
+        "data_type": "bool",
+        "category": "execution",
+        "description": "Allow Short positions (requires MARGIN_1X or HYBRID_BOTH)",
+    },
 
     # Advisory & Signal Trigger Defaults
     {

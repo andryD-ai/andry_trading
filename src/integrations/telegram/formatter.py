@@ -217,6 +217,18 @@ class TelegramFormatter:
 
         primary_dir = analysis.get("primary_direction") or ("BEARISH" if "BEARISH" in str(regime).upper() or rsi < 45 else "BULLISH")
 
+        from src.modules.execution.paper_simulator import resolve_capital_bucket
+        from src.modules.settings.service import TradeSettingsService
+        t_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        bucket = resolve_capital_bucket(
+            symbol=symbol,
+            asset_class=analysis.get("asset_class"),
+            execution_strategy=analysis.get("execution_strategy"),
+            direction=primary_dir,
+            trading_mode=t_mode,
+        )
+        bucket_badge = "🐶 [MEME]" if bucket == "MEMECOIN" else ("⚡ [MARGIN]" if bucket == "MARGIN" else "💵 [STABLE]")
+
         if primary_dir.upper() == "BEARISH":
             d_prob = float(bearish.get("probability", 0.68)) * 100.0
             d_entry_low = float(bearish.get("entry_low") or (current_price * 1.005))
@@ -229,7 +241,7 @@ class TelegramFormatter:
             return (
                 f"🚨 <b>CẢNH BÁO TÍN HIỆU & DỰ BÁO XU HƯỚNG: ĐI XUỐNG (BEARISH / DOWNTREND)</b>{adv_tag}\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n"
-                f"🪙 <b>Coin:</b> <code>{symbol}</code> | ⏱️ <b>Khung:</b> <code>{timeframe}</code>\n"
+                f"🪙 <b>Coin:</b> <code>{symbol}</code> {bucket_badge} | ⏱️ <b>Khung:</b> <code>{timeframe}</code>\n"
                 f"💵 <b>Giá Hiện Tại:</b> <b>${current_price:,.2f}</b>\n"
                 f"📈 <b>Regime:</b> <code>{regime}</code> | RSI14: <code>{rsi:.1f}</code> | Vol Spike: <code>{vol_spike:.2f}x</code>\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n\n"
@@ -254,7 +266,7 @@ class TelegramFormatter:
         return (
             f"🚨 <b>CẢNH BÁO TÍN HIỆU & DỰ BÁO KỊCH BẢN KÉP</b>{adv_tag}\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🪙 <b>Coin:</b> <code>{symbol}</code> | ⏱️ <b>Khung:</b> <code>{timeframe}</code>\n"
+            f"🪙 <b>Coin:</b> <code>{symbol}</code> {bucket_badge} | ⏱️ <b>Khung:</b> <code>{timeframe}</code>\n"
             f"💵 <b>Giá Hiện Tại:</b> <b>${current_price:,.2f}</b>\n"
             f"📈 <b>Regime:</b> <code>{regime}</code> | RSI14: <code>{rsi:.1f}</code> | Vol Spike: <code>{vol_spike:.2f}x</code>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n\n"

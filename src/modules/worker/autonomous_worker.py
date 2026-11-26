@@ -313,7 +313,7 @@ class AutonomousTradingWorker:
                     # Send Telegram Alert
                     price_dec = 8 if plan["current_price"] < 0.001 else 6
                     tg_msg = (
-                        f"🚨 <b>[CẢNH BÁO TÍN HIỆU MEME ĐẦU TƯ: {plan['symbol']}]</b> 🚀\n\n"
+                        f"🚨 <b>[CẢNH BÁO TÍN HIỆU MEME ĐẦU TƯ: {plan['symbol']}]</b> 🐶 <b>[MEME]</b> 🚀\n\n"
                         f"• Tên token: <b>{m.token_name}</b> ({m.network})\n"
                         f"• Chiến lược: ⚡ <b>FAST SNIPING (MOONSHOT)</b>\n"
                         f"• Động lượng Hype: <b>{m.hype_score}/100</b> (+{m.velocity_pct}% volume)\n"
@@ -418,14 +418,36 @@ class AutonomousTradingWorker:
             if not symbols:
                 return
 
+            from src.modules.quant.features import QuantFeatureEngine
+
             has_hit_sl = False
             for sym in symbols:
-                current_price = await self._fetch_live_price(sym)
+                current_price = None
+                trend_regime = None
+                rsi_14 = None
+                try:
+                    candles = await self.advisory_service.market.fetch_historical_candles(sym, timeframe="1h", limit=30)
+                    if candles:
+                        feats = QuantFeatureEngine.extract_summary_features(candles)
+                        current_price = float(feats.get("current_price", 0.0))
+                        trend_regime = feats.get("market_regime")
+                        rsi_14 = float(feats.get("rsi_14", 50.0))
+                except Exception:
+                    pass
+
+                if not current_price or current_price <= 0:
+                    current_price = await self._fetch_live_price(sym)
+
                 if current_price and current_price > 0:
-                    updated = await service.update_plans_with_market_price(sym, current_price)
-                    # Notify Telegram if any plan hit TP or SL
+                    updated = await service.update_plans_with_market_price(
+                        sym,
+                        current_price,
+                        trend_regime=trend_regime,
+                        rsi_14=rsi_14,
+                    )
+                    # Notify Telegram if any plan hit TP, SL, partial TP1, or exited/cancelled on trend reversal
                     for plan in updated:
-                        if plan.status in ["HIT_TP1", "HIT_TP2", "HIT_STOP_LOSS"]:
+                        if plan.status in ["HIT_TP1", "HIT_TP2", "HIT_TP1_TRAILING", "TP1_PARTIAL", "HIT_STOP_LOSS", "EARLY_EXIT_REVERSAL", "CANCELLED_TREND_REVERSAL"]:
                             await self._notify_plan_outcome_telegram(plan)
                             if plan.status == "HIT_STOP_LOSS":
                                 has_hit_sl = True
@@ -451,8 +473,19 @@ class AutonomousTradingWorker:
                     logger.warning("circuit_breaker_evaluation_failed", error=str(cb_err))
 
     async def _generate_periodic_plans(self):
-        """Analyze configured coins and save new predictive plans with expiration."""
-        symbols = ["BTC/USDT", "ETH/USDT", "SOL/USDT"]
+        """Analyze configured mainstream, L1/L2, meme coins, and active watchlist items to save predictive plans."""
+        from src.database.models import WatchlistItem
+        from src.modules.execution.paper_simulator import MEMECOIN_BASE_TICKERS
+
+        default_symbols = [
+            # Large-cap & L1/L2/AI/DeFi (Spot Stablecoin + Margin x1)
+            "BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT",
+            "ADA/USDT", "AVAX/USDT", "LINK/USDT", "SUI/USDT", "NEAR/USDT",
+            "APT/USDT", "ARB/USDT", "OP/USDT", "TON/USDT", "MNT/USDT",
+            "AAVE/USDT", "FET/USDT",
+            # Memecoins (Memecoin bucket)
+            "DOGE/USDT", "PEPE/USDT", "SHIB/USDT", "WIF/USDT", "BONK/USDT", "FLOKI/USDT",
+        ]
         expires_hrs = float(await self._get_worker_setting("worker.plan_expiration_hours", 24.0))
 
         async with async_session_factory() as session:
@@ -468,19 +501,50 @@ class AutonomousTradingWorker:
                 logger.info("macro_storm_sensor_suppressing_periodic_plans", reason=macro_cond.get("trip_reason"))
                 return
 
+            # Merge any user-added active watchlist symbols
+            symbols = list(default_symbols)
+            try:
+                wl_res = await session.execute(select(WatchlistItem.symbol).where(WatchlistItem.is_active.is_(True)))
+                for wl_sym in wl_res.scalars().all():
+                    s_clean = wl_sym.strip().upper()
+                    if s_clean and "/" not in s_clean and not s_clean.startswith("$"):
+                        s_clean = f"{s_clean}/USDT"
+                    if s_clean and s_clean not in symbols:
+                        symbols.append(s_clean)
+            except Exception:
+                pass
+
             service = PlanTrackingService(session=session)
 
             for sym in symbols:
                 try:
+                    base_sym = sym.replace("$", "").split("/")[0].strip().upper()
+                    target_asset_class = "MEME_COIN" if (base_sym in MEMECOIN_BASE_TICKERS or sym.startswith("$")) else "MAINSTREAM_ALTCOIN"
                     # Generate institutional-grade investment plan with dynamic direction & proper geometry
                     plan_data = await self.advisory_service.generate_investment_plan(
                         symbol=sym,
-                        asset_class="MAINSTREAM_ALTCOIN",
+                        asset_class=target_asset_class,
                         timeframe="1h",
                         session=session,
                     )
                     curr_p = float(plan_data.get("current_price", 0.0))
                     if curr_p <= 0:
+                        continue
+
+                    # Capital-constrained opportunity ranking: compare vs existing WAITING_ENTRY plans
+                    allowed, replaced_plan = await service.evaluate_capital_and_replace_if_needed(
+                        symbol=sym,
+                        direction=plan_data.get("direction", "BULLISH"),
+                        asset_class=plan_data.get("asset_class", target_asset_class),
+                        execution_strategy=plan_data.get("execution_strategy", "SWING_TRADE"),
+                        allocation_pct=float(plan_data.get("suggested_allocation_pct", 5.0)),
+                        initial_price=curr_p,
+                        entry_low=float(plan_data["entry_low"]),
+                        entry_high=float(plan_data["entry_high"]),
+                        stop_loss=float(plan_data["stop_loss"]),
+                        risk_reward_ratio=float(plan_data.get("risk_reward_ratio", 2.2)),
+                    )
+                    if not allowed:
                         continue
 
                     # Create and track plan
@@ -512,6 +576,8 @@ class AutonomousTradingWorker:
                         meme_hype_context=plan_data.get("meme_hype_context"),
                     )
                     logger.info("worker_auto_plan_generated", plan_code=plan.plan_code, symbol=sym, direction=plan.direction, strategy=plan.execution_strategy)
+                    if replaced_plan is not None:
+                        await self._notify_plan_outcome_telegram(replaced_plan)
 
                 except Exception as exc:
                     logger.warning("worker_coin_predict_failed", symbol=sym, error=str(exc))
@@ -532,16 +598,48 @@ class AutonomousTradingWorker:
         return 68500.0 if "BTC" in symbol else (3450.0 if "ETH" in symbol else 165.0)
 
     async def _notify_plan_outcome_telegram(self, plan):
-        """Send immediate notification to Telegram Admin when a plan hits TP or SL."""
+        """Send immediate notification to Telegram Admin when a plan hits TP, SL, or reverses trend."""
         try:
+            from src.modules.execution.paper_simulator import resolve_capital_bucket
+            from src.modules.settings.service import TradeSettingsService
+
+            t_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+            bucket = resolve_capital_bucket(
+                symbol=plan.symbol,
+                asset_class=plan.asset_class,
+                execution_strategy=plan.execution_strategy,
+                direction=plan.direction,
+                trading_mode=t_mode,
+            )
+            bucket_badge = "🐶 [MEME]" if bucket == "MEMECOIN" else ("⚡ [MARGIN]" if bucket == "MARGIN" else "💵 [STABLE]")
+
             is_win = "HIT_TP" in plan.status
-            emoji = "🟢" if is_win else "🛑"
-            title = "CHỐT LỜI THÀNH CÔNG" if is_win else "CHẠM CẮT LỖ (STOP LOSS)"
+            if plan.status == "TP1_PARTIAL":
+                emoji = "🎯"
+                title = "CHỐT TỪNG PHẦN TP1 & DỜI SL GỒNG LÊN TP2"
+            elif plan.status == "HIT_TP1_TRAILING":
+                emoji = "🟢"
+                title = "CHỐT LÃI TRAILING SAU TP1"
+            elif plan.status == "EARLY_EXIT_REVERSAL":
+                emoji = "🛡️"
+                title = "THOÁT LỆNH SỚM DO TREND ĐẢO CHIỀU (HẠN CHẾ SL)"
+            elif plan.status == "CANCELLED_TREND_REVERSAL":
+                emoji = "🚫"
+                title = "HỦY LỆNH CHỜ DO TREND ĐẢO CHIỀU"
+            elif plan.status == "REPLACED_BY_BETTER_SETUP":
+                emoji = "🔄"
+                title = "HỦY KÈO CHỜ ĐỂ NHƯỜNG VỐN CHO KÈO AN TOÀN HƠN"
+            elif is_win:
+                emoji = "🟢"
+                title = "CHỐT LỜI THÀNH CÔNG"
+            else:
+                emoji = "🛑"
+                title = "CHẠM CẮT LỖ (STOP LOSS)"
             pnl_sign = "+" if plan.realized_pnl_pct >= 0 else ""
 
             msg = (
-                f"{emoji} <strong>[KẾT QUẢ KẾ HOẠCH DỰ BÁO: {plan.plan_code}]</strong> {emoji}\n\n"
-                f"• Cặp giao dịch: <code>{plan.symbol}</code>\n"
+                f"{emoji} {bucket_badge} <strong>[KẾT QUẢ KẾ HOẠCH DỰ BÁO: {plan.plan_code}]</strong> {emoji}\n\n"
+                f"• Cặp giao dịch: <code>{plan.symbol}</code> | Quỹ: <b>{bucket_badge}</b>\n"
                 f"• Trạng thái: <b>{emoji} {title} ({plan.status})</b>\n"
                 f"• Lãi/Lỗ thực tế: <b>{pnl_sign}{float(plan.realized_pnl_pct):.2f}%</b>\n"
                 f"• Thời gian đầu tư/giữ lệnh: <b>{plan.holding_duration_seconds // 60} phút</b>\n"

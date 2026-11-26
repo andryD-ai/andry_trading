@@ -316,6 +316,8 @@ class PaperPosition(Base, TimestampMixin):
     stop_loss_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     take_profit_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     allocated_margin_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), nullable=False)
+    capital_bucket: Mapped[str] = mapped_column(String(32), default="STABLECOIN", index=True)  # MEMECOIN | STABLECOIN | MARGIN
+    realized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0.0000"))
     unrealized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=Decimal("0.0000"))
     unrealized_pnl_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0.0000"))
     fees_paid_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=Decimal("0.0000"))
