@@ -45,7 +45,6 @@ async def get_tracked_plans(
 ) -> Dict[str, Any]:
     """Get list of tracked plans with execution status, PnL, expiration countdown, and holding duration."""
     service = PlanTrackingService(session=db)
-    await service.seed_demo_plans_if_empty()
     plans = await service.get_all_plans(symbol=symbol, status_filter=status, limit=limit)
     return {"plans": plans, "total": len(plans)}
 
@@ -56,7 +55,6 @@ async def get_accuracy_report(
 ) -> Dict[str, Any]:
     """Get overall accuracy report: win rate, activation rate, PnL, and average holding time."""
     service = PlanTrackingService(session=db)
-    await service.seed_demo_plans_if_empty()
     report = await service.get_accuracy_report()
     return report
 

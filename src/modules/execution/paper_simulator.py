@@ -155,28 +155,139 @@ class PaperTradingSimulator:
         bucket_realized = sum((p.realized_pnl_usd for p in bucket_positions if p.status != "OPEN"), Decimal("0.0"))
         bucket_available_cash = max(Decimal("0.0"), bucket_cap + bucket_realized - used_margin)
 
-        # Sizing calculation based on dedicated bucket capital
-        if is_meme:
-            meme_ticket = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)
-            target_usd = Decimal(str(meme_ticket))
-        else:
-            max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
-            raw_alloc = float(plan.allocation_pct or 5.0)
-            effective_pct = min(raw_alloc, max_weight_pct)
-            alloc_pct = Decimal(str(effective_pct)) / Decimal("100.0")
-            target_usd = bucket_cap * alloc_pct
+        # Reserve capital (25-50%, default 35%) stays untouched in cash
+        reserve_pct = Decimal(str(TradeSettingsService.get_cached_float("RESERVE_CAPITAL_PCT", 35.0)))
+        reserve_ratio = max(Decimal("0.0"), min(Decimal("0.80"), reserve_pct / Decimal("100.0")))
+        investable_ratio = Decimal("1.0") - reserve_ratio
 
-        # Cannot exceed 50% of bucket available cash or portfolio cash
-        max_allowed_cash = min(bucket_available_cash, portfolio.cash_balance_usd) * Decimal("0.5")
-        allocated_usd = min(target_usd, max_allowed_cash)
-        if allocated_usd < Decimal("10.0000"):
+        bucket_reserved = bucket_cap * reserve_ratio
+        bucket_investable_cap = bucket_cap * investable_ratio
+        bucket_deployable_cash = max(Decimal("0.0"), bucket_cap + bucket_realized - used_margin - bucket_reserved)
+
+        portfolio_reserved = portfolio.total_equity_usd * reserve_ratio
+        portfolio_deployable_cash = max(Decimal("0.0"), portfolio.cash_balance_usd - portfolio_reserved)
+
+        # Conservative equal-weight ticket size (capital-agnostic across any account size)
+        base_order_pct = TradeSettingsService.get_cached_float("BASE_ORDER_SIZE_PCT_OF_INVESTABLE", 10.0)
+        inv_f = float(bucket_investable_cap)
+        # Sub-linear scaling when capital is large so extra dry powder remains for later setups
+        scale_factor = 1.0 if inv_f <= 2000.0 else max(0.5, (2000.0 / inv_f) ** 0.25)
+        target_usd = Decimal(str(round(inv_f * (base_order_pct / 100.0) * scale_factor, 2)))
+        if is_meme:
+            meme_ticket = Decimal(str(TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)))
+            target_usd = min(target_usd, meme_ticket) if target_usd > Decimal("0.0") else meme_ticket
+
+        # Soft Drawdown Throttle: halve order size after N consecutive SL losses until next win
+        throttle_count = int(TradeSettingsService.get_cached_float("CONSECUTIVE_LOSS_THROTTLE_COUNT", 2))
+        stmt_recent_closed = (
+            select(PaperPosition)
+            .where(PaperPosition.portfolio_id == portfolio.id, PaperPosition.status != "OPEN")
+            .order_by(desc(PaperPosition.closed_at))
+            .limit(max(throttle_count, 1))
+        )
+        recent_closed = (await self.session.execute(stmt_recent_closed)).scalars().all()
+        consec_losses = 0
+        for cp in recent_closed:
+            if float(cp.realized_pnl_usd or 0.0) < 0.0:
+                consec_losses += 1
+            else:
+                break
+        if consec_losses >= throttle_count > 0:
+            target_usd = (target_usd * Decimal("0.5")).quantize(Decimal("0.01"))
+
+        # Single-trade SL risk cap (<= MAX_SINGLE_TRADE_SL_RISK_PCT of total equity)
+        total_eq_f = float(portfolio.total_equity_usd or 1500.0)
+        sl_price_f = float(plan.stop_loss or 0.0)
+        entry_f = float(current_price or 1.0)
+        sl_dist_pct = abs(entry_f - sl_price_f) / entry_f if (sl_price_f > 0 and entry_f > 0) else 0.04
+        sl_dist_pct = max(sl_dist_pct, 0.005)
+
+        max_single_risk_pct = TradeSettingsService.get_cached_float("MAX_SINGLE_TRADE_SL_RISK_PCT", 1.5)
+        max_single_margin = Decimal(str(round((total_eq_f * (max_single_risk_pct / 100.0)) / sl_dist_pct, 2)))
+        allocated_usd = min(target_usd, max_single_margin)
+
+        # Must have enough deployable cash without touching the 25-50% reserve
+        if allocated_usd < Decimal("10.0000") or bucket_deployable_cash < allocated_usd or portfolio_deployable_cash < allocated_usd:
             logger.warning(
-                "paper_entry_skipped_insufficient_bucket_cash",
+                "paper_entry_skipped_insufficient_deployable_cash",
                 symbol=plan.symbol,
                 bucket=bucket,
-                bucket_cash=float(bucket_available_cash),
+                needed=float(allocated_usd),
+                bucket_deployable=float(bucket_deployable_cash),
+                portfolio_deployable=float(portfolio_deployable_cash),
             )
             return None
+
+        # Portfolio-wide risk budget & dynamic concurrency check
+        stmt_all_open = select(PaperPosition).where(
+            PaperPosition.portfolio_id == portfolio.id,
+            PaperPosition.status == "OPEN",
+        )
+        all_open = (await self.session.execute(stmt_all_open)).scalars().all()
+
+        # Worst-case SL risk across all non-free-rolled open positions (TP1_PARTIAL / SL >= Entry is exempt!)
+        open_sl_risk_usd = 0.0
+        for op in all_open:
+            op_entry = float(op.entry_price or 0.0)
+            op_sl = float(op.stop_loss_price or 0.0)
+            is_free_rolled = False
+            if op_entry > 0 and op_sl > 0:
+                if op.direction == "LONG" and op_sl >= op_entry:
+                    is_free_rolled = True
+                elif op.direction == "SHORT" and op_sl <= op_entry:
+                    is_free_rolled = True
+            if not is_free_rolled:
+                op_sl_dist = abs(op_entry - op_sl) / op_entry if (op_entry > 0 and op_sl > 0) else 0.04
+                open_sl_risk_usd += float(op.allocated_margin_usd or 0.0) * op_sl_dist
+
+        new_trade_sl_risk_usd = float(allocated_usd) * sl_dist_pct
+        max_port_sl_risk_pct = TradeSettingsService.get_cached_float("MAX_PORTFOLIO_SL_RISK_PCT", 10.0)
+        max_port_sl_risk_usd = total_eq_f * (max_port_sl_risk_pct / 100.0)
+        if (open_sl_risk_usd + new_trade_sl_risk_usd) > max_port_sl_risk_usd:
+            logger.warning(
+                "paper_entry_blocked_portfolio_sl_risk_cap",
+                symbol=plan.symbol,
+                open_risk_usd=round(open_sl_risk_usd, 2),
+                new_risk_usd=round(new_trade_sl_risk_usd, 2),
+                cap_usd=round(max_port_sl_risk_usd, 2),
+            )
+            return None
+
+        # Anti-correlation direction cap
+        direction_candidate = "LONG" if is_bullish else "SHORT"
+        max_dir_ratio = TradeSettingsService.get_cached_float("MAX_SAME_DIRECTION_RATIO", 0.70)
+        if len(all_open) >= 3:
+            same_dir = sum(1 for op in all_open if op.direction == direction_candidate)
+            if (same_dir + 1) / (len(all_open) + 1) > max_dir_ratio:
+                logger.warning(
+                    "paper_entry_blocked_direction_correlation_cap",
+                    symbol=plan.symbol,
+                    direction=direction_candidate,
+                    same_dir=same_dir,
+                    total_open=len(all_open),
+                )
+                return None
+
+        # Market regime limits (news day / high volatility / elite override)
+        from src.modules.risk.macro_sensor import macro_sensor
+        regime_info = await macro_sensor.evaluate_market_regime_limits(self.session)
+        max_pos = regime_info["max_open_positions"]
+        extra_elite = regime_info["max_extra_elite_slots"]
+        if len(all_open) >= (max_pos + extra_elite):
+            logger.warning("paper_entry_blocked_hard_position_cap", symbol=plan.symbol, open_count=len(all_open), cap=max_pos + extra_elite)
+            return None
+        if len(all_open) >= max_pos:
+            if extra_elite <= 0:
+                logger.warning("paper_entry_blocked_restricted_regime_cap", symbol=plan.symbol, regime=regime_info["regime"], open_count=len(all_open), cap=max_pos)
+                return None
+            # Only allow if this plan is an elite setup (> ELITE_OVERRIDE_MIN_SCORE and +delta over active avg)
+            rr = float(plan.risk_reward_ratio or 2.0)
+            est_score = min(100.0, 50.0 + rr * 12.0)
+            elite_min = TradeSettingsService.get_cached_float("ELITE_OVERRIDE_MIN_SCORE", 78.0)
+            elite_delta = TradeSettingsService.get_cached_float("ELITE_OVERRIDE_SCORE_DELTA", 12.0)
+            if est_score < elite_min or est_score < (62.0 + elite_delta):
+                logger.warning("paper_entry_blocked_elite_threshold_not_met", symbol=plan.symbol, score=est_score, required=max(elite_min, 62.0 + elite_delta))
+                return None
 
         direction = "LONG" if is_bullish else "SHORT"
 
@@ -560,6 +671,33 @@ class PaperTradingSimulator:
         combined_net_profit = round(combined_realized + combined_unrealized, 4)
         combined_used_margin = round(sum(float(p.allocated_margin_usd) for p in open_positions), 2)
 
+        # Compute worst-case SL risk (excluding free-rolled positions where SL >= Entry)
+        open_sl_risk_usd = 0.0
+        free_rolled_count = 0
+        for op in open_positions:
+            op_entry = float(op.entry_price or 0.0)
+            op_sl = float(op.stop_loss_price or 0.0)
+            is_free_rolled = (
+                op_entry > 0 and op_sl > 0 and (
+                    (op.direction == "LONG" and op_sl >= op_entry)
+                    or (op.direction == "SHORT" and op_sl <= op_entry)
+                )
+            )
+            if is_free_rolled:
+                free_rolled_count += 1
+            else:
+                op_sl_dist = abs(op_entry - op_sl) / op_entry if (op_entry > 0 and op_sl > 0) else 0.04
+                open_sl_risk_usd += float(op.allocated_margin_usd or 0.0) * op_sl_dist
+
+        reserve_pct = TradeSettingsService.get_cached_float("RESERVE_CAPITAL_PCT", 35.0)
+        max_sl_risk_pct = TradeSettingsService.get_cached_float("MAX_PORTFOLIO_SL_RISK_PCT", 10.0)
+        total_eq_f = float(portfolio.total_equity_usd or 1500.0)
+        reserve_usd = round(total_eq_f * (reserve_pct / 100.0), 2)
+        open_sl_risk_pct = round((open_sl_risk_usd / total_eq_f) * 100.0, 2) if total_eq_f > 0 else 0.0
+
+        from src.modules.risk.macro_sensor import macro_sensor
+        regime_info = await macro_sensor.evaluate_market_regime_limits(self.session)
+
         return {
             "portfolio_name": portfolio.name,
             "initial_balance_usd": init_bal,
@@ -577,6 +715,20 @@ class PaperTradingSimulator:
             "win_rate_pct": winrate,
             "open_positions_count": len(open_positions),
             "buckets": buckets_summary,
+            "risk_budget": {
+                "reserve_capital_pct": reserve_pct,
+                "reserve_capital_usd": reserve_usd,
+                "open_sl_risk_usd": round(open_sl_risk_usd, 2),
+                "open_sl_risk_pct": open_sl_risk_pct,
+                "max_portfolio_sl_risk_pct": max_sl_risk_pct,
+                "free_rolled_positions_count": free_rolled_count,
+                "market_regime": regime_info["regime"],
+                "regime_reason": regime_info["reason"],
+                "max_open_positions": regime_info["max_open_positions"],
+                "max_extra_elite_slots": regime_info["max_extra_elite_slots"],
+                "daily_llm_regime": regime_info["daily_llm_regime"],
+                "daily_bucket_weights": regime_info["daily_bucket_weights"],
+            },
             "combined": {
                 "total_capital_usd": round(sum(bucket_caps.values()), 2),
                 "used_margin_usd": combined_used_margin,

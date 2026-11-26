@@ -9,7 +9,8 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import get_logger
-from src.database.models import MarketIntelligenceArticle
+from src.database.models import MarketIntelligenceArticle, NewsArticle
+from src.modules.settings.service import TradeSettingsService
 
 logger = get_logger("macro_sensor")
 
@@ -23,6 +24,14 @@ class MacroVolatilitySensor:
         self._storm_lockout_until: Optional[datetime] = None
         self._last_trip_reason: Optional[str] = None
         self._last_alerted_trip_time: Optional[datetime] = None
+        # Daily LLM-driven bucket weights & regime (updated once per day or on regime shift)
+        self.daily_market_regime: str = "BALANCED"
+        self.daily_bucket_weights: Dict[str, float] = {
+            "STABLECOIN": 0.55,
+            "MEMECOIN": 0.20,
+            "MARGIN": 0.25,
+        }
+        self.daily_allocation_reason: str = "Mặc định cân bằng theo cấu hình danh mục."
 
     def record_btc_price(self, price: float, timestamp: Optional[float] = None):
         """Append BTC price to rolling 60-minute window."""
@@ -145,6 +154,97 @@ class MacroVolatilitySensor:
             "lockout_until": None,
             "btc_1h_drop_pct": btc_drop_pct,
             "macro_event_name": None,
+        }
+
+    def calculate_btc_1h_volatility_pct(self, current_price: Optional[float] = None) -> float:
+        """Calculate total high-low percentage swing over the rolling 60-minute BTC window."""
+        prices = [p for _, p in self._btc_price_history]
+        if current_price and current_price > 0:
+            prices.append(current_price)
+        if len(prices) < 2:
+            return 0.0
+        min_p = min(prices)
+        max_p = max(prices)
+        if min_p <= 0:
+            return 0.0
+        return round(((max_p - min_p) / min_p) * 100.0, 2)
+
+    async def evaluate_market_regime_limits(
+        self,
+        session: AsyncSession,
+        btc_current_price: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Evaluate whether today is a high-impact news day or high-volatility market,
+        returning dynamic concurrency limits and minimum safety score thresholds.
+        """
+        now = datetime.now(timezone.utc)
+        if btc_current_price and btc_current_price > 0:
+            self.record_btc_price(btc_current_price, now.timestamp())
+
+        btc_1h_vol = self.calculate_btc_1h_volatility_pct(btc_current_price)
+        high_vol_threshold = TradeSettingsService.get_cached_float("HIGH_VOLATILITY_1H_PCT", 1.8)
+        max_normal = int(TradeSettingsService.get_cached_float("MAX_OPEN_POSITIONS_NORMAL", 10))
+        max_extra_elite = int(TradeSettingsService.get_cached_float("MAX_OPEN_EXTRA_ELITE", 2))
+        max_news_day = int(TradeSettingsService.get_cached_float("MAX_OPEN_POSITIONS_NEWS_DAY", 4))
+        news_min_score = TradeSettingsService.get_cached_float("NEWS_DAY_MIN_SAFETY_SCORE", 72.0)
+
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_end = day_start + timedelta(hours=24)
+        news_keywords = [
+            "FOMC", "CPI", "NFP", "NON-FARM", "INTEREST RATE", "POWELL", "FED",
+            "ETF", "SEC", "TARIFF", "WAR", "HACK", "EXPLOIT", "EMERGENCY",
+        ]
+        headlines: List[str] = []
+
+        stmt_macro = select(MarketIntelligenceArticle).where(
+            MarketIntelligenceArticle.published_at >= day_start,
+            MarketIntelligenceArticle.published_at <= day_end,
+        ).order_by(desc(MarketIntelligenceArticle.published_at)).limit(15)
+        macro_rows = (await session.execute(stmt_macro)).scalars().all()
+        for art in macro_rows:
+            title_up = (art.title or "").upper()
+            imp_up = (art.impact_level or "").upper()
+            if imp_up in ("HIGH", "MEDIUM") or any(kw in title_up for kw in news_keywords):
+                headlines.append(art.title)
+
+        stmt_news = select(NewsArticle).where(
+            NewsArticle.published_at >= now - timedelta(hours=24),
+        ).order_by(desc(NewsArticle.published_at)).limit(20)
+        news_rows = (await session.execute(stmt_news)).scalars().all()
+        for n in news_rows:
+            title_up = (n.title or "").upper()
+            if any(kw in title_up for kw in news_keywords):
+                headlines.append(n.title)
+
+        is_news_day = len(headlines) > 0
+        is_storm = bool(self._storm_lockout_until and now < self._storm_lockout_until)
+        is_high_vol = is_storm or (btc_1h_vol >= high_vol_threshold)
+        is_restricted = is_news_day or is_high_vol
+
+        if is_storm or is_high_vol:
+            regime = "HIGH_VOLATILITY"
+            reason = f"Biến động BTC 1h đạt {btc_1h_vol:.2f}% (ngưỡng {high_vol_threshold:.2f}%)"
+        elif is_news_day:
+            regime = "NEWS_DAY"
+            reason = f"Ngày có tin mới quan trọng ({headlines[0][:60]})"
+        else:
+            regime = "NORMAL"
+            reason = None
+
+        return {
+            "regime": regime,
+            "is_news_day": is_news_day,
+            "is_high_volatility": is_high_vol,
+            "is_restricted": is_restricted,
+            "reason": reason,
+            "btc_1h_volatility_pct": btc_1h_vol,
+            "max_open_positions": max_news_day if is_restricted else max_normal,
+            "max_extra_elite_slots": 0 if is_restricted else max_extra_elite,
+            "min_safety_score": news_min_score if is_restricted else 50.0,
+            "news_headlines": headlines[:5],
+            "daily_llm_regime": self.daily_market_regime,
+            "daily_bucket_weights": dict(self.daily_bucket_weights),
         }
 
     def reset_sensor(self):

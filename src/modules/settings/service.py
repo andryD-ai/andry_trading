@@ -184,6 +184,113 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "category": "execution",
         "description": "Allow Short positions (requires MARGIN_1X or HYBRID_BOTH)",
     },
+    {
+        "key": "LLM_DAILY_ALLOCATION_ENABLED",
+        "value": "true",
+        "data_type": "bool",
+        "category": "execution",
+        "description": "Allow LLM to dynamically adjust daily bucket weights (Bullish/Bearish/Altcoin)",
+    },
+    {
+        "key": "DAILY_LLM_MARKET_REGIME",
+        "value": "BALANCED",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Daily market regime selected by LLM (BULLISH, BEARISH, ALTCOIN_SEASON, VOLATILE, BALANCED)",
+    },
+
+    # Capital-Agnostic Risk Budget & Adaptive Position Limits
+    {
+        "key": "RESERVE_CAPITAL_PCT",
+        "value": "35.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Untouchable cash reserve percentage (recommended 25-50%) never deployed into trades",
+    },
+    {
+        "key": "MAX_PORTFOLIO_SL_RISK_PCT",
+        "value": "10.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Max worst-case portfolio loss (%) if all unhedged open positions hit Stop Loss simultaneously",
+    },
+    {
+        "key": "MAX_SINGLE_TRADE_SL_RISK_PCT",
+        "value": "1.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Max worst-case Stop Loss risk per single trade (% of total capital)",
+    },
+    {
+        "key": "BASE_ORDER_SIZE_PCT_OF_INVESTABLE",
+        "value": "10.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Equal-weight order size as % of investable bucket capital (conservatively scaled for large accounts)",
+    },
+    {
+        "key": "MAX_OPEN_POSITIONS_NORMAL",
+        "value": "10",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Max concurrent open positions in normal market conditions",
+    },
+    {
+        "key": "MAX_OPEN_EXTRA_ELITE",
+        "value": "2",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Extra slots unlocked for elite setups beating active average (normal market only)",
+    },
+    {
+        "key": "MAX_OPEN_POSITIONS_NEWS_DAY",
+        "value": "4",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Strict max concurrent open positions on high-impact news days or high volatility",
+    },
+    {
+        "key": "MAX_SAME_DIRECTION_RATIO",
+        "value": "0.70",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Max ratio of open positions allowed in the same direction (anti-correlation cap)",
+    },
+    {
+        "key": "ELITE_OVERRIDE_MIN_SCORE",
+        "value": "78.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minimum setup safety score (0-100) to unlock elite extra slots",
+    },
+    {
+        "key": "ELITE_OVERRIDE_SCORE_DELTA",
+        "value": "12.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minimum score advantage over active positions average to unlock elite extra slots",
+    },
+    {
+        "key": "HIGH_VOLATILITY_1H_PCT",
+        "value": "1.80",
+        "data_type": "float",
+        "category": "risk",
+        "description": "BTC 1h volatility threshold (%) to trigger defensive slot tightening",
+    },
+    {
+        "key": "NEWS_DAY_MIN_SAFETY_SCORE",
+        "value": "72.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minimum safety score required to enter new trades on news days or high volatility",
+    },
+    {
+        "key": "CONSECUTIVE_LOSS_THROTTLE_COUNT",
+        "value": "2",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Consecutive SL hits before halving new order size (50%) until next win",
+    },
 
     # Advisory & Signal Trigger Defaults
     {
@@ -272,8 +379,10 @@ class TradeSettingService:
         result = await session.execute(stmt)
         rows = result.scalars().all()
 
-        if not rows:
-            await cls.seed_default_settings(session)
+        existing_keys = {r.key for r in rows}
+        default_keys = {item["key"] for item in DEFAULT_TRADE_SETTINGS}
+        if not rows or not default_keys.issubset(existing_keys):
+            await cls.seed_default_settings(session, auto_dump_runtime=False, force_reload=False)
             stmt = select(TradeSetting)
             result = await session.execute(stmt)
             rows = result.scalars().all()

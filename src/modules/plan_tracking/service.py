@@ -111,10 +111,30 @@ class PlanTrackingService:
             "MARGIN": TradeSettingsService.get_cached_float("CAPITAL_MARGIN_USD", 300.0),
         }
         b_cap = bucket_caps.get(bucket, 1000.0)
-        max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 10.0)
+        reserve_pct = TradeSettingsService.get_cached_float("RESERVE_CAPITAL_PCT", 35.0)
+        reserve_ratio = max(0.0, min(0.80, reserve_pct / 100.0))
+        investable_cap = b_cap * (1.0 - reserve_ratio)
+        base_order_pct = TradeSettingsService.get_cached_float("BASE_ORDER_SIZE_PCT_OF_INVESTABLE", 10.0)
+        scale_factor = 1.0 if investable_cap <= 2000.0 else max(0.5, (2000.0 / investable_cap) ** 0.25)
+        est_ticket = investable_cap * (base_order_pct / 100.0) * scale_factor
         meme_ticket = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)
 
-        new_est_usd = meme_ticket if bucket == "MEMECOIN" else b_cap * (min(allocation_pct or 5.0, max_weight_pct) / 100.0)
+        new_est_usd = min(est_ticket, meme_ticket) if bucket == "MEMECOIN" else est_ticket
+
+        # Check market regime restrictions (news day / high volatility)
+        from src.modules.risk.macro_sensor import macro_sensor
+        regime_info = await macro_sensor.evaluate_market_regime_limits(self.session)
+        new_score_pre = self.compute_setup_safety_score(
+            symbol=symbol,
+            entry_low=entry_low,
+            entry_high=entry_high,
+            stop_loss=stop_loss,
+            initial_price=initial_price,
+            risk_reward_ratio=risk_reward_ratio,
+            asset_class=asset_class,
+        )
+        if regime_info["is_restricted"] and new_score_pre < regime_info["min_safety_score"]:
+            return False, None
 
         # Check open positions & realized PnL in this bucket
         stmt_port = select(Portfolio).where(Portfolio.name == "DEFAULT_PAPER")
@@ -130,7 +150,7 @@ class PlanTrackingService:
             used_margin = sum(float(pos.allocated_margin_usd) for pos in b_pos if pos.status == "OPEN")
             realized = sum(float(pos.realized_pnl_usd or 0.0) for pos in b_pos if pos.status != "OPEN")
 
-        available_cash = max(0.0, b_cap + realized - used_margin)
+        available_cash = max(0.0, b_cap + realized - used_margin - (b_cap * reserve_ratio))
 
         # Fetch existing WAITING_ENTRY plans in same bucket (excluding same symbol)
         stmt_wait = select(TrackedTradingPlan).where(

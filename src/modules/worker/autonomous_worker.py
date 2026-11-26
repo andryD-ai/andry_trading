@@ -41,6 +41,8 @@ class AutonomousTradingWorker:
         self._last_cb_notified_resumes_at: Optional[str] = None
         # Track last announced daily report date to avoid duplicate daily broadcast
         self._last_announced_report_date: Optional[str] = None
+        # Track last daily LLM bucket allocation date
+        self._last_llm_allocation_date: Optional[str] = None
         # In-memory buffer storing recent broadcasted alerts for UI display and REST API
         self.recent_broadcasted_alerts: List[Dict[str, Any]] = []
 
@@ -270,9 +272,11 @@ class AutonomousTradingWorker:
                     )
 
                     curr_price = float(plan.get("current_price", 0.0))
+                    if curr_price <= 0:
+                        continue
                     # Prevent re-alerting identical setup if price moved less than 2%
                     last_price = self._last_alerted_prices.get(sym_key)
-                    if last_price and last_price > 0 and curr_price > 0:
+                    if last_price and last_price > 0:
                         delta_pct = abs(curr_price - last_price) / last_price * 100.0
                         if delta_pct < 2.0:
                             logger.info(
@@ -281,6 +285,52 @@ class AutonomousTradingWorker:
                                 delta_pct=delta_pct,
                             )
                             continue
+
+                    # Submit hunted meme signal as a TrackedTradingPlan (same pipeline as Watchlist)
+                    plan_service = PlanTrackingService(session=session)
+                    meme_sym = str(plan.get("symbol") or m.token_symbol).upper()
+                    meme_dir = str(plan.get("direction") or "BULLISH").upper()
+                    meme_alloc = float(plan.get("suggested_allocation_pct", 5.0))
+                    meme_rr = float(plan.get("risk_reward_ratio", 2.0))
+                    allowed, _ = await plan_service.evaluate_capital_and_replace_if_needed(
+                        symbol=meme_sym,
+                        direction=meme_dir,
+                        asset_class="MEME_COIN",
+                        execution_strategy="FAST_SNIPING",
+                        allocation_pct=meme_alloc,
+                        initial_price=curr_price,
+                        entry_low=float(plan["entry_low"]),
+                        entry_high=float(plan["entry_high"]),
+                        stop_loss=float(plan["stop_loss"]),
+                        risk_reward_ratio=meme_rr,
+                    )
+                    if allowed:
+                        await plan_service.create_plan(
+                            symbol=meme_sym,
+                            title=f"Radar Meme Hype {meme_sym} ({m.hype_score}/100)",
+                            initial_price=curr_price,
+                            entry_low=float(plan["entry_low"]),
+                            entry_high=float(plan["entry_high"]),
+                            take_profit_1=float(plan["take_profit_1"]),
+                            take_profit_2=float(plan["take_profit_2"]) if plan.get("take_profit_2") else None,
+                            take_profit_3=float(plan["take_profit_3"]) if plan.get("take_profit_3") else None,
+                            stop_loss=float(plan["stop_loss"]),
+                            invalidation_price=float(plan.get("invalidation_price") or plan["stop_loss"]),
+                            direction=meme_dir,
+                            timeframe="15m",
+                            expires_in_hours=12.0,
+                            risk_reward_ratio=meme_rr,
+                            thesis=plan.get("bullish_thesis") or f"Săn meme theo tin/hype ({m.hype_score}/100 từ {m.source_platform})",
+                            technical_reason=plan.get("technical_reason"),
+                            sentiment_reason=plan.get("sentiment_reason"),
+                            news_catalyst_reason=f"Hype Score {m.hype_score}/100 (+{m.velocity_pct}% vol) trên {m.source_platform}",
+                            news_sources_cited=str(m.source_platform or "MemeSocialRadar"),
+                            asset_class="MEME_COIN",
+                            execution_strategy="FAST_SNIPING",
+                            allocation_pct=meme_alloc,
+                            meme_hype_context=f"Contract: {m.contract_address} | Network: {m.network} | Hype: {m.hype_score}/100",
+                        )
+                        logger.info("opportunity_radar_meme_plan_submitted", symbol=meme_sym, hype=m.hype_score)
 
                     alert_record = {
                         "id": f"alert_meme_{m.id}_{int(now_ts)}",
@@ -472,6 +522,81 @@ class AutonomousTradingWorker:
                 except Exception as cb_err:
                     logger.warning("circuit_breaker_evaluation_failed", error=str(cb_err))
 
+    @staticmethod
+    def resolve_weights_for_regime(regime: str) -> Dict[str, float]:
+        """Return normalized bucket slot/capital weights for a given daily market regime."""
+        r = (regime or "BALANCED").upper()
+        table = {
+            "BULLISH": {"STABLECOIN": 0.65, "MEMECOIN": 0.20, "MARGIN": 0.15},
+            "BEARISH": {"STABLECOIN": 0.40, "MEMECOIN": 0.10, "MARGIN": 0.50},
+            "ALTCOIN_SEASON": {"STABLECOIN": 0.45, "MEMECOIN": 0.40, "MARGIN": 0.15},
+            "VOLATILE": {"STABLECOIN": 0.70, "MEMECOIN": 0.10, "MARGIN": 0.20},
+            "BALANCED": {"STABLECOIN": 0.55, "MEMECOIN": 0.20, "MARGIN": 0.25},
+        }
+        return dict(table.get(r, table["BALANCED"]))
+
+    async def evaluate_daily_llm_bucket_allocation(self, session, force: bool = False) -> Dict[str, Any]:
+        """Once per UTC day, use LLM (with deterministic fallback) to set daily bucket weights."""
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if not force and self._last_llm_allocation_date == today_str:
+            return {
+                "regime": macro_sensor.daily_market_regime,
+                "weights": dict(macro_sensor.daily_bucket_weights),
+                "reason": macro_sensor.daily_allocation_reason,
+            }
+
+        enabled = TradeSettingsService.get_cached_bool("LLM_DAILY_ALLOCATION_ENABLED", True)
+        if not enabled:
+            regime = TradeSettingsService.get_cached_str("DAILY_LLM_MARKET_REGIME", "BALANCED").upper()
+            weights = self.resolve_weights_for_regime(regime)
+            macro_sensor.daily_market_regime = regime
+            macro_sensor.daily_bucket_weights = weights
+            macro_sensor.daily_allocation_reason = "Phân bổ cố định theo cấu hình DAILY_LLM_MARKET_REGIME."
+            self._last_llm_allocation_date = today_str
+            return {"regime": regime, "weights": weights, "reason": macro_sensor.daily_allocation_reason}
+
+        regime = "BALANCED"
+        reason = "Thị trường cân bằng; giữ tỷ trọng mặc định."
+        try:
+            btc_ctx = await self.advisory_service.market_data.get_symbol_market_snapshot("BTC/USDT", timeframe="4h")
+            change_24h = float(btc_ctx.get("change_24h_pct", 0.0) or 0.0)
+            btc_dom = float(btc_ctx.get("btc_dominance_pct", 55.0) or 55.0)
+            if change_24h >= 2.0:
+                regime = "BULLISH"
+                reason = f"BTC 24h +{change_24h:.2f}% xu hướng tăng -> ưu tiên Spot Stablecoin."
+            elif change_24h <= -2.0:
+                regime = "BEARISH"
+                reason = f"BTC 24h {change_24h:.2f}% suy yếu -> tăng tỷ trọng Margin x1 phòng hộ/Short."
+            elif btc_dom < 52.0 and change_24h > -1.0:
+                regime = "ALTCOIN_SEASON"
+                reason = f"BTC.D {btc_dom:.1f}% thấp -> dòng tiền xoay sang Altcoin/Memecoin."
+
+            llm = getattr(self.advisory_service, "llm_client", None)
+            if llm and hasattr(llm, "generate_json"):
+                prompt = (
+                    f"Given BTC 24h change={change_24h:.2f}%, BTC dominance={btc_dom:.1f}%, "
+                    "choose ONE regime from [BULLISH, BEARISH, ALTCOIN_SEASON, VOLATILE, BALANCED] "
+                    "and return JSON: {\"regime\": \"...\", \"reason\": \"short Vietnamese reason\"}."
+                )
+                ai_resp = await llm.generate_json(prompt)
+                if isinstance(ai_resp, dict) and ai_resp.get("regime") in ("BULLISH", "BEARISH", "ALTCOIN_SEASON", "VOLATILE", "BALANCED"):
+                    regime = ai_resp["regime"]
+                    reason = str(ai_resp.get("reason") or reason)[:180]
+        except Exception as e:
+            logger.warning("daily_llm_bucket_allocation_fallback", error=str(e))
+
+        weights = self.resolve_weights_for_regime(regime)
+        macro_sensor.daily_market_regime = regime
+        macro_sensor.daily_bucket_weights = weights
+        macro_sensor.daily_allocation_reason = reason
+        self._last_llm_allocation_date = today_str
+        try:
+            await TradeSettingsService.set_setting(session, "DAILY_LLM_MARKET_REGIME", regime)
+        except Exception:
+            pass
+        logger.info("daily_llm_bucket_allocation_updated", regime=regime, weights=weights)
+        return {"regime": regime, "weights": weights, "reason": reason}
+
     async def _generate_periodic_plans(self):
         """Analyze configured mainstream, L1/L2, meme coins, and active watchlist items to save predictive plans."""
         from src.database.models import WatchlistItem
@@ -500,6 +625,9 @@ class AutonomousTradingWorker:
             if macro_cond.get("is_storm_active", False):
                 logger.info("macro_storm_sensor_suppressing_periodic_plans", reason=macro_cond.get("trip_reason"))
                 return
+
+            # Refresh daily LLM bucket allocation (Bullish -> Stablecoin+, Bearish -> Margin+, Altcoin -> Meme+)
+            await self.evaluate_daily_llm_bucket_allocation(session)
 
             # Merge any user-added active watchlist symbols
             symbols = list(default_symbols)

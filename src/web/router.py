@@ -1288,17 +1288,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </div>
 
   <!-- MODAL: SETTINGS CONFIGURATION -->
-  <div id="settingsModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-panelDark border border-borderDark rounded-xl max-w-2xl w-full p-5 shadow-2xl space-y-4 max-h-[92vh] flex flex-col">
-      <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+  <div id="settingsModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="shrink-0 flex items-start sm:items-center justify-between border-b border-borderDark pb-2.5 gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 shrink-0 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
             <i data-lucide="sliders" class="w-4 h-4"></i>
           </div>
-          <div>
-            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-white flex flex-wrap items-center gap-2">
               <span>BẢNG QUẢN TRỊ THAM SỐ GIAO DỊCH ĐỘNG</span>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-800 flex items-center gap-1">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                 Hot-Reload Live
               </span>
@@ -1306,37 +1306,37 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <p class="text-[11px] text-slate-400">Cập nhật tham số rủi ro & giao dịch thời gian thực (Zero-restart)</p>
           </div>
         </div>
-        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white p-1 rounded hover:bg-slate-800 transition">✕</button>
+        <button onclick="closeSettingsModal()" class="shrink-0 text-slate-400 hover:text-white p-1 rounded hover:bg-slate-800 transition">✕</button>
       </div>
 
       <!-- Role Permission Banner in Modal -->
-      <div id="settingsRoleBanner" class="text-xs p-2.5 rounded border">
+      <div id="settingsRoleBanner" class="shrink-0 text-xs p-2.5 rounded border">
         <!-- Rendered via JS -->
       </div>
 
       <!-- Tab Navigation -->
-      <div class="flex items-center gap-1.5 border-b border-borderDark pb-2 text-xs overflow-x-auto" id="settingsTabNav">
-        <button onclick="switchSettingsTab('risk')" id="tab-btn-risk" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-indigo-600 text-white">
+      <div class="shrink-0 flex flex-wrap items-center gap-1.5 border-b border-borderDark pb-2.5 text-xs" id="settingsTabNav">
+        <button onclick="switchSettingsTab('risk')" id="tab-btn-risk" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-indigo-600 text-white">
           <span>🛡️</span> <span>Quản Trị Rủi Ro</span>
         </button>
-        <button onclick="switchSettingsTab('meme')" id="tab-btn-meme" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white">
+        <button onclick="switchSettingsTab('meme')" id="tab-btn-meme" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-slate-800 text-slate-300 hover:text-white">
           <span>🚀</span> <span>Meme Coin Fund</span>
         </button>
-        <button onclick="switchSettingsTab('execution')" id="tab-btn-execution" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white">
+        <button onclick="switchSettingsTab('execution')" id="tab-btn-execution" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-slate-800 text-slate-300 hover:text-white">
           <span>⚡</span> <span>Chế Độ Khớp Lệnh</span>
         </button>
-        <button onclick="switchSettingsTab('advisory')" id="tab-btn-advisory" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white">
+        <button onclick="switchSettingsTab('advisory')" id="tab-btn-advisory" class="settings-tab-btn px-3 py-1.5 rounded font-medium transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-slate-800 text-slate-300 hover:text-white">
           <span>🎯</span> <span>Bộ Lọc Tín Hiệu</span>
         </button>
       </div>
 
       <!-- Settings Form Fields -->
-      <div class="flex-1 overflow-y-auto space-y-3 text-xs pr-1" id="settingsFormContainer">
+      <div class="flex-1 min-h-0 overflow-y-auto space-y-3 text-xs pr-1" id="settingsFormContainer">
         <!-- Injected via JS -->
       </div>
 
       <!-- Modal Footer -->
-      <div class="border-t border-borderDark pt-3 flex justify-between items-center">
+      <div class="shrink-0 border-t border-borderDark pt-3 flex justify-between items-center">
         <button id="resetDefaultsBtn" onclick="resetDefaultSettings()" class="text-xs text-rose-400 hover:text-rose-300 hover:underline flex items-center gap-1">
           <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
           <span>Khôi phục mặc định</span>
@@ -2946,16 +2946,41 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             }).join('')
           : `<span class="text-slate-400 italic">Chưa có lệnh nào đang mở — 100% vốn đang ở tiền mặt khả dụng.</span>`;
 
+        const rb = cachedPortfolioSummary.risk_budget || {};
+        const openSlRiskPct = Number(rb.open_sl_risk_pct || 0);
+        const maxSlRiskPct = Number(rb.max_portfolio_sl_risk_pct || 10);
+        const reserveUsd = Number(rb.reserve_capital_usd || 0);
+        const reservePct = Number(rb.reserve_capital_pct || 35);
+        const maxSlots = Number(rb.max_open_positions || 10);
+        const mRegime = rb.market_regime || 'NORMAL';
+        const llmRegime = rb.daily_llm_regime || 'BALANCED';
+        const regimeBadge = mRegime === 'HIGH_VOLATILITY'
+          ? `<span class="px-2 py-0.5 rounded bg-rose-950/70 border border-rose-700 text-rose-300 font-bold">🌊 BIẾN ĐỘNG MẠNH</span>`
+          : (mRegime === 'NEWS_DAY'
+              ? `<span class="px-2 py-0.5 rounded bg-amber-950/70 border border-amber-700 text-amber-300 font-bold">📰 NGÀY CÓ TIN MỚI</span>`
+              : `<span class="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-800 text-emerald-300 font-bold">🟢 THỊ TRƯỜNG BÌNH THƯỜNG</span>`);
+        const slRiskCls = openSlRiskPct >= maxSlRiskPct * 0.8 ? 'text-rose-400' : 'text-emerald-400';
+
         investedEl.innerHTML = `
           <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="font-bold text-indigo-300">💼 ĐANG ĐẦU TƯ HIỆN TẠI</span>
               <span class="px-2 py-0.5 rounded bg-indigo-950/60 border border-indigo-800/60 font-mono text-indigo-200 font-bold">
                 $${m.selUsed.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} / $${m.selCap.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} (${usedPct.toFixed(1)}% vốn)
               </span>
+              ${regimeBadge}
+              <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px] text-slate-300">
+                🤖 LLM Ngày: <b class="text-indigo-300">${llmRegime}</b>
+              </span>
             </div>
-            <div class="font-mono text-[11px]">
-              Lãi/lỗ tạm tính (Unrealized): <span class="font-bold ${unrlCls}">${unrlSign}$${Math.abs(m.selUnrealized).toFixed(2)}</span> • <span class="text-slate-300">${openPos.length} vị thế mở</span>
+            <div class="font-mono text-[11px] flex flex-wrap items-center gap-2">
+              <span>Slot: <b class="text-white">${openPos.length}/${maxSlots}</b></span>
+              <span>•</span>
+              <span>Rủi ro SL tổng: <b class="${slRiskCls}">${openSlRiskPct.toFixed(2)}% / ${maxSlRiskPct}%</b></span>
+              <span>•</span>
+              <span>Dự phòng (${reservePct}%): <b class="text-amber-300">$${reserveUsd.toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0})}</b></span>
+              <span>•</span>
+              <span>Unrealized: <span class="font-bold ${unrlCls}">${unrlSign}$${Math.abs(m.selUnrealized).toFixed(2)}</span></span>
             </div>
           </div>
           <div class="flex flex-wrap gap-1.5">${posPills}</div>
@@ -4058,16 +4083,27 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       document.getElementById('settingsModal').classList.add('hidden');
     }
 
+    let pendingSettingEdits = {};
+
+    function captureCurrentSettingsTabInputs() {
+      const container = document.getElementById('settingsFormContainer');
+      if (!container) return;
+      container.querySelectorAll('[data-setting-key]').forEach(inp => {
+        pendingSettingEdits[inp.getAttribute('data-setting-key')] = String(inp.value ?? '').trim();
+      });
+    }
+
     function switchSettingsTab(category) {
+      captureCurrentSettingsTabInputs();
       activeSettingsCategory = category;
       const categories = ['risk', 'meme', 'execution', 'advisory'];
       categories.forEach(cat => {
         const btn = document.getElementById(`tab-btn-${cat}`);
         if (!btn) return;
         if (cat === category) {
-          btn.className = 'settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-indigo-600 text-white shadow-sm';
+          btn.className = 'settings-tab-btn px-3 py-1.5 rounded font-medium transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-indigo-600 text-white shadow-sm';
         } else {
-          btn.className = 'settings-tab-btn px-3 py-1.5 rounded font-medium transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:text-white';
+          btn.className = 'settings-tab-btn px-3 py-1.5 rounded font-medium transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-slate-800 text-slate-300 hover:text-white';
         }
       });
       renderSettingsFields();
@@ -4084,6 +4120,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           return;
         }
         currentSettingsData = await resp.json();
+        pendingSettingEdits = {};
         isSettingsAdmin = currentSettingsData.is_editable;
         
         // Update banner
@@ -4118,6 +4155,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'MAX_WEIGHT_PER_ASSET_PCT': { title: 'Tỷ Trọng Vốn Tối Đa / Tài Sản', unit: '% NAV', step: '1.0' },
         'MAX_ALLOWED_SPREAD_PCT': { title: 'Spread Giá Mua/Bán Tối Đa', unit: '%', step: '0.01' },
         'MANDATORY_STOP_LOSS': { title: 'Bắt Buộc Cắt Lỗ (Stop Loss)', unit: 'Bool', is_bool: true },
+        'RESERVE_CAPITAL_PCT': { title: 'Tỷ Lệ Vốn Dự Phòng Bất Khả Xâm Phạm', unit: '% Vốn', step: '1.0' },
+        'MAX_PORTFOLIO_SL_RISK_PCT': { title: 'Trần Rủi Ro SL Toàn Danh Mục', unit: '% Tổng Vốn', step: '0.5' },
+        'MAX_SINGLE_TRADE_SL_RISK_PCT': { title: 'Trần Rủi Ro SL Mỗi Lệnh', unit: '% Tổng Vốn', step: '0.1' },
+        'BASE_ORDER_SIZE_PCT_OF_INVESTABLE': { title: 'Suất Vốn Chuẩn Mỗi Lệnh', unit: '% Vốn Đầu Tư', step: '0.5' },
+        'MAX_OPEN_POSITIONS_NORMAL': { title: 'Số Lệnh Mở Tối Đa (Ngày Thường)', unit: 'Lệnh', step: '1' },
+        'MAX_OPEN_EXTRA_ELITE': { title: 'Slot Nới Thêm Cho Kèo Siêu Ngon', unit: 'Lệnh', step: '1' },
+        'MAX_OPEN_POSITIONS_NEWS_DAY': { title: 'Số Lệnh Mở Tối Đa (Ngày Tin / Bão)', unit: 'Lệnh', step: '1' },
+        'MAX_SAME_DIRECTION_RATIO': { title: 'Tỷ Lệ Tối Đa Cùng Chiều (LONG/SHORT)', unit: 'Ratio', step: '0.05' },
+        'ELITE_OVERRIDE_MIN_SCORE': { title: 'Điểm An Toàn Tối Thiểu Để Nới Slot', unit: 'Điểm', step: '1' },
+        'ELITE_OVERRIDE_SCORE_DELTA': { title: 'Chênh Lệch Điểm Vượt Trội Để Nới Slot', unit: 'Điểm', step: '1' },
+        'HIGH_VOLATILITY_1H_PCT': { title: 'Ngưỡng Biến Động BTC 1h Siết Lệnh', unit: '% 1h', step: '0.1' },
+        'NEWS_DAY_MIN_SAFETY_SCORE': { title: 'Điểm An Toàn Tối Thiểu Ngày Có Tin', unit: 'Điểm', step: '1' },
+        'CONSECUTIVE_LOSS_THROTTLE_COUNT': { title: 'Số Lệnh SL Liên Tiếp Để Giảm 50% Size', unit: 'Lệnh', step: '1' },
         'MEME_PORTFOLIO_TOTAL_CAP': { title: 'Hạn Mức Trần Quỹ Meme', unit: 'USD', step: '50' },
         'MEME_MAX_ORDER_TICKET_USD': { title: 'Giá Trị Lệnh Tối Đa / Token', unit: 'USD', step: '5' },
         'MEME_CAPITAL_RECOVERY_PROFIT_PCT': { title: 'Mục Tiêu Lãi Rút Gốc (TP1)', unit: '% Lãi', step: '5' },
@@ -4125,7 +4175,35 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'MEME_TRAILING_STOP_MOONBAG_PCT': { title: 'Trailing Stop Cho Moonbag', unit: '% Đỉnh', step: '1' },
         'MEME_MAX_SLIPPAGE_PCT': { title: 'Trượt Giá DEX Tối Đa Cho Phép', unit: '% Trượt', step: '0.5' },
         'BINANCE_USE_TESTNET': { title: 'Sử Dụng Binance Testnet', unit: 'Bool', is_bool: true },
-        'DEFAULT_EXECUTION_MODE': { title: 'Chế Độ Thực Thi Giao Dịch', unit: 'Mode', is_mode: true },
+        'DEFAULT_EXECUTION_MODE': { title: 'Chế Độ Thực Thi Giao Dịch', unit: 'Mode', options: [
+          ['DRY_RUN', '🛡️ DRY_RUN (Mô phỏng an toàn - Mặc định)'],
+          ['CANARY', '🐤 CANARY (Thử nghiệm vốn nhỏ)'],
+          ['FULL_LIVE', '⚡ FULL_LIVE (Giao dịch thật)']
+        ]},
+        'TRADING_CAPITAL_USD': { title: 'Tổng Vốn Đầu Tư Cấu Hình', unit: 'USD', step: '50' },
+        'CAPITAL_MEMECOIN_USD': { title: 'Vốn Nhóm Memecoin', unit: 'USD', step: '50' },
+        'CAPITAL_STABLECOIN_USD': { title: 'Vốn Nhóm Spot Stablecoin', unit: 'USD', step: '50' },
+        'CAPITAL_MARGIN_USD': { title: 'Vốn Nhóm Margin x1', unit: 'USD', step: '50' },
+        'CAPITAL_STRATEGY': { title: 'Chiến Lược Phân Bổ Vốn', unit: 'Strategy', options: [
+          ['CONSERVATIVE', '🛡️ CONSERVATIVE (Bảo thủ)'],
+          ['BALANCED', '⚖️ BALANCED (Cân bằng)'],
+          ['AGGRESSIVE', '🚀 AGGRESSIVE (Tăng trưởng)'],
+          ['CUSTOM', '🎛️ CUSTOM (Tùy chỉnh)']
+        ]},
+        'TRADING_MODE': { title: 'Chế Độ Thị Trường', unit: 'Mode', options: [
+          ['HYBRID_BOTH', '🔄 HYBRID_BOTH (Spot + Margin x1)'],
+          ['SPOT_STABLECOIN', '💵 SPOT_STABLECOIN (Chỉ Spot)'],
+          ['MARGIN_1X', '⚡ MARGIN_1X (Chỉ Margin x1)']
+        ]},
+        'ALLOW_SHORT': { title: 'Cho Phép Đánh Short', unit: 'Bool', is_bool: true },
+        'LLM_DAILY_ALLOCATION_ENABLED': { title: 'LLM Tự Phân Bổ Nhóm Mỗi Ngày', unit: 'Bool', is_bool: true },
+        'DAILY_LLM_MARKET_REGIME': { title: 'Trạng Thái Thị Trường LLM Trong Ngày', unit: 'Regime', options: [
+          ['BALANCED', '⚖️ BALANCED (Cân bằng)'],
+          ['BULLISH', '🐂 BULLISH (Ưu tiên Stablecoin)'],
+          ['BEARISH', '🐻 BEARISH (Ưu tiên Margin/Short)'],
+          ['ALTCOIN_SEASON', '🚀 ALTCOIN_SEASON (Ưu tiên Memecoin)'],
+          ['VOLATILE', '🌊 VOLATILE (Phòng thủ)']
+        ]},
         'ADVISORY_MIN_RR_RATIO': { title: 'Tỷ Lệ Lợi Nhuận/Rủi Ro Tối Thiểu (R:R)', unit: 'R:R', step: '0.1' },
         'ADVISORY_ATR_MULTIPLIER': { title: 'Hệ Số Nhân Biến Động ATR', unit: 'x ATR', step: '0.1' },
         'ADVISORY_RSI_OVERSOLD': { title: 'Ngưỡng RSI Quá Bán', unit: 'Điểm', step: '1' },
@@ -4139,49 +4217,58 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
 
       container.innerHTML = activeList.map(item => {
-        const meta = fieldMetadata[item.key] || { title: item.key, unit: item.data_type, step: '0.1' };
-        const val = String(item.value).trim();
+        const meta = fieldMetadata[item.key] || { title: item.key, unit: item.data_type || 'str', step: '0.1' };
+        const val = String(pendingSettingEdits[item.key] !== undefined ? pendingSettingEdits[item.key] : item.value).trim();
         const desc = item.description || '';
+        const dt = String(item.data_type || '').toLowerCase();
+        const isBool = meta.is_bool || dt === 'bool' || dt === 'boolean';
+        const isStr = !isBool && !meta.options && (dt === 'str' || dt === 'string');
 
         let inputHtml = '';
-        if (meta.is_bool) {
+        if (isBool) {
           const isTrue = val.toLowerCase() === 'true' || val === '1';
           inputHtml = `
             <select data-setting-key="${item.key}" ${isSettingsAdmin ? '' : 'disabled'}
-                    class="bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
+                    class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
               <option value="true" ${isTrue ? 'selected' : ''}>🟢 BẬT (Enabled)</option>
               <option value="false" ${!isTrue ? 'selected' : ''}>🔴 TẮT (Disabled)</option>
             </select>
           `;
-        } else if (meta.is_mode) {
+        } else if (meta.options) {
+          const optsHtml = meta.options.map(([optVal, optLabel]) =>
+            `<option value="${optVal}" ${val === optVal ? 'selected' : ''}>${optLabel}</option>`
+          ).join('');
           inputHtml = `
             <select data-setting-key="${item.key}" ${isSettingsAdmin ? '' : 'disabled'}
-                    class="bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed">
-              <option value="DRY_RUN" ${val === 'DRY_RUN' ? 'selected' : ''}>🛡️ DRY_RUN (Mô phỏng an toàn - Mặc định)</option>
-              <option value="CANARY" ${val === 'CANARY' ? 'selected' : ''}>🐤 CANARY (Thử nghiệm vốn nhỏ)</option>
-              <option value="FULL_LIVE" ${val === 'FULL_LIVE' ? 'selected' : ''}>⚡ FULL_LIVE (Giao dịch thật)</option>
+                    class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed truncate">
+              ${optsHtml}
             </select>
+          `;
+        } else if (isStr) {
+          inputHtml = `
+            <input type="text" data-setting-key="${item.key}" value="${val}" ${isSettingsAdmin ? '' : 'disabled'}
+                   class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed font-bold">
           `;
         } else {
           inputHtml = `
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center justify-end gap-1.5 w-full">
               <input type="number" step="${meta.step || '0.1'}" data-setting-key="${item.key}" value="${val}" ${isSettingsAdmin ? '' : 'disabled'}
-                     class="w-36 bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-right font-bold">
-              <span class="text-[11px] font-mono px-2 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700">${meta.unit}</span>
+                     class="w-28 sm:w-32 bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-right font-bold">
+              <span class="text-[11px] font-mono px-2 py-1 rounded bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap shrink-0">${meta.unit}</span>
             </div>
           `;
         }
 
         return `
-          <div class="bg-slate-900/90 hover:bg-slate-900 p-3 rounded-lg border border-slate-800 transition flex items-center justify-between gap-4">
-            <div class="flex-1">
-              <div class="flex items-center gap-2 mb-0.5">
-                <span class="text-white font-medium text-xs">${meta.title}</span>
-                <code class="text-[10px] bg-slate-800 text-indigo-300 px-1.5 py-0.5 rounded font-mono">${item.key}</code>
+          <div class="bg-slate-900/90 hover:bg-slate-900 p-3 rounded-lg border border-slate-800 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                <span class="text-white font-medium text-xs break-words">${meta.title}</span>
+                <code class="text-[10px] bg-slate-800 text-indigo-300 px-1.5 py-0.5 rounded font-mono break-all">${item.key}</code>
               </div>
-              <p class="text-[11px] text-slate-400 leading-relaxed">${desc}</p>
+              <p class="text-[11px] text-slate-400 leading-relaxed break-words">${desc}</p>
             </div>
-            <div>
+            <div class="w-full sm:w-64 shrink-0 flex items-center sm:justify-end">
               ${inputHtml}
             </div>
           </div>
@@ -4190,14 +4277,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     async function saveSettings() {
-      const inputs = document.querySelectorAll('[data-setting-key]');
-      const updateList = [];
-      inputs.forEach(inp => {
-        updateList.push({
-          key: inp.getAttribute('data-setting-key'),
-          value: inp.value.trim()
-        });
-      });
+      captureCurrentSettingsTabInputs();
+      const updateList = Object.entries(pendingSettingEdits).map(([key, value]) => ({ key, value }));
 
       try {
         const resp = await fetch('/api/v1/settings', {
