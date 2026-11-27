@@ -54,8 +54,9 @@ def resolve_capital_bucket(
 class PaperTradingSimulator:
     """Virtual exchange execution and NAV portfolio tracking engine."""
 
-    def __init__(self, session: Optional[AsyncSession] = None):
+    def __init__(self, session: Optional[AsyncSession] = None, portfolio_name: str = "DEFAULT_PAPER"):
         self._session = session
+        self.portfolio_name = portfolio_name
 
     @property
     def session(self) -> AsyncSession:
@@ -63,15 +64,16 @@ class PaperTradingSimulator:
             raise RuntimeError("Database session not bound to PaperTradingSimulator")
         return self._session
 
-    async def get_or_create_portfolio(self, name: str = "DEFAULT_PAPER") -> Portfolio:
+    async def get_or_create_portfolio(self, name: Optional[str] = None) -> Portfolio:
         """Fetch active portfolio or initialize fresh $10,000 USD virtual fund."""
-        stmt = select(Portfolio).where(Portfolio.name == name)
+        port_name = name or self.portfolio_name
+        stmt = select(Portfolio).where(Portfolio.name == port_name)
         res = await self.session.execute(stmt)
         portfolio = res.scalars().first()
 
         if not portfolio:
             portfolio = Portfolio(
-                name=name,
+                name=port_name,
                 initial_balance_usd=Decimal("10000.0000"),
                 cash_balance_usd=Decimal("10000.0000"),
                 realized_pnl_usd=Decimal("0.0000"),
@@ -87,7 +89,7 @@ class PaperTradingSimulator:
             self.session.add(portfolio)
             await self.session.commit()
             await self.session.refresh(portfolio)
-            logger.info("paper_portfolio_initialized", name=name, initial_balance=10000.0)
+            logger.info("paper_portfolio_initialized", name=port_name, initial_balance=10000.0)
 
         return portfolio
 
@@ -422,7 +424,25 @@ class PaperTradingSimulator:
         )
         pos = (await self.session.execute(stmt)).scalars().first()
         if not pos:
-            return None
+            # Check if there is already a closed position for this plan
+            stmt_closed = select(PaperPosition).where(
+                PaperPosition.portfolio_id == portfolio.id,
+                PaperPosition.plan_id == plan_id,
+            )
+            already_closed = (await self.session.execute(stmt_closed)).scalars().first()
+            if already_closed:
+                return already_closed
+
+            # If open position record was missing, recover from TrackedTradingPlan to execute fill
+            stmt_plan = select(TrackedTradingPlan).where(TrackedTradingPlan.id == plan_id)
+            plan = (await self.session.execute(stmt_plan)).scalars().first()
+            if plan:
+                curr_p = float(plan.entry_executed_price or plan.initial_price)
+                pos = await self.execute_plan_entry(plan, curr_p)
+                if not pos:
+                    return None
+            else:
+                return None
 
         exit_dec = Decimal(str(round(exit_price, 8)))
 
@@ -452,7 +472,7 @@ class PaperTradingSimulator:
             status = "CLOSED_TP"
         else:
             portfolio.loss_trades += 1
-            status = "CLOSED_SL" if "SL" in reason.upper() else "CLOSED_MANUAL"
+            status = "CLOSED_SL" if any(k in reason.upper() for k in ("SL", "STOP", "LOSS")) else "CLOSED_MANUAL"
 
         pos.status = status
         pos.closed_at = datetime.now(timezone.utc)
@@ -610,6 +630,76 @@ class PaperTradingSimulator:
         """Return formatted summary of virtual NAV, per-bucket PnL (MEMECOIN/STABLECOIN/MARGIN), and combined totals."""
         portfolio = await self.get_or_create_portfolio()
 
+        # Reconcile any closed TrackedTradingPlan that lacks a PaperPosition record in DEFAULT_PAPER (or test sandbox)
+        # Ensures no trade loss or win (e.g. meme -10% stop loss) is dropped from the profile
+        if portfolio.name == "DEFAULT_PAPER" or "SANDBOX" in portfolio.name:
+            try:
+                stmt_closed_plans = select(TrackedTradingPlan).where(
+                    TrackedTradingPlan.status.in_([
+                        "HIT_STOP_LOSS", "HIT_TP1", "HIT_TP2", "HIT_TP1_TRAILING", "EARLY_EXIT_REVERSAL"
+                    ])
+                )
+                if portfolio.name != "DEFAULT_PAPER":
+                    stmt_closed_plans = stmt_closed_plans.where(TrackedTradingPlan.symbol.startswith("NEGTEST"))
+                closed_plans = (await self.session.execute(stmt_closed_plans)).scalars().all()
+                
+                stmt_existing_plan_ids = select(PaperPosition.plan_id).where(
+                    PaperPosition.portfolio_id == portfolio.id,
+                    PaperPosition.plan_id.isnot(None),
+                )
+                existing_plan_ids = set((await self.session.execute(stmt_existing_plan_ids)).scalars().all())
+
+                reconciled_any = False
+                for cp in closed_plans:
+                    if cp.id not in existing_plan_ids:
+                        trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+                        cp_bucket = resolve_capital_bucket(
+                            symbol=cp.symbol,
+                            asset_class=cp.asset_class,
+                            execution_strategy=cp.execution_strategy,
+                            direction=cp.direction,
+                            trading_mode=trading_mode,
+                        )
+                        ticket_usd = Decimal(str(TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0))) if cp_bucket == "MEMECOIN" else Decimal("65.0")
+                        entry_p = cp.entry_executed_price or ((cp.entry_low + cp.entry_high) / Decimal("2"))
+                        entry_p = max(entry_p, Decimal("0.00000001"))
+                        qty = ticket_usd / entry_p
+                        pnl_pct = Decimal(str(cp.realized_pnl_pct or 0.0))
+                        fees = ticket_usd * Decimal("0.001")
+                        net_pnl_usd = (ticket_usd * (pnl_pct / Decimal("100.0"))) - fees
+                        is_loss = (pnl_pct < 0 or "SL" in cp.status)
+                        pos_status = "CLOSED_SL" if is_loss else "CLOSED_TP"
+                        exit_p = cp.stop_loss if is_loss else (cp.take_profit_1 or entry_p)
+
+                        rec_pos = PaperPosition(
+                            portfolio_id=portfolio.id,
+                            plan_id=cp.id,
+                            symbol=cp.symbol,
+                            direction="LONG" if cp.direction.upper() == "BULLISH" else "SHORT",
+                            quantity=qty,
+                            entry_price=entry_p,
+                            current_price=exit_p,
+                            stop_loss_price=cp.stop_loss,
+                            take_profit_price=cp.take_profit_1,
+                            allocated_margin_usd=ticket_usd,
+                            capital_bucket=cp_bucket,
+                            realized_pnl_usd=Decimal(str(round(float(net_pnl_usd), 4))),
+                            unrealized_pnl_usd=Decimal("0.0"),
+                            unrealized_pnl_pct=Decimal("0.0"),
+                            fees_paid_usd=fees,
+                            status=pos_status,
+                            opened_at=cp.activated_at or cp.created_at,
+                            closed_at=cp.closed_at or datetime.now(timezone.utc),
+                        )
+                        self.session.add(rec_pos)
+                        reconciled_any = True
+                        logger.info("reconciled_closed_plan_into_paper_position", plan_code=cp.plan_code, bucket=cp_bucket, net_pnl=float(net_pnl_usd))
+
+                if reconciled_any:
+                    await self.session.commit()
+            except Exception as rec_err:
+                logger.warning("portfolio_reconciliation_warning", error=str(rec_err))
+
         # Fetch all positions for accurate per-bucket breakdown
         stmt_all = select(PaperPosition).where(
             PaperPosition.portfolio_id == portfolio.id,
@@ -617,7 +707,7 @@ class PaperTradingSimulator:
         all_positions = (await self.session.execute(stmt_all)).scalars().all()
 
         open_positions = [p for p in all_positions if p.status == "OPEN"]
-        closed_positions = [p for p in all_positions if p.status in ("CLOSED_TP", "CLOSED_SL", "CLOSED_MANUAL")][:20]
+        closed_positions = [p for p in all_positions if p.status in ("CLOSED_TP", "CLOSED_SL", "CLOSED_MANUAL")]
 
         # Configured capital per bucket
         cap_meme = TradeSettingsService.get_cached_float("CAPITAL_MEMECOIN_USD", 500.0)
@@ -661,13 +751,28 @@ class PaperTradingSimulator:
                 "win_rate_pct": b_winrate,
             }
 
-        total_closed = portfolio.win_trades + portfolio.loss_trades
-        winrate = round((portfolio.win_trades / total_closed * 100), 2) if total_closed > 0 else 0.0
+        combined_wins = sum(b["win_trades"] for b in buckets_summary.values())
+        combined_losses = sum(b["loss_trades"] for b in buckets_summary.values())
+        combined_realized = round(sum(b["realized_pnl_usd"] for b in buckets_summary.values()), 4)
+        combined_unrealized = round(sum(b["unrealized_pnl_usd"] for b in buckets_summary.values()), 4)
+        combined_net_profit = round(combined_realized + combined_unrealized, 4)
+        combined_used_margin = round(sum(float(p.allocated_margin_usd) for p in open_positions), 2)
+
+        total_closed = combined_wins + combined_losses
+        winrate = round((combined_wins / total_closed * 100), 2) if total_closed > 0 else 0.0
+
+        # Synchronize portfolio DB record with accurate aggregated PnL and trade counts
+        portfolio.realized_pnl_usd = Decimal(str(combined_realized))
+        portfolio.unrealized_pnl_usd = Decimal(str(combined_unrealized))
+        portfolio.win_trades = combined_wins
+        portfolio.loss_trades = combined_losses
+        portfolio.total_trades = total_closed + len(open_positions)
+        portfolio.total_equity_usd = portfolio.initial_balance_usd + portfolio.realized_pnl_usd + portfolio.unrealized_pnl_usd
+        portfolio.cash_balance_usd = max(Decimal("0.0"), portfolio.total_equity_usd - sum((p.allocated_margin_usd for p in open_positions), Decimal("0.0")) - portfolio.unrealized_pnl_usd)
+        await self.session.commit()
+
         init_bal = float(portfolio.initial_balance_usd)
         roi_pct = round(((float(portfolio.total_equity_usd) - init_bal) / init_bal * 100), 2) if init_bal > 0 else 0.0
-
-        combined_realized = float(portfolio.realized_pnl_usd)
-        combined_unrealized = float(portfolio.unrealized_pnl_usd)
         combined_net_profit = round(combined_realized + combined_unrealized, 4)
         combined_used_margin = round(sum(float(p.allocated_margin_usd) for p in open_positions), 2)
 

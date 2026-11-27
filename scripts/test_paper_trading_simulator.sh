@@ -39,7 +39,8 @@ from src.database.models import Portfolio, PaperPosition, PaperOrder
 
 async def test_paper_engine():
     async with AsyncSessionLocal() as session:
-        sim = PaperTradingSimulator(session)
+        # Use isolated test portfolio to never wipe or corrupt DEFAULT_PAPER data
+        sim = PaperTradingSimulator(session, portfolio_name="TEST_SANDBOX_PORTFOLIO")
         
         # 1. Test Portfolio Reset & Init
         portfolio = await sim.reset_portfolio(initial_balance=10000.0)
@@ -48,7 +49,7 @@ async def test_paper_engine():
         print("✅ [1/5] Portfolio initialization to $10,000 USD: PASS")
 
         # 2. Create sample test plan
-        plan_service = PlanTrackingService(session)
+        plan_service = PlanTrackingService(session, portfolio_name="TEST_SANDBOX_PORTFOLIO")
         plan = await plan_service.create_plan(
             symbol="TEST/USDT",
             title="Test Bullish Swing Long",

@@ -132,6 +132,19 @@ async def run_test():
         can_trade_after_reset, _ = await cb.can_issue_new_trade(mock_session)
         assert can_trade_after_reset is True, "can_issue_new_trade should be True after reset"
 
+        # Simulate 31 minutes later (manual override grace period expired), NO new trades closed
+        cb._manual_override_until = datetime.now(timezone.utc) - timedelta(minutes=1)
+        health_after_grace = await cb.evaluate_market_health(mock_session)
+        assert health_after_grace["is_paused"] is False, "Old pre-reset SLs must NOT re-trip after 30m override expires"
+        post_reset_sl = health_after_grace["consecutive_sl"]
+        assert post_reset_sl == 0, f"Expected 0 consecutive SLs post-reset, got {post_reset_sl}"
+
+        # Simulate natural cooldown expiry -> old SLs must NOT immediately re-trip
+        cb.trip(reason="Test trip", cooldown_hours=4.0)
+        cb._tripped_until = datetime.now(timezone.utc) - timedelta(seconds=5)
+        health_after_cooldown = await cb.evaluate_market_health(mock_session)
+        assert health_after_cooldown["is_paused"] is False, "Old pre-cooldown SLs must NOT re-trip immediately after cooldown expires"
+
 asyncio.run(run_test())
 '
 echo "✅ Test 3 PASSED: Market health correctly detects 3 consecutive SLs and trips protective guard."

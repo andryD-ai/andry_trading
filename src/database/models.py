@@ -21,7 +21,7 @@ class Instrument(Base, TimestampMixin):
     __tablename__ = "instruments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    symbol: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     base_asset: Mapped[str] = mapped_column(String(16), nullable=False)
     quote_asset: Mapped[str] = mapped_column(String(16), nullable=False)
     asset_class: Mapped[str] = mapped_column(String(16), nullable=False, default="CRYPTO_SPOT")
@@ -105,7 +105,7 @@ class UserCoinAdvisory(Base):
     __tablename__ = "user_coin_advisories"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     trigger_signal_type: Mapped[str] = mapped_column(String(64), nullable=False)
     current_price: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
 
@@ -157,7 +157,7 @@ class TrackedTradingPlan(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     plan_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     direction: Mapped[str] = mapped_column(String(16), nullable=False, default="BULLISH")  # BULLISH | BEARISH
     timeframe: Mapped[str] = mapped_column(String(16), nullable=False, default="1h")
@@ -239,7 +239,7 @@ class MemeSocialSignal(Base, TimestampMixin):
     __tablename__ = "meme_social_signals"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    token_symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    token_symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     token_name: Mapped[str] = mapped_column(String(128), nullable=False)
     network: Mapped[str] = mapped_column(String(32), nullable=False, default="SOLANA", index=True)  # SOLANA | BASE | ETHEREUM | BSC
     contract_address: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)  # Extracted CA
@@ -273,9 +273,9 @@ class DailyTradeReport(Base, TimestampMixin):
     pending_trades: Mapped[int] = mapped_column(Integer, default=0)
     win_rate_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("0.0"))
     total_pnl_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0.0"))
-    best_trade_symbol: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    best_trade_symbol: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     best_trade_pnl_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), nullable=True)
-    worst_trade_symbol: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    worst_trade_symbol: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     worst_trade_pnl_pct: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 4), nullable=True)
     trade_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON-serialized list of evaluated trade objects
     ai_summary_critique: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Detailed synthesis & post-mortem review
@@ -308,7 +308,7 @@ class PaperPosition(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     portfolio_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("portfolios.id"), nullable=False, index=True)
     plan_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     direction: Mapped[str] = mapped_column(String(16), nullable=False, default="LONG")  # LONG | SHORT
     quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
     entry_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
@@ -333,7 +333,7 @@ class PaperOrder(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     portfolio_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("portfolios.id"), nullable=False, index=True)
     position_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     side: Mapped[str] = mapped_column(String(16), nullable=False)  # BUY | SELL
     order_type: Mapped[str] = mapped_column(String(32), default="MARKET")  # MARKET | LIMIT | STOP_LOSS
     price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
@@ -352,7 +352,7 @@ class TokenSecurityAudit(Base, TimestampMixin):
     __tablename__ = "token_security_audits"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     contract_address: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     network: Mapped[str] = mapped_column(String(32), default="solana")
     is_mint_revoked: Mapped[bool] = mapped_column(Boolean, default=True)

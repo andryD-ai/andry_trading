@@ -315,34 +315,53 @@ async def get_advisory_plans(
     res = await db.execute(stmt)
     db_plans = res.scalars().all()
     if db_plans:
-        plans = [
-            {
+        plans = []
+        for p in db_plans:
+            bucket = "MEMECOIN" if (p.asset_class == "MEME" or any(k in (p.symbol or '') for k in ["PEPE", "DOGE", "SHIB", "WIF", "BONK"])) else ("MARGIN" if p.execution_strategy in ["SCALPING", "MOMENTUM_BREAKOUT", "BREAKOUT"] else "STABLECOIN")
+            vol_usd = 30.0 if bucket == "MEMECOIN" else (50.0 if bucket == "MARGIN" else 65.0)
+            initial_p = float(p.entry_executed_price or p.initial_price or 1.0)
+            qty = round(vol_usd / initial_p, 6) if initial_p > 0 else 0.0
+
+            plans.append({
                 "id": str(p.id),
+                "plan_code": p.plan_code,
                 "symbol": p.symbol,
                 "title": p.title,
                 "direction": p.direction,
                 "timeframe": p.timeframe or "1h",
                 "current_price": float(p.initial_price),
+                "initial_price": float(p.initial_price),
                 "win_probability": 0.72,
                 "entry_low": float(p.entry_low),
                 "entry_high": float(p.entry_high),
+                "entry_executed_price": float(p.entry_executed_price) if p.entry_executed_price else None,
                 "take_profit_1": float(p.take_profit_1),
                 "take_profit_2": float(p.take_profit_2 or p.take_profit_1 * 1.03),
+                "take_profit_3": float(p.take_profit_3) if p.take_profit_3 else None,
                 "stop_loss": float(p.stop_loss),
                 "invalidation_price": float(p.invalidation_price),
                 "risk_reward_ratio": float(p.risk_reward_ratio or 2.0),
+                "capital_bucket": bucket,
+                "execution_strategy": p.execution_strategy or "SWING_TRADE",
+                "allocation_pct": float(p.allocation_pct) if p.allocation_pct else 5.0,
+                "order_volume_usd": vol_usd,
+                "order_quantity": qty,
+                "status": p.status,
+                "realized_pnl_pct": float(p.realized_pnl_pct or 0.0),
                 "thesis": p.thesis or "Kế hoạch theo dõi xu hướng thực tế",
                 "technical_reason": p.technical_reason or "Phân tích kỹ thuật hỗ trợ/kháng cự",
                 "sentiment_reason": p.sentiment_reason or "Dòng tiền thị trường ổn định",
                 "news_catalyst_reason": p.news_catalyst_reason or "Tin tức thị trường cập nhật",
+                "news_sources_cited": p.news_sources_cited or "CoinDesk, CoinTelegraph",
+                "meme_hype_context": p.meme_hype_context,
+                "onchain_flow_context": p.onchain_flow_context,
+                "etf_macro_context": p.etf_macro_context,
                 "sources_cited": ["On-Chain Data", "Binance Spot"],
                 "risks_summary": "Biến động mạnh khi có tin vĩ mô",
                 "worst_case_drawdown_pct": 2.5,
                 "actionable_advice": "Quản trị vốn đúng tỷ lệ R:R",
                 "created_at": p.created_at.isoformat() if p.created_at else None,
-            }
-            for p in db_plans
-        ]
+            })
         result = {"symbol": clean_sym, "plans": plans}
         _advisory_plans_cache[clean_sym] = {"timestamp": now, "data": result}
         return result

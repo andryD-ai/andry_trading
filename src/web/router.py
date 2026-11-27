@@ -715,6 +715,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <tr>
               <th class="py-2 px-2.5">Mã Plan</th>
               <th class="py-2 px-2">Cặp Tiền</th>
+              <th class="py-2 px-2 text-center">Danh Mục Vốn</th>
               <th class="py-2 px-2">Hướng</th>
               <th class="py-2 px-2">Vùng Entry</th>
               <th class="py-2 px-2">Mục Tiêu TP / SL</th>
@@ -728,7 +729,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </thead>
           <tbody id="trackedPlansTableBody" class="divide-y divide-borderDark text-[11px]">
             <tr>
-              <td colspan="11" class="py-4 text-center text-slate-500">Đang nạp dữ liệu theo dõi kế hoạch...</td>
+              <td colspan="12" class="py-4 text-center text-slate-500">Đang nạp dữ liệu theo dõi kế hoạch...</td>
             </tr>
           </tbody>
         </table>
@@ -1351,52 +1352,195 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- MODAL: 3-PILLAR REASONING DETAIL (KỸ THUẬT, TÂM LÝ, NGUỒN TIN) -->
+  <!-- MODAL: 3-PILLAR REASONING & EXECUTION PLAN DETAIL (CHI TIẾT KẾ HOẠCH, ENTRY, SL, TP, KHỐI LƯỢNG & LUẬN ĐIỂM) -->
   <div id="reasoningModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-panelDark border border-borderDark rounded-xl max-w-lg w-full p-5 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between border-b border-borderDark pb-2.5">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
-          <i data-lucide="brain-circuit" class="w-4 h-4 text-amber-400"></i>
-          <span>LUẬN ĐIỂM DỰ ĐOÁN 3 TRỤ CỘT CHI TIẾT</span>
-        </h3>
-        <button onclick="closeReasoningModal()" class="text-slate-400 hover:text-white">✕</button>
+    <div class="bg-panelDark border border-borderDark rounded-xl max-w-3xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+      <!-- Header -->
+      <div class="flex items-center justify-between border-b border-borderDark pb-3 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="p-2 bg-indigo-950/80 rounded-lg border border-indigo-700/50">
+            <i data-lucide="crosshair" class="w-5 h-5 text-indigo-400"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-bold text-white tracking-wide">CHI TIẾT KẾ HOẠCH LỆNH & THỰC THI</h3>
+              <span id="reasoningPlanDirectionBadge"></span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
+              <span>Mã kịch bản: <span id="reasoningPlanCode" class="font-mono text-indigo-400 font-semibold">--</span></span>
+              <span>•</span>
+              <span id="reasoningPlanBucket"></span>
+              <span>•</span>
+              <span id="reasoningPlanStatus"></span>
+            </div>
+          </div>
+        </div>
+        <button onclick="closeReasoningModal()" class="text-slate-400 hover:text-white text-lg p-1.5 hover:bg-slate-800 rounded-lg transition">✕</button>
       </div>
 
-      <div class="space-y-3 text-xs">
-        <div>
-          <span id="reasoningPlanTitle" class="font-bold text-white text-sm">--</span>
-          <div class="text-[11px] text-slate-400 mt-0.5">Mã kịch bản: <span id="reasoningPlanCode" class="font-mono text-indigo-400">--</span></div>
-        </div>
-
-        <!-- Pillar 1: Technical -->
-        <div class="bg-slate-900/90 p-3 rounded-lg border border-indigo-900/40 space-y-1">
-          <div class="font-bold text-indigo-300 flex items-center gap-1.5">
-            <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 text-indigo-400"></i>
-            <span>1. Trụ Cột Kỹ Thuật (Technical Analysis):</span>
+      <!-- Scrollable Body -->
+      <div class="flex-1 overflow-y-auto space-y-4 text-xs pr-1">
+        
+        <!-- TITLE / TARGET COIN & PNL SUMMARY BANNER -->
+        <div class="bg-slate-900/90 rounded-lg p-3 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div id="reasoningPlanTitle" class="font-bold text-white text-sm">--</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+              <span>Cặp giao dịch: <strong id="reasoningPlanSymbol" class="text-slate-200">--</strong></span>
+              <span>•</span>
+              <span>Chiến lược: <span id="reasoningPlanStrategy" class="text-indigo-300 font-medium">--</span></span>
+              <span>•</span>
+              <span>Khung: <span id="reasoningPlanTimeframe" class="text-amber-300 font-mono">--</span></span>
+            </div>
           </div>
-          <p id="reasoningTechText" class="text-slate-300 leading-relaxed pl-5">--</p>
-        </div>
-
-        <!-- Pillar 2: Sentiment -->
-        <div class="bg-slate-900/90 p-3 rounded-lg border border-emerald-900/40 space-y-1">
-          <div class="font-bold text-emerald-300 flex items-center gap-1.5">
-            <i data-lucide="gauge" class="w-3.5 h-3.5 text-emerald-400"></i>
-            <span>2. Trụ Cột Tâm Lý Thị Trường (Sentiment & Liquidity):</span>
+          <div class="text-right">
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Lãi / Lỗ Hiện Tại</div>
+            <div id="reasoningPlanPnL" class="text-base font-bold font-mono">--</div>
           </div>
-          <p id="reasoningSentimentText" class="text-slate-300 leading-relaxed pl-5">--</p>
         </div>
 
-        <!-- Pillar 3: News & Catalyst -->
-        <div class="bg-slate-900/90 p-3 rounded-lg border border-amber-900/40 space-y-1">
-          <div class="font-bold text-amber-300 flex items-center gap-1.5">
-            <i data-lucide="newspaper" class="w-3.5 h-3.5 text-amber-400"></i>
-            <span>3. Trụ Cột Tin Tức & Chất Xúc Tác (News Catalyst):</span>
+        <!-- 4-GRID EXECUTION PARAMETERS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          
+          <!-- Card 1: Entry Price -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-sky-900/40 space-y-1.5">
+            <div class="text-sky-300 font-bold flex items-center gap-1.5 text-[11px]">
+              <i data-lucide="log-in" class="w-3.5 h-3.5 text-sky-400"></i>
+              <span>GIÁ VÀO LỆNH (ENTRY)</span>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400">Giá khớp thực tế:</div>
+              <div id="reasoningEntryExecuted" class="text-sm font-bold font-mono text-white">--</div>
+            </div>
+            <div class="border-t border-slate-800/80 pt-1 text-[11px]">
+              <span class="text-slate-400">Vùng căn mua: </span>
+              <span id="reasoningEntryRange" class="font-mono text-sky-300 font-semibold">--</span>
+            </div>
+            <div class="text-[10px] text-slate-400">
+              <span>Giá lúc tạo: </span><span id="reasoningInitialPrice" class="font-mono text-slate-300">--</span>
+            </div>
           </div>
-          <p id="reasoningNewsText" class="text-slate-300 leading-relaxed pl-5">--</p>
-          <div class="text-[10px] text-slate-400 pt-1 pl-5">Nguồn tin dẫn chứng: <span id="reasoningSourcesCited" class="text-amber-400 font-semibold">--</span></div>
+
+          <!-- Card 2: Quantity & Volume -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-indigo-900/40 space-y-1.5">
+            <div class="text-indigo-300 font-bold flex items-center gap-1.5 text-[11px]">
+              <i data-lucide="coins" class="w-3.5 h-3.5 text-indigo-400"></i>
+              <span>SỐ LƯỢNG & KÝ QUỸ</span>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400">Số lượng coin nắm giữ:</div>
+              <div id="reasoningQuantity" class="text-sm font-bold font-mono text-emerald-300">--</div>
+            </div>
+            <div class="border-t border-slate-800/80 pt-1 text-[11px]">
+              <span class="text-slate-400">Khối lượng USD: </span>
+              <span id="reasoningVolumeUsd" class="font-mono text-white font-semibold">--</span>
+            </div>
+            <div class="text-[10px] text-slate-400">
+              <span>Tỷ trọng danh mục: </span><span id="reasoningAllocationPct" class="font-semibold text-indigo-300">--</span>
+            </div>
+          </div>
+
+          <!-- Card 3: Take Profits -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-emerald-900/40 space-y-1.5">
+            <div class="text-emerald-300 font-bold flex items-center gap-1.5 text-[11px]">
+              <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span>MỤC TIÊU CHỐT LỜI (TP)</span>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400">Chốt lời 1 (TP1):</div>
+              <div id="reasoningTP1" class="text-sm font-bold font-mono text-tpGreen">--</div>
+            </div>
+            <div class="border-t border-slate-800/80 pt-1 text-[11px] flex justify-between">
+              <span class="text-slate-400">TP2:</span>
+              <span id="reasoningTP2" class="font-mono text-emerald-300 font-semibold">--</span>
+            </div>
+            <div class="text-[11px] flex justify-between">
+              <span class="text-slate-400">TP3 (Moonbag):</span>
+              <span id="reasoningTP3" class="font-mono text-emerald-400 font-semibold">--</span>
+            </div>
+          </div>
+
+          <!-- Card 4: Stop Loss & Invalidation -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-rose-900/40 space-y-1.5">
+            <div class="text-rose-300 font-bold flex items-center gap-1.5 text-[11px]">
+              <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400"></i>
+              <span>CẮT LỖ & RỦI RO (SL)</span>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400">Cắt lỗ (Stop Loss):</div>
+              <div id="reasoningSL" class="text-sm font-bold font-mono text-slRed">--</div>
+            </div>
+            <div class="border-t border-slate-800/80 pt-1 text-[11px] flex justify-between">
+              <span class="text-slate-400">Invalidation:</span>
+              <span id="reasoningInvalidation" class="font-mono text-invalYellow font-semibold">--</span>
+            </div>
+            <div class="text-[10px] text-slate-400 flex justify-between">
+              <span>Tỷ lệ Risk:Reward:</span>
+              <span id="reasoningRR" class="font-bold text-amber-300">--</span>
+            </div>
+          </div>
+
         </div>
 
-        <button onclick="closeReasoningModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-2 rounded text-xs">Đóng Cửa Sổ</button>
+        <!-- TIME & DURATION META BAR -->
+        <div class="bg-slate-900/60 px-3 py-2 rounded-lg border border-slate-800 text-[11px] grid grid-cols-2 sm:grid-cols-4 gap-2 text-slate-400">
+          <div>Thời gian giữ: <strong id="reasoningHoldingDuration" class="text-slate-200">--</strong></div>
+          <div>Hạn hiệu lực: <strong id="reasoningTimeToExpiry" class="text-slate-200">--</strong></div>
+          <div>Tạo lúc: <strong id="reasoningCreatedAt" class="text-slate-200">--</strong></div>
+          <div>Kích hoạt / Đóng: <strong id="reasoningClosedAt" class="text-slate-200">--</strong></div>
+        </div>
+
+        <!-- SECTION: 3-PILLAR REASONING & CATALYSTS -->
+        <div class="space-y-2.5 pt-1">
+          <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+            <i data-lucide="brain-circuit" class="w-4 h-4 text-amber-400"></i>
+            <span>LUẬN ĐIỂM DỰ ĐOÁN 3 TRỤ CỘT CHI TIẾT</span>
+          </div>
+
+          <!-- Pillar 1: Technical -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-indigo-900/40 space-y-1">
+            <div class="font-bold text-indigo-300 flex items-center gap-1.5">
+              <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 text-indigo-400"></i>
+              <span>1. Trụ Cột Kỹ Thuật (Technical Analysis):</span>
+            </div>
+            <p id="reasoningTechText" class="text-slate-300 leading-relaxed pl-5">--</p>
+          </div>
+
+          <!-- Pillar 2: Sentiment -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-emerald-900/40 space-y-1">
+            <div class="font-bold text-emerald-300 flex items-center gap-1.5">
+              <i data-lucide="gauge" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span>2. Trụ Cột Tâm Lý Thị Trường (Sentiment & Liquidity):</span>
+            </div>
+            <p id="reasoningSentimentText" class="text-slate-300 leading-relaxed pl-5">--</p>
+          </div>
+
+          <!-- Pillar 3: News & Catalyst -->
+          <div class="bg-slate-900/90 p-3 rounded-lg border border-amber-900/40 space-y-1">
+            <div class="font-bold text-amber-300 flex items-center gap-1.5">
+              <i data-lucide="newspaper" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>3. Trụ Cột Tin Tức & Chất Xúc Tác (News Catalyst):</span>
+            </div>
+            <p id="reasoningNewsText" class="text-slate-300 leading-relaxed pl-5">--</p>
+            <div class="text-[10px] text-slate-400 pt-1 pl-5">Nguồn tin dẫn chứng: <span id="reasoningSourcesCited" class="text-amber-400 font-semibold">--</span></div>
+          </div>
+
+          <!-- Optional Contexts (Meme / Onchain / Macro) -->
+          <div id="reasoningExtraContextBox" class="hidden bg-slate-900/90 p-3 rounded-lg border border-purple-900/40 space-y-1 text-slate-300">
+            <div class="font-bold text-purple-300 flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-purple-400"></i>
+              <span>Bối Cảnh Bổ Sung (On-Chain / Meme Hype / Vĩ Mô):</span>
+            </div>
+            <div id="reasoningExtraContextText" class="leading-relaxed pl-5 space-y-1 text-[11px]">--</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Footer Buttons -->
+      <div class="border-t border-borderDark pt-3 flex items-center justify-between shrink-0">
+        <span class="text-[11px] text-slate-500">Hệ thống quản lý kịch bản giao dịch tự động</span>
+        <button onclick="closeReasoningModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded text-xs transition">Đóng Cửa Sổ</button>
       </div>
     </div>
   </div>
@@ -1860,9 +2004,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                   <span class="w-2 h-2 rounded-full ${isBear ? 'bg-bearRed' : 'bg-bullGreen'}"></span>
                   <span>${p.title}</span>
                 </span>
-                <span class="badge-pill ${isBear ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'bg-indigo-950 text-indigo-300 border border-indigo-800'}">
-                  ${isBear ? '📉 DỰ BÁO XUỐNG (SHORT / ĐỨNG NGOÀI)' : '📈 DỰ BÁO TĂNG'} : ${Math.round(p.win_probability * 100)}%
-                </span>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="event.stopPropagation(); showReasoningDetail(${JSON.stringify(p).replace(/"/g, '&quot;')})" class="px-1.5 py-0.5 rounded bg-slate-700/80 hover:bg-indigo-600 text-slate-200 hover:text-white text-[10px] font-medium transition flex items-center gap-0.5 shadow-sm" title="Xem chi tiết kế hoạch lệnh, entry, TP, SL & 3 trụ cột">
+                    <span>🔍</span><span>Chi tiết</span>
+                  </button>
+                  <span class="badge-pill ${isBear ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'bg-indigo-950 text-indigo-300 border border-indigo-800'}">
+                    ${isBear ? '📉 DỰ BÁO XUỐNG' : '📈 DỰ BÁO TĂNG'} : ${Math.round((p.win_probability || 0.72) * 100)}%
+                  </span>
+                </div>
               </div>
               <div class="text-[11px] text-slate-400 grid grid-cols-2 gap-1 my-1">
                 <div>${isBear ? 'Canh Bán / Short:' : 'Entry:'} <span class="text-entryBlue font-mono font-semibold">${p.entry_low} - ${p.entry_high}</span></div>
@@ -2881,15 +3030,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const avail = obj?.available_cash_usd !== undefined
           ? `$${Number(obj.available_cash_usd).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
           : `$${Number(obj?.total_equity_usd || cap).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-        const pnlColor = net >= 0 ? 'text-emerald-400' : 'text-rose-400';
-        const sign = net >= 0 ? '+' : '';
+        const pnlColor = net > 0 ? 'text-emerald-400' : (net < 0 ? 'text-rose-400' : 'text-slate-300');
+        const sign = net > 0 ? '+' : (net < 0 ? '-' : '');
+        const netFmt = `${sign}$${Math.abs(net).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const roiFmt = `${roi > 0 ? '+' : ''}${roi.toFixed(2)}%`;
         return `
           <div class="p-2.5 rounded-lg bg-bgDark border ${borderCls} ${dimmed ? 'opacity-40' : ''} transition">
             <div class="flex items-center justify-between mb-1">
               <span class="font-bold text-slate-200">${icon} ${title}</span>
-              <span class="font-mono font-bold ${pnlColor}">${sign}${roi.toFixed(2)}%</span>
+              <span class="font-mono font-bold ${pnlColor}">${roiFmt}</span>
             </div>
-            <div class="text-sm font-mono font-bold ${pnlColor}">${sign}$${net.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+            <div class="text-sm font-mono font-bold ${pnlColor}">${netFmt}</div>
             <div class="text-[10px] text-indigo-300 mt-1 flex justify-between">
               <span>💼 Đang đầu tư: <b class="font-mono">$${used.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b></span>
               <span class="text-slate-400">${openCnt} lệnh mở</span>
@@ -3150,7 +3301,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const filteredPlans = cachedAccuracyPlans.filter(p => selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()));
 
       if (!filteredPlans || filteredPlans.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="11" class="py-4 text-center text-slate-500">Không có kịch bản nào khớp bộ lọc / loại đầu tư đã chọn</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" class="py-4 text-center text-slate-500">Không có kịch bản nào khớp bộ lọc / loại đầu tư đã chọn</td></tr>';
         return;
       }
 
@@ -3195,7 +3346,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const qtyVal = Number(p.order_quantity || 0);
           const qtyStr = qtyVal >= 1000 ? Math.round(qtyVal).toLocaleString() : (qtyVal >= 1 ? qtyVal.toFixed(2) : qtyVal.toFixed(5));
           const baseSym = (p.symbol || '').replace('$', '').split('/')[0];
-          const bktTag = p.capital_bucket === 'MEMECOIN' ? '🐶' : (p.capital_bucket === 'MARGIN' ? '⚡' : '💵');
+          
+          const bkt = (p.capital_bucket || 'STABLECOIN').toUpperCase();
+          let bucketBadge = '';
+          if (bkt === 'MEMECOIN' || bkt === 'MEME') {
+            bucketBadge = '<span class="badge-pill bg-pink-950/90 text-pink-300 border border-pink-700/80 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm"><span>🐶</span><span>MEME</span></span>';
+          } else if (bkt === 'MARGIN') {
+            bucketBadge = '<span class="badge-pill bg-amber-950/90 text-amber-300 border border-amber-700/80 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm"><span>⚡</span><span>MARGIN</span></span>';
+          } else {
+            bucketBadge = '<span class="badge-pill bg-teal-950/90 text-teal-300 border border-teal-700/80 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm"><span>💵</span><span>STABLE</span></span>';
+          }
+          const bktTag = bkt === 'MEMECOIN' || bkt === 'MEME' ? '🐶' : (bkt === 'MARGIN' ? '⚡' : '💵');
 
           return `
             <tr onclick="showReasoningDetail(${JSON.stringify(p).replace(/"/g, '&quot;')})" class="hover:bg-indigo-950/40 cursor-pointer transition">
@@ -3204,6 +3365,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span>${p.plan_code}</span>
               </td>
               <td class="py-2.5 px-2 font-semibold text-white">${p.symbol}</td>
+              <td class="py-2.5 px-2 text-center whitespace-nowrap">${bucketBadge}</td>
               <td class="py-2.5 px-2">
                 <span class="${p.direction === 'BULLISH' ? 'text-bullGreen' : 'text-bearRed'} font-bold">${p.direction}</span>
               </td>
@@ -3213,7 +3375,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </td>
               <td class="py-2.5 px-2 text-right">
                 <div class="text-emerald-300 font-bold">${bktTag} $${volUsd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
-                <div class="text-[10px] text-slate-400">${qtyStr} ${baseSym}</div>
+                <div class="text-[10px] text-slate-400 flex items-center justify-end gap-1">
+                  <span>${qtyStr} ${baseSym}</span>
+                  <span class="text-[9px] px-1 rounded bg-slate-800 text-slate-300">${bkt === 'MEMECOIN' || bkt === 'MEME' ? 'Meme' : (bkt === 'MARGIN' ? 'Margin' : 'Stable')}</span>
+                </div>
               </td>
               <td class="py-2.5 px-2">
                 <span class="${p.is_expired ? 'text-rose-400' : 'text-amber-300'} font-medium">${p.time_to_expire_display}</span>
@@ -3228,14 +3393,266 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     function showReasoningDetail(p) {
-      document.getElementById('reasoningPlanTitle').innerText = p.title || p.symbol;
-      document.getElementById('reasoningPlanCode').innerText = p.plan_code;
-      document.getElementById('reasoningTechText').innerText = p.technical_reason || p.thesis || 'Không có mô tả kỹ thuật';
-      document.getElementById('reasoningSentimentText').innerText = p.sentiment_reason || 'Tâm lý thị trường ổn định theo chỉ số Fear & Greed';
-      document.getElementById('reasoningNewsText').innerText = p.news_catalyst_reason || 'Không có tin tức tiêu cực đột biến';
-      document.getElementById('reasoningSourcesCited').innerText = p.news_sources_cited || 'CoinDesk, CoinTelegraph, Decrypt';
+      if (!p) return;
+
+      // 1. Title & Header Badges
+      const titleEl = document.getElementById('reasoningPlanTitle');
+      if (titleEl) titleEl.innerText = p.title || p.symbol || 'Kế hoạch giao dịch';
+
+      const symEl = document.getElementById('reasoningPlanSymbol');
+      if (symEl) symEl.innerText = p.symbol || '--';
+
+      const codeEl = document.getElementById('reasoningPlanCode');
+      if (codeEl) codeEl.innerText = p.plan_code || p.id || '--';
+
+      const stratEl = document.getElementById('reasoningPlanStrategy');
+      if (stratEl) stratEl.innerText = p.execution_strategy || 'SWING_TRADE';
+
+      const tfEl = document.getElementById('reasoningPlanTimeframe');
+      if (tfEl) tfEl.innerText = p.timeframe || '1h';
+
+      // Direction Badge
+      const isBull = (p.direction || '').toUpperCase() === 'BULLISH' || (p.direction || '').toUpperCase() === 'LONG';
+      const isBear = (p.direction || '').toUpperCase() === 'BEARISH' || (p.direction || '').toUpperCase() === 'SHORT';
+      const dirBadgeEl = document.getElementById('reasoningPlanDirectionBadge');
+      if (dirBadgeEl) {
+        if (isBull) {
+          dirBadgeEl.innerHTML = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><span>🟢</span><span>MUA (LONG)</span></span>';
+        } else if (isBear) {
+          dirBadgeEl.innerHTML = '<span class="badge-pill bg-rose-950 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1"><span>🔴</span><span>BÁN (SHORT)</span></span>';
+        } else {
+          dirBadgeEl.innerHTML = `<span class="badge-pill bg-slate-800 text-slate-300 text-[10px]">${p.direction || 'NEUTRAL'}</span>`;
+        }
+      }
+
+      // Bucket Badge
+      const bkt = (p.capital_bucket || (p.asset_class === 'MEME' ? 'MEMECOIN' : 'STABLECOIN')).toUpperCase();
+      let bucketBadge = '';
+      if (bkt === 'MEMECOIN' || bkt === 'MEME') {
+        bucketBadge = '<span class="badge-pill bg-pink-950/90 text-pink-300 border border-pink-700/80 text-[10px] font-bold inline-flex items-center gap-1"><span>🐶</span><span>DANH MỤC MEME</span></span>';
+      } else if (bkt === 'MARGIN') {
+        bucketBadge = '<span class="badge-pill bg-amber-950/90 text-amber-300 border border-amber-700/80 text-[10px] font-bold inline-flex items-center gap-1"><span>⚡</span><span>DANH MỤC MARGIN</span></span>';
+      } else {
+        bucketBadge = '<span class="badge-pill bg-teal-950/90 text-teal-300 border border-teal-700/80 text-[10px] font-bold inline-flex items-center gap-1"><span>💵</span><span>DANH MỤC STABLECOIN (SPOT)</span></span>';
+      }
+      const bktEl = document.getElementById('reasoningPlanBucket');
+      if (bktEl) bktEl.innerHTML = bucketBadge;
+
+      // Status Badge
+      const statusEl = document.getElementById('reasoningPlanStatus');
+      if (statusEl) {
+        const st = (p.status || '').toUpperCase();
+        if (st === 'ACTIVE') {
+          statusEl.innerHTML = '<span class="badge-pill bg-indigo-950 text-indigo-300 border border-indigo-700 text-[10px]">⚡ ĐANG CHẠY (ACTIVE)</span>';
+        } else if (st.includes('TP') || p.prediction_result === 'ACCURATE_WIN') {
+          statusEl.innerHTML = `<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px]">🎯 CHỐT LỜI (${st})</span>`;
+        } else if (st.includes('SL') || st.includes('LOSS') || p.prediction_result === 'INACCURATE_LOSS') {
+          statusEl.innerHTML = `<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800 text-[10px]">❌ CẮT LỖ (${st})</span>`;
+        } else if (st === 'EXPIRED') {
+          statusEl.innerHTML = '<span class="badge-pill bg-slate-800 text-slate-400 border border-slate-700 text-[10px]">⌛ HẾT HẠN</span>';
+        } else if (st === 'WAITING_ENTRY' || st === 'PENDING') {
+          statusEl.innerHTML = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800 text-[10px]">⏳ ĐANG CHỜ ENTRY</span>';
+        } else {
+          statusEl.innerHTML = `<span class="badge-pill bg-slate-800 text-slate-300 text-[10px]">${p.status || '--'}</span>`;
+        }
+      }
+
+      // PnL
+      const pnlVal = Number(p.realized_pnl_pct || 0);
+      const pnlEl = document.getElementById('reasoningPlanPnL');
+      if (pnlEl) {
+        if (pnlVal > 0) {
+          pnlEl.className = 'text-base font-bold font-mono text-bullGreen';
+          pnlEl.innerText = `+${pnlVal.toFixed(2)}%`;
+        } else if (pnlVal < 0) {
+          pnlEl.className = 'text-base font-bold font-mono text-bearRed';
+          pnlEl.innerText = `${pnlVal.toFixed(2)}%`;
+        } else {
+          pnlEl.className = 'text-base font-bold font-mono text-slate-400';
+          pnlEl.innerText = '0.00%';
+        }
+      }
+
+      // 2. Execution Parameters: Entry
+      const entryExecEl = document.getElementById('reasoningEntryExecuted');
+      if (entryExecEl) {
+        if (p.entry_executed_price && Number(p.entry_executed_price) > 0) {
+          entryExecEl.innerHTML = `<span class="text-emerald-400 font-bold">$${formatCryptoPrice(p.entry_executed_price)}</span> <span class="text-[10px] text-emerald-400/80 font-normal">(Đã khớp)</span>`;
+        } else {
+          const initP = Number(p.initial_price || 0);
+          entryExecEl.innerHTML = `<span class="text-amber-300 font-medium">$${formatCryptoPrice(initP)}</span> <span class="text-[10px] text-amber-400/70 font-normal">(Giá tham chiếu)</span>`;
+        }
+      }
+
+      const entryRangeEl = document.getElementById('reasoningEntryRange');
+      if (entryRangeEl) {
+        const eLow = Number(p.entry_low || 0);
+        const eHigh = Number(p.entry_high || 0);
+        if (eLow > 0 && eHigh > 0) {
+          entryRangeEl.innerText = `$${formatCryptoPrice(eLow)} - $${formatCryptoPrice(eHigh)}`;
+        } else if (p.entry_range) {
+          entryRangeEl.innerText = p.entry_range;
+        } else {
+          entryRangeEl.innerText = '--';
+        }
+      }
+
+      const initPriceEl = document.getElementById('reasoningInitialPrice');
+      if (initPriceEl) {
+        initPriceEl.innerText = p.initial_price ? `$${formatCryptoPrice(p.initial_price)}` : '--';
+      }
+
+      // 3. Execution Parameters: Quantity & USD Margin
+      const baseSym = (p.symbol || '').replace('$', '').split('/')[0];
+      const qtyVal = Number(p.order_quantity || 0);
+      const qtyEl = document.getElementById('reasoningQuantity');
+      if (qtyEl) {
+        if (qtyVal > 0) {
+          const qtyStr = qtyVal >= 1000 ? Math.round(qtyVal).toLocaleString() : (qtyVal >= 1 ? qtyVal.toFixed(2) : qtyVal.toFixed(6));
+          qtyEl.innerText = `${qtyStr} ${baseSym}`;
+        } else {
+          const volUsdCalc = Number(p.order_volume_usd || (bkt === 'MEMECOIN' || bkt === 'MEME' ? 30.0 : (bkt === 'MARGIN' ? 50.0 : 65.0)));
+          const refP = Number(p.entry_executed_price || p.initial_price || p.entry_high || 1.0);
+          if (refP > 0) {
+            const estQty = volUsdCalc / refP;
+            const estStr = estQty >= 1000 ? Math.round(estQty).toLocaleString() : (estQty >= 1 ? estQty.toFixed(2) : estQty.toFixed(6));
+            qtyEl.innerText = `${estStr} ${baseSym} (Ước tính)`;
+          } else {
+            qtyEl.innerText = 'Đang phân bổ';
+          }
+        }
+      }
+
+      const volEl = document.getElementById('reasoningVolumeUsd');
+      if (volEl) {
+        const volUsd = Number(p.order_volume_usd || (bkt === 'MEMECOIN' || bkt === 'MEME' ? 30.0 : (bkt === 'MARGIN' ? 50.0 : 65.0)));
+        volEl.innerText = `$${volUsd.toFixed(2)} USD`;
+      }
+
+      const allocEl = document.getElementById('reasoningAllocationPct');
+      if (allocEl) {
+        allocEl.innerText = `${p.allocation_pct || 5}% danh mục (${bkt})`;
+      }
+
+      // 4. Execution Parameters: Take Profit Targets
+      const tp1El = document.getElementById('reasoningTP1');
+      if (tp1El) {
+        const tp1Val = Number(p.take_profit_1 || 0);
+        const refP = Number(p.entry_executed_price || p.initial_price || p.entry_high || 0);
+        let tp1PctStr = '';
+        if (tp1Val > 0 && refP > 0) {
+          const gain = ((tp1Val - refP) / refP * 100);
+          tp1PctStr = ` (${gain >= 0 ? '+' : ''}${gain.toFixed(1)}%)`;
+        }
+        tp1El.innerText = tp1Val > 0 ? `$${formatCryptoPrice(tp1Val)}${tp1PctStr}` : '--';
+      }
+
+      const tp2El = document.getElementById('reasoningTP2');
+      if (tp2El) {
+        const tp2Val = Number(p.take_profit_2 || 0);
+        const refP = Number(p.entry_executed_price || p.initial_price || p.entry_high || 0);
+        let tp2PctStr = '';
+        if (tp2Val > 0 && refP > 0) {
+          const gain = ((tp2Val - refP) / refP * 100);
+          tp2PctStr = ` (${gain >= 0 ? '+' : ''}${gain.toFixed(1)}%)`;
+        }
+        tp2El.innerText = tp2Val > 0 ? `$${formatCryptoPrice(tp2Val)}${tp2PctStr}` : 'Gồng theo sóng / Trailing';
+      }
+
+      const tp3El = document.getElementById('reasoningTP3');
+      if (tp3El) {
+        const tp3Val = Number(p.take_profit_3 || 0);
+        const refP = Number(p.entry_executed_price || p.initial_price || p.entry_high || 0);
+        let tp3PctStr = '';
+        if (tp3Val > 0 && refP > 0) {
+          const gain = ((tp3Val - refP) / refP * 100);
+          tp3PctStr = ` (${gain >= 0 ? '+' : ''}${gain.toFixed(1)}%)`;
+        }
+        tp3El.innerText = tp3Val > 0 ? `$${formatCryptoPrice(tp3Val)}${tp3PctStr}` : 'Moonbag (Theo xu hướng lớn)';
+      }
+
+      // 5. Execution Parameters: Stop Loss & Invalidation
+      const slEl = document.getElementById('reasoningSL');
+      if (slEl) {
+        const slVal = Number(p.stop_loss || 0);
+        const refP = Number(p.entry_executed_price || p.initial_price || p.entry_low || 0);
+        let slPctStr = '';
+        if (slVal > 0 && refP > 0) {
+          const loss = ((slVal - refP) / refP * 100);
+          slPctStr = ` (${loss >= 0 ? '+' : ''}${loss.toFixed(1)}%)`;
+        }
+        slEl.innerText = slVal > 0 ? `$${formatCryptoPrice(slVal)}${slPctStr}` : '--';
+      }
+
+      const invalEl = document.getElementById('reasoningInvalidation');
+      if (invalEl) {
+        const invVal = Number(p.invalidation_price || 0);
+        invalEl.innerText = invVal > 0 ? `$${formatCryptoPrice(invVal)}` : '--';
+      }
+
+      const rrEl = document.getElementById('reasoningRR');
+      if (rrEl) {
+        rrEl.innerText = `1 : ${Number(p.risk_reward_ratio || 2.0).toFixed(1)}`;
+      }
+
+      // 6. Time & Duration
+      const durEl = document.getElementById('reasoningHoldingDuration');
+      if (durEl) durEl.innerText = p.holding_duration_display || (p.holding_duration_minutes != null ? `${p.holding_duration_minutes} phút` : '--');
+
+      const expEl = document.getElementById('reasoningTimeToExpiry');
+      if (expEl) expEl.innerText = p.time_to_expire_display || (p.is_expired ? 'Đã hết hạn' : 'Còn hiệu lực');
+
+      const createdEl = document.getElementById('reasoningCreatedAt');
+      if (createdEl) {
+        createdEl.innerText = p.created_at
+          ? new Date(p.created_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
+          : '--';
+      }
+
+      const closedEl = document.getElementById('reasoningClosedAt');
+      if (closedEl) {
+        if (p.closed_at) {
+          closedEl.innerText = new Date(p.closed_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+        } else if (p.activated_at) {
+          closedEl.innerText = 'Đang chạy (Kích hoạt ' + new Date(p.activated_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ')';
+        } else {
+          closedEl.innerText = 'Chưa đóng lệnh';
+        }
+      }
+
+      // 7. 3-Pillar Reasoning & Contexts
+      const techEl = document.getElementById('reasoningTechText');
+      if (techEl) techEl.innerText = p.technical_reason || p.thesis || 'Phân tích kỹ thuật hỗ trợ / kháng cự, EMA và RSI';
+
+      const sentEl = document.getElementById('reasoningSentimentText');
+      if (sentEl) sentEl.innerText = p.sentiment_reason || 'Tâm lý thị trường ổn định theo chỉ số Fear & Greed và Orderbook';
+
+      const newsEl = document.getElementById('reasoningNewsText');
+      if (newsEl) newsEl.innerText = p.news_catalyst_reason || 'Tin tức thị trường cập nhật không có biến động tiêu cực đột biến';
+
+      const srcEl = document.getElementById('reasoningSourcesCited');
+      if (srcEl) {
+        if (Array.isArray(p.sources_cited)) {
+          srcEl.innerText = p.sources_cited.join(', ');
+        } else {
+          srcEl.innerText = p.news_sources_cited || 'CoinDesk, CoinTelegraph, Binance Spot, On-chain';
+        }
+      }
+
+      const extraBox = document.getElementById('reasoningExtraContextBox');
+      const extraText = document.getElementById('reasoningExtraContextText');
+      const extraList = [p.meme_hype_context, p.onchain_flow_context, p.etf_macro_context].filter(Boolean);
+      if (extraBox && extraText) {
+        if (extraList.length > 0) {
+          extraText.innerHTML = extraList.map(txt => `<div>• ${txt}</div>`).join('');
+          extraBox.classList.remove('hidden');
+        } else {
+          extraBox.classList.add('hidden');
+        }
+      }
+
       document.getElementById('reasoningModal').classList.remove('hidden');
-      lucide.createIcons();
+      if (window.lucide) lucide.createIcons();
     }
 
     function closeReasoningModal() {
@@ -3313,8 +3730,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const pnlSign = isWin ? '+' : '';
 
           return `
-            <tr class="hover:bg-indigo-950/30 transition">
-              <td class="py-2.5 px-2.5 font-bold text-slate-200">${t.plan_code}</td>
+            <tr onclick="showReasoningDetail(${JSON.stringify(t).replace(/"/g, '&quot;')})" class="hover:bg-indigo-950/40 cursor-pointer transition" title="Bấm để xem chi tiết thông số lệnh & luận điểm 3 trụ cột">
+              <td class="py-2.5 px-2.5 font-bold text-slate-200 flex items-center gap-1.5">
+                <i data-lucide="help-circle" class="w-3 h-3 text-slate-500 hover:text-amber-400"></i>
+                <span>${t.plan_code}</span>
+              </td>
               <td class="py-2.5 px-2 font-semibold text-white">${t.symbol}</td>
               <td class="py-2.5 px-2">
                 <span class="${t.direction === 'BULLISH' ? 'text-bullGreen' : 'text-bearRed'} font-bold">${t.direction}</span>

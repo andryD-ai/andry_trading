@@ -166,6 +166,11 @@ class DailyTradeReportService:
                 worst_pnl = pnl_val
                 worst_sym = p.symbol
 
+            bkt = "MEMECOIN" if (p.asset_class == "MEME" or any(k in (p.symbol or '') for k in ["PEPE", "DOGE", "SHIB", "WIF", "BONK"])) else ("MARGIN" if p.execution_strategy in ["SCALPING", "MOMENTUM_BREAKOUT", "BREAKOUT"] else "STABLECOIN")
+            v_usd = 30.0 if bkt == "MEMECOIN" else (50.0 if bkt == "MARGIN" else 65.0)
+            ref_px = float(p.entry_executed_price or p.initial_price or 1.0)
+            q_coin = round(v_usd / ref_px, 6) if ref_px > 0 else 0.0
+
             trade_item = {
                 "id": p.id,
                 "plan_code": p.plan_code,
@@ -174,18 +179,34 @@ class DailyTradeReportService:
                 "direction": p.direction,
                 "asset_class": p.asset_class,
                 "execution_strategy": p.execution_strategy,
+                "timeframe": p.timeframe or "1h",
+                "capital_bucket": bkt,
+                "order_volume_usd": v_usd,
+                "order_quantity": q_coin,
                 "initial_price": float(p.initial_price),
+                "entry_low": float(p.entry_low) if p.entry_low else None,
+                "entry_high": float(p.entry_high) if p.entry_high else None,
                 "entry_range": f"${float(p.entry_low):.4f} - ${float(p.entry_high):.4f}",
                 "entry_executed_price": float(p.entry_executed_price) if p.entry_executed_price else None,
                 "take_profit_1": float(p.take_profit_1),
                 "take_profit_2": float(p.take_profit_2) if p.take_profit_2 else None,
+                "take_profit_3": float(p.take_profit_3) if p.take_profit_3 else None,
                 "stop_loss": float(p.stop_loss),
+                "invalidation_price": float(p.invalidation_price) if p.invalidation_price else None,
+                "risk_reward_ratio": float(p.risk_reward_ratio or 2.0),
                 "status": p.status,
                 "outcome": outcome,  # PROFIT | LOSS | RUNNING | EXPIRED
                 "realized_pnl_pct": float(pnl_val),
                 "holding_duration_minutes": (p.holding_duration_seconds or 0) // 60,
                 "prediction_result": p.prediction_result,
                 "thesis": p.thesis,
+                "technical_reason": p.technical_reason or p.thesis,
+                "sentiment_reason": p.sentiment_reason,
+                "news_catalyst_reason": p.news_catalyst_reason,
+                "news_sources_cited": p.news_sources_cited,
+                "meme_hype_context": p.meme_hype_context,
+                "onchain_flow_context": p.onchain_flow_context,
+                "etf_macro_context": p.etf_macro_context,
                 "created_at": p.created_at.isoformat() if p.created_at else None,
                 "closed_at": p.closed_at.isoformat() if p.closed_at else None,
                 "critique": self._generate_trade_critique(p, outcome),

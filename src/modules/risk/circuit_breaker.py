@@ -23,6 +23,7 @@ class MarketHealthCircuitBreaker:
         self._tripped_until: Optional[datetime] = None
         self._trip_reason: Optional[str] = None
         self._manual_override_until: Optional[datetime] = None
+        self._baseline_after: Optional[datetime] = None
 
     @property
     def is_currently_paused(self) -> bool:
@@ -35,7 +36,8 @@ class MarketHealthCircuitBreaker:
             if now < self._tripped_until:
                 return True
             else:
-                # Cooldown expired naturally
+                # Cooldown expired naturally -> advance baseline so old trades don't re-trip immediately
+                self._baseline_after = self._tripped_until
                 self._tripped_until = None
                 self._trip_reason = None
 
@@ -61,12 +63,14 @@ class MarketHealthCircuitBreaker:
 
     def reset(self) -> None:
         """Clear active circuit breaker pause and resume normal trading operations."""
+        now = datetime.now(timezone.utc)
         self._is_manually_tripped = False
         self._tripped_at = None
         self._tripped_until = None
         self._trip_reason = None
-        self._manual_override_until = datetime.now(timezone.utc) + timedelta(minutes=30)
-        logger.info("circuit_breaker_manually_reset_by_admin")
+        self._manual_override_until = now + timedelta(minutes=30)
+        self._baseline_after = now
+        logger.info("circuit_breaker_manually_reset_by_admin", baseline_after=now.isoformat())
 
     async def evaluate_market_health(self, session: AsyncSession) -> Dict[str, Any]:
         """
@@ -76,6 +80,9 @@ class MarketHealthCircuitBreaker:
         now = datetime.now(timezone.utc)
         one_day_ago = now - timedelta(hours=24)
 
+        # Ensure natural cooldown expiry updates _baseline_after before querying/evaluating
+        _ = self.is_currently_paused
+
         # 1. Query closed plans from database
         stmt = (
             select(TrackedTradingPlan)
@@ -83,8 +90,23 @@ class MarketHealthCircuitBreaker:
             .order_by(desc(TrackedTradingPlan.closed_at), desc(TrackedTradingPlan.updated_at))
             .limit(20)
         )
+        if self._baseline_after is not None:
+            stmt = (
+                select(TrackedTradingPlan)
+                .where(
+                    TrackedTradingPlan.status.in_(["HIT_TP1", "HIT_TP2", "HIT_STOP_LOSS"]),
+                    TrackedTradingPlan.closed_at > self._baseline_after,
+                )
+                .order_by(desc(TrackedTradingPlan.closed_at), desc(TrackedTradingPlan.updated_at))
+                .limit(20)
+            )
         result = await session.execute(stmt)
         closed_plans: List[TrackedTradingPlan] = result.scalars().all()
+        if self._baseline_after is not None:
+            closed_plans = [
+                p for p in closed_plans
+                if (p.closed_at or p.updated_at) and (p.closed_at or p.updated_at) > self._baseline_after
+            ]
 
         # 2. Count consecutive stop losses from most recent closed plan
         consecutive_sl = 0

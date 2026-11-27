@@ -304,8 +304,9 @@ class AutonomousTradingWorker:
                         stop_loss=float(plan["stop_loss"]),
                         risk_reward_ratio=meme_rr,
                     )
+                    entered_immediately = False
                     if allowed:
-                        await plan_service.create_plan(
+                        created_plan = await plan_service.create_plan(
                             symbol=meme_sym,
                             title=f"Radar Meme Hype {meme_sym} ({m.hype_score}/100)",
                             initial_price=curr_price,
@@ -330,57 +331,82 @@ class AutonomousTradingWorker:
                             allocation_pct=meme_alloc,
                             meme_hype_context=f"Contract: {m.contract_address} | Network: {m.network} | Hype: {m.hype_score}/100",
                         )
-                        logger.info("opportunity_radar_meme_plan_submitted", symbol=meme_sym, hype=m.hype_score)
 
-                    alert_record = {
-                        "id": f"alert_meme_{m.id}_{int(now_ts)}",
-                        "symbol": plan["symbol"],
-                        "token_name": plan.get("token_name") or m.token_name,
-                        "action": plan.get("action", "BUY"),
-                        "asset_class": "MEME",
-                        "execution_strategy": "FAST_SNIPING",
-                        "current_price": plan["current_price"],
-                        "entry_range": f"${plan['entry_low']} - ${plan['entry_high']}",
-                        "take_profit_1": plan["take_profit_1"],
-                        "take_profit_2": plan.get("take_profit_2"),
-                        "take_profit_3": plan.get("take_profit_3"),
-                        "stop_loss": plan["stop_loss"],
-                        "risk_reward_ratio": plan["risk_reward_ratio"],
-                        "suggested_allocation_pct": plan["suggested_allocation_pct"],
-                        "invalidation_condition": plan["invalidation_condition"],
-                        "trigger_headline": f"Hype Score {m.hype_score}/100 từ {m.source_platform}",
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "plan_payload": plan,
-                    }
+                        # Vào lệnh luôn nếu meme có dự báo có khả năng sinh lời (BULLISH, R:R >= 2.0, an toàn On-chain)
+                        if meme_dir == "BULLISH" and meme_rr >= 2.0 and audit.get("is_safe", False):
+                            from src.modules.execution.paper_simulator import PaperTradingSimulator
+                            created_plan.status = "ACTIVE"
+                            created_plan.activated_at = datetime.now(timezone.utc)
+                            created_plan.entry_executed_price = Decimal(str(round(curr_price, 8)))
+                            sim = PaperTradingSimulator(session)
+                            paper_pos = await sim.execute_plan_entry(created_plan, curr_price)
+                            await session.commit()
+                            if paper_pos:
+                                entered_immediately = True
+                                logger.info(
+                                    "opportunity_radar_meme_auto_entered_immediately",
+                                    symbol=meme_sym,
+                                    price=curr_price,
+                                    pos_id=paper_pos.id,
+                                    allocated_usd=float(paper_pos.allocated_margin_usd),
+                                )
 
-                    # Upsert to recent in-memory alerts by symbol (modifies existing alert if present)
-                    self._upsert_recent_alert(alert_record)
+                        logger.info("opportunity_radar_meme_plan_submitted", symbol=meme_sym, hype=m.hype_score, entered_immediately=entered_immediately)
 
-                    # Record cooldown & price
-                    self._alert_cooldown_tracker[sym_key] = now_ts
-                    self._last_alerted_prices[sym_key] = curr_price
+                        alert_record = {
+                            "id": f"alert_meme_{m.id}_{int(now_ts)}",
+                            "symbol": plan["symbol"],
+                            "token_name": plan.get("token_name") or m.token_name,
+                            "action": plan.get("action", "BUY"),
+                            "asset_class": "MEME",
+                            "execution_strategy": "FAST_SNIPING",
+                            "current_price": plan["current_price"],
+                            "entry_range": f"${plan['entry_low']} - ${plan['entry_high']}",
+                            "take_profit_1": plan["take_profit_1"],
+                            "take_profit_2": plan.get("take_profit_2"),
+                            "take_profit_3": plan.get("take_profit_3"),
+                            "stop_loss": plan["stop_loss"],
+                            "risk_reward_ratio": plan["risk_reward_ratio"],
+                            "suggested_allocation_pct": plan["suggested_allocation_pct"],
+                            "invalidation_condition": plan["invalidation_condition"],
+                            "trigger_headline": f"Hype Score {m.hype_score}/100 từ {m.source_platform}",
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "plan_payload": plan,
+                        }
 
-                    # Send Telegram Alert
-                    price_dec = 8 if plan["current_price"] < 0.001 else 6
-                    tg_msg = (
-                        f"🚨 <b>[CẢNH BÁO TÍN HIỆU MEME ĐẦU TƯ: {plan['symbol']}]</b> 🐶 <b>[MEME]</b> 🚀\n\n"
-                        f"• Tên token: <b>{m.token_name}</b> ({m.network})\n"
-                        f"• Chiến lược: ⚡ <b>FAST SNIPING (MOONSHOT)</b>\n"
-                        f"• Động lượng Hype: <b>{m.hype_score}/100</b> (+{m.velocity_pct}% volume)\n"
-                        f"• Contract Address: <code>{m.contract_address}</code>\n"
-                        f"• Giá Realtime: <b>${plan['current_price']:.{price_dec}f}</b>\n\n"
-                        f"🎯 <b>KẾ HOẠCH ĐẦU TƯ & CHỐT LỜI ĐỀ XUẤT:</b>\n"
-                        f"• Vùng gom Entry: <b>${plan['entry_low']} - ${plan['entry_high']}</b>\n"
-                        f"• Chốt lời TP1 (+50%): <b>${plan['take_profit_1']}</b> <i>(Thu hồi vốn gốc)</i>\n"
-                        f"• Chốt lời TP2 (2x): <b>${plan.get('take_profit_2')}</b>\n"
-                        f"• Chốt lời TP3 (Moonbag): <b>${plan.get('take_profit_3')}</b>\n"
-                        f"• Cắt lỗ cứng (SL): <b>${plan['stop_loss']}</b> (R:R 1:{plan['risk_reward_ratio']})\n"
-                        f"• Phân bổ an toàn: <b>{plan['suggested_allocation_pct']}% NAV</b>\n\n"
-                        f"⚠️ <i>Điều kiện hủy kèo: {plan['invalidation_condition']}</i>\n\n"
-                        f"👉 <i>Đăng nhập Dashboard để duyệt đặt lệnh hoặc xem biểu đồ trực tiếp!</i>"
-                    )
-                    await telegram_service.broadcast_alert(tg_msg)
-                    logger.info("opportunity_radar_meme_alerted", symbol=m.token_symbol, hype=m.hype_score)
+                        # Upsert to recent in-memory alerts by symbol (modifies existing alert if present)
+                        self._upsert_recent_alert(alert_record)
+
+                        # Record cooldown & price
+                        self._alert_cooldown_tracker[sym_key] = now_ts
+                        self._last_alerted_prices[sym_key] = curr_price
+
+                        # Send Telegram Alert ONLY when plan was actually created/deployed
+                        price_dec = 8 if plan["current_price"] < 0.001 else 6
+                        exec_note = "⚡ <b>TRẠNG THÁI: ĐÃ TỰ ĐỘNG KHỚP LỆNH VÀO VỊ THẾ (FAST SNIPING ENTRY)!</b>\n\n" if entered_immediately else "⏳ <b>TRẠNG THÁI: ĐANG CHỜ KHỚP ENTRY (WAITING_ENTRY)</b>\n\n"
+                        tg_msg = (
+                            f"🚨 <b>[CẢNH BÁO TÍN HIỆU MEME ĐẦU TƯ: {plan['symbol']}]</b> 🐶 <b>[MEME]</b> 🚀\n\n"
+                            f"{exec_note}"
+                            f"• Tên token: <b>{m.token_name}</b> ({m.network})\n"
+                            f"• Chiến lược: ⚡ <b>FAST SNIPING (MOONSHOT)</b>\n"
+                            f"• Động lượng Hype: <b>{m.hype_score}/100</b> (+{m.velocity_pct}% volume)\n"
+                            f"• Contract Address: <code>{m.contract_address}</code>\n"
+                            f"• Giá Realtime: <b>${plan['current_price']:.{price_dec}f}</b>\n\n"
+                            f"🎯 <b>KẾ HOẠCH ĐẦU TƯ & CHỐT LỜI ĐỀ XUẤT:</b>\n"
+                            f"• Vùng gom Entry: <b>${plan['entry_low']} - ${plan['entry_high']}</b>\n"
+                            f"• Chốt lời TP1 (+50%): <b>${plan['take_profit_1']}</b> <i>(Thu hồi vốn gốc)</i>\n"
+                            f"• Chốt lời TP2 (2x): <b>${plan.get('take_profit_2')}</b>\n"
+                            f"• Chốt lời TP3 (Moonbag): <b>${plan.get('take_profit_3')}</b>\n"
+                            f"• Cắt lỗ cứng (SL): <b>${plan['stop_loss']}</b> (R:R 1:{plan['risk_reward_ratio']})\n"
+                            f"• Phân bổ an toàn: <b>{plan['suggested_allocation_pct']}% NAV</b>\n\n"
+                            f"🛡️ <i>Bảo vệ an toàn: 5-Lock Anti-Rug Sensor Passed (Điểm: {audit.get('safety_score', 85)}/100)</i>\n"
+                            f"⚠️ <i>Điều kiện hủy kèo: {plan['invalidation_condition']}</i>\n\n"
+                            f"👉 <i>Theo dõi trạng thái vị thế và lãi/lỗ trực tiếp trên Web Dashboard!</i>"
+                        )
+                        await telegram_service.broadcast_alert(tg_msg)
+                        logger.info("opportunity_radar_meme_alerted", symbol=m.token_symbol, hype=m.hype_score)
+                    else:
+                        logger.info("opportunity_radar_meme_blocked_by_capital_or_regime", symbol=meme_sym, hype=m.hype_score)
 
                 except Exception as exc:
                     logger.warning("opportunity_radar_meme_failed", symbol=m.token_symbol, error=str(exc))
@@ -642,6 +668,27 @@ class AutonomousTradingWorker:
             except Exception:
                 pass
 
+            # Tự động nạp thêm các meme coins có tín hiệu bùng nổ (Hype Score >= 65), KHÔNG CẦN CHỜ VÀO WATCHLIST!
+            try:
+                stmt_trending_memes = (
+                    select(MemeSocialSignal.token_symbol)
+                    .where(
+                        MemeSocialSignal.is_high_value.is_(True),
+                        MemeSocialSignal.hype_score >= 65,
+                    )
+                    .order_by(desc(MemeSocialSignal.detected_at))
+                    .limit(10)
+                )
+                trending_memes_res = await session.execute(stmt_trending_memes)
+                for t_sym in trending_memes_res.scalars().all():
+                    s_clean = t_sym.strip().upper()
+                    if s_clean and "/" not in s_clean and not s_clean.startswith("$"):
+                        s_clean = f"{s_clean}/USDT"
+                    if s_clean and s_clean not in symbols:
+                        symbols.append(s_clean)
+            except Exception as e:
+                logger.debug("query_trending_memes_for_periodic_plans_failed", error=str(e))
+
             service = PlanTrackingService(session=session)
 
             for sym in symbols:
@@ -703,6 +750,30 @@ class AutonomousTradingWorker:
                         etf_macro_context=plan_data.get("etf_macro_context"),
                         meme_hype_context=plan_data.get("meme_hype_context"),
                     )
+
+                    # Nếu là meme coin có dự báo khả năng có lợi (BULLISH, R:R >= 2.0) -> VÀO LỆNH LUÔN!
+                    if (
+                        target_asset_class == "MEME_COIN"
+                        and plan.direction == "BULLISH"
+                        and float(plan.risk_reward_ratio or 0) >= 2.0
+                        and curr_p <= float(plan.entry_high) * 1.05
+                    ):
+                        from src.modules.execution.paper_simulator import PaperTradingSimulator
+                        plan.status = "ACTIVE"
+                        plan.activated_at = datetime.now(timezone.utc)
+                        plan.entry_executed_price = Decimal(str(round(curr_p, 8)))
+                        sim = PaperTradingSimulator(session)
+                        paper_pos = await sim.execute_plan_entry(plan, curr_p)
+                        await session.commit()
+                        if paper_pos:
+                            logger.info(
+                                "periodic_meme_plan_auto_entered_immediately",
+                                plan_code=plan.plan_code,
+                                symbol=sym,
+                                price=curr_p,
+                                pos_id=paper_pos.id,
+                            )
+
                     logger.info("worker_auto_plan_generated", plan_code=plan.plan_code, symbol=sym, direction=plan.direction, strategy=plan.execution_strategy)
                     if replaced_plan is not None:
                         await self._notify_plan_outcome_telegram(replaced_plan)
@@ -711,7 +782,7 @@ class AutonomousTradingWorker:
                     logger.warning("worker_coin_predict_failed", symbol=sym, error=str(exc))
 
     async def _fetch_live_price(self, symbol: str) -> Optional[float]:
-        """Fetch live ticker price from Binance or fallback."""
+        """Fetch live ticker price from Binance or MemePriceAggregator fallback."""
         clean_sym = symbol.replace("/", "").upper()
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:
@@ -723,7 +794,16 @@ class AutonomousTradingWorker:
                     return float(resp.json().get("price", 0.0))
         except Exception:
             pass
-        return 68500.0 if "BTC" in symbol else (3450.0 if "ETH" in symbol else 165.0)
+
+        # Fallback to multi-exchange MemePriceAggregator (DexScreener/OKX/CoinGecko)
+        try:
+            q = await self.advisory_service.price_aggregator.fetch_token_quote(symbol)
+            if q and q.get("price_usd"):
+                return float(q["price_usd"])
+        except Exception:
+            pass
+
+        return 68500.0 if "BTC" in symbol else (3450.0 if "ETH" in symbol else (165.0 if "SOL" in symbol else None))
 
     async def _notify_plan_outcome_telegram(self, plan):
         """Send immediate notification to Telegram Admin when a plan hits TP, SL, or reverses trend."""

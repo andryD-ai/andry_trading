@@ -17,8 +17,9 @@ logger = get_logger("plan_tracking_service")
 class PlanTrackingService:
     """Manages the lifecycle of predicted plans: activation, expiration, PnL, and accuracy."""
 
-    def __init__(self, session: Optional[AsyncSession] = None):
+    def __init__(self, session: Optional[AsyncSession] = None, portfolio_name: str = "DEFAULT_PAPER"):
         self._session = session
+        self.portfolio_name = portfolio_name
 
     @property
     def session(self) -> AsyncSession:
@@ -115,6 +116,7 @@ class PlanTrackingService:
         reserve_ratio = max(0.0, min(0.80, reserve_pct / 100.0))
         investable_cap = b_cap * (1.0 - reserve_ratio)
         base_order_pct = TradeSettingsService.get_cached_float("BASE_ORDER_SIZE_PCT_OF_INVESTABLE", 10.0)
+        max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
         scale_factor = 1.0 if investable_cap <= 2000.0 else max(0.5, (2000.0 / investable_cap) ** 0.25)
         est_ticket = investable_cap * (base_order_pct / 100.0) * scale_factor
         meme_ticket = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)
@@ -490,7 +492,7 @@ class PlanTrackingService:
                     p.entry_executed_price = curr_dec
                     logger.info("plan_activated_into_entry", plan_code=p.plan_code, price=float(curr_dec), direction=p.direction)
                     try:
-                        sim = PaperTradingSimulator(self.session)
+                        sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
                         await sim.execute_plan_entry(p, float(curr_dec))
                     except Exception as sim_err:
                         logger.warning("paper_simulator_entry_failed", error=str(sim_err), plan_code=p.plan_code)
@@ -654,7 +656,7 @@ class PlanTrackingService:
 
                 if partial_ratio_to_close is not None:
                     try:
-                        sim = PaperTradingSimulator(self.session)
+                        sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
                         await sim.partial_close_position_by_plan(
                             p.id,
                             float(p.take_profit_1),
@@ -666,13 +668,13 @@ class PlanTrackingService:
                         logger.warning("paper_simulator_partial_close_failed", error=str(sim_part_err), plan_code=p.plan_code)
                 elif closed_reason and exit_price_val:
                     try:
-                        sim = PaperTradingSimulator(self.session)
+                        sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
                         await sim.close_position_by_plan(p.id, exit_price_val, reason=closed_reason)
                     except Exception as sim_close_err:
                         logger.warning("paper_simulator_close_failed", error=str(sim_close_err), plan_code=p.plan_code)
                 else:
                     try:
-                        sim = PaperTradingSimulator(self.session)
+                        sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
                         await sim.update_positions_market_price(symbol, float(curr_dec))
                     except Exception:
                         pass
