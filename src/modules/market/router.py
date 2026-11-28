@@ -2,14 +2,38 @@
 import httpx
 import time
 import random
+import hashlib
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Query, HTTPException
 from src.core.logging import get_logger
 from src.integrations.market.binance import BinanceSpotMarketAdapter, normalize_to_usdt_pair
+from src.modules.market.meme_price_aggregator import MemePriceAggregator
 
 logger = get_logger("market")
 router = APIRouter(prefix="/api/v1/market", tags=["Market Data"])
+_meme_aggregator = MemePriceAggregator(timeout=4.0)
+
+async def _resolve_fallback_price(symbol: str) -> float:
+    """Resolve realistic market price via Binance or MemePriceAggregator for chart & orderbook fallbacks."""
+    clean_sym = symbol.replace("/USDT", "").replace("$", "").strip()
+    try:
+        q = await _meme_aggregator.fetch_token_quote(clean_sym)
+        if q and q.get("price_usd"):
+            val = float(q["price_usd"])
+            if val > 0:
+                return val
+    except Exception as exc:
+        logger.debug("fallback_price_agg_error", symbol=symbol, error=str(exc))
+    
+    # Generic base fallback
+    if "BTC" in symbol:
+        return 68000.0
+    elif "ETH" in symbol:
+        return 3400.0
+    elif "SOL" in symbol:
+        return 160.0
+    return 1.0
 
 DEFAULT_SYMBOLS = [
     {"symbol": "BTC/USDT", "name": "Bitcoin", "category": "CORE"},
@@ -56,6 +80,16 @@ async def get_ticker_price(
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
     except Exception as exc:
+        logger.debug("binance_ticker_price_fallback", symbol=usdt_pair, error=str(exc))
+        # Fallback to multi-exchange aggregator (OKX, DexScreener)
+        fb_price = await _resolve_fallback_price(usdt_pair)
+        if fb_price > 0:
+            return {
+                "symbol": usdt_pair,
+                "price": fb_price,
+                "quote_currency": "USDT",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
         logger.error("market_price_fetch_failed", symbol=usdt_pair, error=str(exc))
         raise HTTPException(status_code=502, detail=f"Failed to fetch price for {usdt_pair}: {exc}")
 
@@ -88,24 +122,47 @@ async def get_candles(
             })
     except Exception as exc:
         logger.warning("market_candles_fallback", symbol=symbol, error=str(exc))
-        # Fallback generator if offline
-        base_price = 68000.0 if "BTC" in symbol else (3400.0 if "ETH" in symbol else 160.0)
-        now_ts = int(time.time()) - (limit * 3600)
+        # Stable deterministic fallback generator using live multi-exchange price reference
+        base_price = await _resolve_fallback_price(symbol)
+        step_seconds = 3600
+        if timeframe == "1m":
+            step_seconds = 60
+        elif timeframe == "5m":
+            step_seconds = 300
+        elif timeframe == "15m":
+            step_seconds = 900
+        elif timeframe == "4h":
+            step_seconds = 14400
+        elif timeframe == "1d":
+            step_seconds = 86400
+
+        # Anchor time cleanly to period boundary so timestamps don't jump every second
+        current_period_ts = (int(time.time()) // step_seconds) * step_seconds
+        start_ts = current_period_ts - ((limit - 1) * step_seconds)
+
+        # Seed pseudo-random generator with symbol + timeframe + period boundary to ensure stability across polling
+        seed_str = f"{symbol}:{timeframe}:{current_period_ts}"
+        seed_val = int(hashlib.sha256(seed_str.encode()).hexdigest()[:8], 16)
+        rng = random.Random(seed_val)
+
         curr = base_price
+        # Determine appropriate rounding decimals
+        price_dec = 8 if base_price < 0.001 else (6 if base_price < 1.0 else 2)
+
         for i in range(limit):
-            dt_ts = now_ts + (i * 3600)
-            change = (random.random() - 0.49) * (curr * 0.02)
+            dt_ts = start_ts + (i * step_seconds)
+            change = (rng.random() - 0.49) * (curr * 0.02)
             c_open = curr
             c_close = curr + change
             c_high = max(c_open, c_close) + abs(change * 0.5)
             c_low = min(c_open, c_close) - abs(change * 0.5)
-            vol = random.uniform(50.0, 500.0)
+            vol = rng.uniform(50.0, 500.0)
             candles.append({
                 "time": dt_ts,
-                "open": round(c_open, 2),
-                "high": round(c_high, 2),
-                "low": round(c_low, 2),
-                "close": round(c_close, 2),
+                "open": round(c_open, price_dec),
+                "high": round(c_high, price_dec),
+                "low": round(c_low, price_dec),
+                "close": round(c_close, price_dec),
                 "volume": round(vol, 4),
             })
             curr = c_close
@@ -139,12 +196,13 @@ async def get_orderbook(
 
     if not bids or not asks:
         # Fallback simulation around realistic price
-        ref_price = 68000.0 if "BTC" in symbol else 3400.0
+        ref_price = await _resolve_fallback_price(symbol)
+        price_dec = 8 if ref_price < 0.001 else (6 if ref_price < 1.0 else 2)
         for i in range(limit):
             b_p = ref_price * (1 - (i + 1) * 0.0008)
             a_p = ref_price * (1 + (i + 1) * 0.0008)
-            bids.append([round(b_p, 2), round(random.uniform(0.5, 4.5), 3)])
-            asks.append([round(a_p, 2), round(random.uniform(0.5, 4.5), 3)])
+            bids.append([round(b_p, price_dec), round(random.uniform(0.5, 4.5), 3)])
+            asks.append([round(a_p, price_dec), round(random.uniform(0.5, 4.5), 3)])
 
     # Compute cumulative depth for visually rendering Buy Wall vs Sell Wall
     cum_bids = []
@@ -207,12 +265,13 @@ async def get_recent_trades(
 
     if not trades:
         # Fallback realistic trade stream
-        ref_price = 68000.0 if "BTC" in symbol else 3400.0
+        ref_price = await _resolve_fallback_price(symbol)
+        price_dec = 8 if ref_price < 0.001 else (6 if ref_price < 1.0 else 2)
         now_ms = int(time.time() * 1000)
         for i in range(limit):
             t_side = "BUY" if random.random() > 0.48 else "SELL"
             p_offset = (random.random() - 0.5) * (ref_price * 0.001)
-            p = round(ref_price + p_offset, 2)
+            p = round(ref_price + p_offset, price_dec)
             q = round(random.uniform(0.01, 1.8), 4)
             trades.append({
                 "id": f"sim_{now_ms - i*800}",
@@ -251,11 +310,12 @@ async def get_depth_of_market(
     except Exception as exc:
         logger.debug("binance_dom_fallback", error=str(exc))
 
-    ref_price = 68000.0 if "BTC" in symbol else (3400.0 if "ETH" in symbol else 160.0)
+    ref_price = await _resolve_fallback_price(symbol)
+    price_dec = 8 if ref_price < 0.001 else (6 if ref_price < 1.0 else 2)
     if not bids or not asks:
         for i in range(depth_levels):
-            b_p = round(ref_price * (1 - (i + 1) * 0.0006), 2)
-            a_p = round(ref_price * (1 + (i + 1) * 0.0006), 2)
+            b_p = round(ref_price * (1 - (i + 1) * 0.0006), price_dec)
+            a_p = round(ref_price * (1 + (i + 1) * 0.0006), price_dec)
             # Add occasional whale wall
             b_q = round(random.uniform(1.2, 5.0) * (3.0 if i == 4 else 1.0), 3)
             a_q = round(random.uniform(1.2, 5.0) * (3.5 if i == 5 else 1.0), 3)
@@ -267,7 +327,7 @@ async def get_depth_of_market(
 
     best_bid = bids[0][0] if bids else ref_price * 0.999
     best_ask = asks[0][0] if asks else ref_price * 1.001
-    spread = round(best_ask - best_bid, 2)
+    spread = round(best_ask - best_bid, price_dec)
     spread_pct = round((spread / best_ask) * 100, 3)
 
     # Format Asks (Sell Ladder, sorted descending from highest ask to lowest ask)
@@ -319,7 +379,7 @@ async def get_liquidity_heatmap(
     symbol = normalize_to_usdt_pair(symbol)
     clean_sym = symbol.replace("/", "").upper()
     # Obtain current price reference
-    base_price = 68000.0 if "BTC" in symbol else (3400.0 if "ETH" in symbol else 160.0)
+    base_price = await _resolve_fallback_price(symbol)
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             resp = await client.get(
@@ -335,13 +395,14 @@ async def get_liquidity_heatmap(
     bands = []
     steps = 17
     step_pct = (range_pct * 2) / (steps - 1)
+    price_dec = 8 if base_price < 0.001 else (6 if base_price < 1.0 else 2)
 
     high_liquidity_clusters = []
 
     for i in range(steps):
         # From top (+range_pct) to bottom (-range_pct)
         delta_pct = round(range_pct - (i * step_pct), 2)
-        price_tier = round(base_price * (1 + delta_pct / 100.0), 2)
+        price_tier = round(base_price * (1 + delta_pct / 100.0), price_dec)
 
         # Generate realistic liquidity pool distribution
         # Liquidity concentrates at round psychological levels or near liquidation clusters

@@ -198,7 +198,8 @@ class WatchlistService:
 
         norm_target = target.upper()
         norm_pair = f"{norm_target}/USDT" if not norm_target.endswith("/USDT") else norm_target
-        norm_base = norm_target.replace("/USDT", "")
+        norm_base = norm_target.replace("/USDT", "").replace("$", "")
+        norm_dollar = f"${norm_base}"
 
         stmt = delete(WatchlistItem).where(
             WatchlistItem.watchlist_id == wl.id,
@@ -206,6 +207,7 @@ class WatchlistService:
             (WatchlistItem.symbol == norm_target) |
             (WatchlistItem.symbol == norm_pair) |
             (WatchlistItem.symbol == norm_base) |
+            (WatchlistItem.symbol == norm_dollar) |
             (WatchlistItem.contract_address == target)
         )
         res = await self.session.execute(stmt)
