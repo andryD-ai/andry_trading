@@ -1,8 +1,40 @@
 """Web Dashboard router serving interactive trading UI with TradingView charts and plan overlays."""
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 router = APIRouter(tags=["Web Dashboard"])
+
+BRAND_LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="twBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="55%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="twStroke" x1="12" y1="44" x2="52" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#00c087"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="twRing" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#00c087" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#twBg)" stroke="url(#twRing)" stroke-width="2.5"/>
+  <!-- Subtle candlestick bars -->
+  <rect x="14" y="33" width="5" height="14" rx="1.5" fill="#ff3b69" fill-opacity="0.85"/>
+  <line x1="16.5" y1="28" x2="16.5" y2="50" stroke="#ff3b69" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="26" y="27" width="5" height="16" rx="1.5" fill="#00c087" fill-opacity="0.9"/>
+  <line x1="28.5" y1="22" x2="28.5" y2="47" stroke="#00c087" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- Signal breakout pulse -->
+  <path d="M12 41 L23 32 L32 37 L48 18" stroke="url(#twStroke)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M40 18 H49 V27" stroke="#34d399" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Alert radar beacon -->
+  <circle cx="49" cy="18" r="4" fill="#f59e0b"/>
+  <circle cx="49" cy="18" r="7" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.5"/>
+</svg>"""
 
 DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="vi" class="dark">
@@ -10,6 +42,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Trading-Warning Intelligence & Interactive Plan Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- TradingView Lightweight Charts v4.2.0 CDN -->
@@ -48,23 +81,58 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <body class="min-h-screen flex flex-col">
 
   <!-- TOP HEADER -->
-  <header class="bg-panelDark border-b border-borderDark px-4 py-2.5 flex items-center justify-between sticky top-0 z-40">
+  <header class="bg-panelDark border-b border-borderDark px-4 py-2 flex items-center justify-between sticky top-0 z-40">
     <div class="flex items-center space-x-3">
-      <div class="flex items-center space-x-2 text-indigo-400 font-bold text-lg tracking-wide">
-        <i data-lucide="activity" class="w-6 h-6 text-indigo-400"></i>
-        <span>TRADING-WARNING <span class="text-xs bg-indigo-900/60 text-indigo-300 px-2 py-0.5 rounded border border-indigo-700/50">PRO AI</span></span>
-      </div>
+      <a href="/dashboard" class="flex items-center space-x-2.5 group select-none">
+        <div class="w-9 h-9 shrink-0 drop-shadow-[0_0_8px_rgba(56,189,248,0.28)] group-hover:scale-105 transition-transform">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" class="w-full h-full">
+            <defs>
+              <linearGradient id="hdrBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1e293b"/>
+                <stop offset="55%" stop-color="#1e1b4b"/>
+                <stop offset="100%" stop-color="#090d16"/>
+              </linearGradient>
+              <linearGradient id="hdrStroke" x1="12" y1="44" x2="52" y2="16" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="50%" stop-color="#00c087"/>
+                <stop offset="100%" stop-color="#34d399"/>
+              </linearGradient>
+              <linearGradient id="hdrRing" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#6366f1" stop-opacity="0.9"/>
+                <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.6"/>
+                <stop offset="100%" stop-color="#00c087" stop-opacity="0.9"/>
+              </linearGradient>
+            </defs>
+            <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#hdrBg)" stroke="url(#hdrRing)" stroke-width="2.5"/>
+            <rect x="14" y="33" width="5" height="14" rx="1.5" fill="#ff3b69" fill-opacity="0.85"/>
+            <line x1="16.5" y1="28" x2="16.5" y2="50" stroke="#ff3b69" stroke-width="1.6" stroke-linecap="round"/>
+            <rect x="26" y="27" width="5" height="16" rx="1.5" fill="#00c087" fill-opacity="0.9"/>
+            <line x1="28.5" y1="22" x2="28.5" y2="47" stroke="#00c087" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M12 41 L23 32 L32 37 L48 18" stroke="url(#hdrStroke)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M40 18 H49 V27" stroke="#34d399" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="49" cy="18" r="4" fill="#f59e0b"/>
+            <circle cx="49" cy="18" r="7" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.5"/>
+          </svg>
+        </div>
+        <div class="flex flex-col leading-tight">
+          <div class="flex items-center space-x-1.5 font-extrabold text-base tracking-wide">
+            <span class="text-white">TRADING</span><span class="bg-gradient-to-r from-sky-400 via-indigo-400 to-emerald-400 bg-clip-text text-transparent">-WARNING</span>
+            <span class="text-[10px] bg-indigo-950/90 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-700/60 font-bold">PRO AI</span>
+          </div>
+          <span class="text-[9px] text-slate-400 tracking-[0.18em] font-semibold uppercase">Intelligence Terminal</span>
+        </div>
+      </a>
 
-      <!-- Symbol Selector -->
+      <!-- Symbol Selector (Tự động đồng bộ với Watchlist & Coin phổ biến - Gọn gàng) -->
       <div class="flex items-center space-x-1 pl-4 border-l border-borderDark">
-        <select id="symbolSelect" onchange="changeSymbol(this.value)" class="bg-bgDark border border-borderDark text-sm rounded px-2.5 py-1 font-semibold text-white focus:outline-none focus:border-indigo-500">
-          <option value="BTC/USDT">BTC / USDT</option>
-          <option value="ETH/USDT">ETH / USDT</option>
-          <option value="SOL/USDT">SOL / USDT</option>
-          <option value="BNB/USDT">BNB / USDT</option>
-          <option value="XRP/USDT">XRP / USDT</option>
-          <option value="DOGE/USDT">DOGE / USDT (Meme)</option>
-          <option value="PEPE/USDT">PEPE / USDT (Meme)</option>
+        <select id="symbolSelect" onchange="changeSymbol(this.value)" class="bg-bgDark border border-borderDark text-sm rounded px-2.5 py-1 font-semibold text-white focus:outline-none focus:border-indigo-500 max-w-[260px] truncate">
+          <optgroup label="⭐ THEO DÕI (WATCHLIST)">
+            <option value="BTC/USDT">BTC / USDT</option>
+          </optgroup>
+          <optgroup label="🏛️ COIN PHỔ BIẾN">
+            <option value="ETH/USDT">ETH / USDT</option>
+            <option value="SOL/USDT">SOL / USDT</option>
+          </optgroup>
         </select>
 
         <!-- Timeframe selector -->
@@ -281,9 +349,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <i data-lucide="compass" class="w-3 h-3"></i>
           <span>🎯 Tạo Plan Ngay</span>
         </button>
-        <button onclick="quickAddCurrentToWatchlist()" class="px-2 py-0.5 rounded bg-yellow-600/80 hover:bg-yellow-500 text-white font-semibold flex items-center gap-1 text-[11px] shadow transition" title="Thêm cặp tiền này vào Watchlist Meme & Coin">
+        <button id="btnWatchlistToggle" onclick="toggleWatchlistForCurrentCoin()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-semibold flex items-center gap-1 text-[11px] shadow transition" title="Thêm/Xóa cặp tiền này khỏi Watchlist">
           <i data-lucide="star" class="w-3 h-3"></i>
-          <span>⭐ +Watchlist</span>
+          <span id="btnWatchlistToggleText">☆ +Watchlist</span>
         </button>
       </div>
     </div>
@@ -294,6 +362,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     <!-- LEFT: MAIN CHART & CONTROLS -->
     <section class="flex-1 flex flex-col bg-panelDark border border-borderDark rounded-lg overflow-hidden relative">
+      <!-- QUICK WATCHLIST TICKER & SWITCHER BAR (Đồng bộ 2 chiều với Watchlist) -->
+      <div id="chartWatchlistBarContainer" class="bg-slate-900/90 border-b border-borderDark px-2.5 py-1.5 flex items-center justify-between gap-2 overflow-x-auto text-xs shrink-0 select-none">
+        <div class="flex items-center gap-1.5 shrink-0 text-slate-400 font-semibold text-[11px]">
+          <span class="text-amber-400">⭐</span>
+          <span class="hidden sm:inline">WATCHLIST:</span>
+        </div>
+        <!-- Scrollable Chips Container -->
+        <div id="chartWatchlistChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 py-0.5">
+          <span class="text-slate-500 text-[11px] italic">Đang đồng bộ danh mục theo dõi...</span>
+        </div>
+        <!-- Quick Add / Search mini button -->
+        <button onclick="switchMainTab('WATCHLIST')" class="shrink-0 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-indigo-200 border border-slate-700 text-[11px] font-medium flex items-center gap-1 transition" title="Mở trang quản lý Watchlist chi tiết">
+          <span>+ Quản lý</span>
+        </button>
+      </div>
+
       <!-- Chart Container (Dài xuống gấp đôi, không gian quan sát nến thoải mái) -->
       <div id="chartContainer" class="w-full min-h-[520px] relative">
         <!-- Floating Plan Legend -->
@@ -605,7 +689,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderDark pb-2">
         <div class="flex items-center gap-2 text-xs font-bold text-slate-200">
           <i data-lucide="layers" class="w-4 h-4 text-emerald-400"></i>
-          <span>CHỌN LOẠI ĐẦU TƯ ĐỂ XEM HIỆU SUẤT RIÊNG HOẶC GỘP TỔNG:</span>
+          <span>CHỌN LOẠI ĐẦU TƯ (BẬT/TẮT TRADE &amp; XEM HIỆU SUẤT):</span>
         </div>
         <div class="flex flex-wrap items-center gap-3 text-xs">
           <label class="inline-flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded bg-amber-950/40 border border-amber-800/60 text-amber-300 font-semibold">
@@ -695,11 +779,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="flex flex-wrap items-center justify-between pb-2.5 mb-2 border-b border-borderDark gap-2">
         <div class="flex items-center space-x-2">
           <i data-lucide="list-checks" class="w-4 h-4 text-emerald-400"></i>
-          <span class="text-xs font-bold text-slate-200 tracking-wide">BẢNG THEO DÕI KẾ HOẠCH HỆ THỐNG ĐƯA RA, HẠN HIỆU LỰC & LÃI/LỖ</span>
+          <span class="text-xs font-bold text-slate-200 tracking-wide">BẢNG THEO DÕI KẾ HOẠCH &amp; LỊCH SỬ GIAO DỊCH TẤT CẢ MODEL</span>
+          <span id="trackedPlansCountBadge" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-emerald-300">0 lệnh</span>
         </div>
 
         <!-- Filter Buttons -->
-        <div class="flex items-center space-x-1 text-xs">
+        <div class="flex flex-wrap items-center gap-1 text-xs">
           <button onclick="filterTrackedPlans('ALL')" class="plan-filter-btn px-2.5 py-1 rounded bg-indigo-600 font-semibold text-white">Tất Cả</button>
           <button onclick="filterTrackedPlans('ACTIVE')" class="plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Đang Chạy</button>
           <button onclick="filterTrackedPlans('WIN')" class="plan-filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🎯 Đoán Đúng (Win)</button>
@@ -708,28 +793,45 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
       </div>
 
+      <!-- Date Range Scanner & Search Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-borderDark/60 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-semibold text-slate-400">📅 Quét theo ngày:</span>
+          <input id="planDateFrom" type="date" onchange="loadTrackedPlans()" class="bg-bgDark border border-borderDark rounded px-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500" title="Từ ngày" />
+          <span class="text-slate-500">→</span>
+          <input id="planDateTo" type="date" onchange="loadTrackedPlans()" class="bg-bgDark border border-borderDark rounded px-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500" title="Đến ngày" />
+          <div class="flex items-center gap-1">
+            <button onclick="setPlanDatePreset('TODAY')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]">Hôm nay</button>
+            <button onclick="setPlanDatePreset('7D')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]">7 ngày</button>
+            <button onclick="setPlanDatePreset('30D')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]">30 ngày</button>
+            <button onclick="clearPlanDateFilter()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[10px] font-semibold">♾️ Toàn bộ lịch sử</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input id="planSearchInput" type="text" placeholder="Tìm coin, mã plan, model..." onkeydown="if(event.key==='Enter') loadTrackedPlans()" class="bg-bgDark border border-borderDark rounded px-2.5 py-1 text-[11px] text-slate-200 w-48 focus:outline-none focus:border-indigo-500" />
+          <button onclick="loadTrackedPlans()" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-[11px]">🔍 Quét Tìm</button>
+        </div>
+      </div>
+
       <!-- Table -->
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs font-mono">
           <thead class="text-slate-400 bg-slate-900/60 uppercase text-[10px] border-b border-borderDark">
             <tr>
-              <th class="py-2 px-2.5">Mã Plan</th>
-              <th class="py-2 px-2">Cặp Tiền</th>
-              <th class="py-2 px-2 text-center">Danh Mục Vốn</th>
-              <th class="py-2 px-2">Hướng</th>
-              <th class="py-2 px-2">Vùng Entry</th>
-              <th class="py-2 px-2">Mục Tiêu TP / SL</th>
-              <th class="py-2 px-2 text-right">Volume Lệnh</th>
-              <th class="py-2 px-2">Hạn Hiệu Lực (Expire)</th>
-              <th class="py-2 px-2">Thời Gian Tạo</th>
-              <th class="py-2 px-2">Thời Gian Đầu Tư</th>
-              <th class="py-2 px-2 text-right">Lãi/Lỗ (PnL)</th>
-              <th class="py-2 px-2 text-center">Trạng Thái Dự Đoán</th>
+              <th class="py-2 px-2">Pair / Model</th>
+              <th class="py-2 px-2">Entry</th>
+              <th class="py-2 px-2">TP</th>
+              <th class="py-2 px-2">SL</th>
+              <th class="py-2 px-2 text-right">Size</th>
+              <th class="py-2 px-2">Time</th>
+              <th class="py-2 px-2 text-right">PnL</th>
+              <th class="py-2 px-2 text-center">Status</th>
+              <th class="py-2 px-2 text-center">Action</th>
             </tr>
           </thead>
           <tbody id="trackedPlansTableBody" class="divide-y divide-borderDark text-[11px]">
             <tr>
-              <td colspan="12" class="py-4 text-center text-slate-500">Đang nạp dữ liệu theo dõi kế hoạch...</td>
+              <td colspan="9" class="py-4 text-center text-slate-500">Loading trading plans...</td>
             </tr>
           </tbody>
         </table>
@@ -1402,15 +1504,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <!-- 4-GRID EXECUTION PARAMETERS -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           
-          <!-- Card 1: Entry Price -->
+          <!-- Card 1: Entry & Exit Price -->
           <div class="bg-slate-900/90 p-3 rounded-lg border border-sky-900/40 space-y-1.5">
             <div class="text-sky-300 font-bold flex items-center gap-1.5 text-[11px]">
               <i data-lucide="log-in" class="w-3.5 h-3.5 text-sky-400"></i>
-              <span>GIÁ VÀO LỆNH (ENTRY)</span>
+              <span>GIÁ VÀO / RA LỆNH</span>
             </div>
             <div>
-              <div class="text-[10px] text-slate-400">Giá khớp thực tế:</div>
+              <div class="text-[10px] text-slate-400">Giá vào thực tế:</div>
               <div id="reasoningEntryExecuted" class="text-sm font-bold font-mono text-white">--</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400">Giá ra lệnh thực tế:</div>
+              <div id="reasoningExitExecuted" class="text-sm font-bold font-mono text-slate-300">--</div>
             </div>
             <div class="border-t border-slate-800/80 pt-1 text-[11px]">
               <span class="text-slate-400">Vùng căn mua: </span>
@@ -1432,7 +1538,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <div id="reasoningQuantity" class="text-sm font-bold font-mono text-emerald-300">--</div>
             </div>
             <div class="border-t border-slate-800/80 pt-1 text-[11px]">
-              <span class="text-slate-400">Khối lượng USD: </span>
+              <span class="text-slate-400">Giá trị coin khớp: </span>
               <span id="reasoningVolumeUsd" class="font-mono text-white font-semibold">--</span>
             </div>
             <div class="text-[10px] text-slate-400">
@@ -1480,6 +1586,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </div>
           </div>
 
+        </div>
+
+        <!-- EXECUTION LEGS BREAKDOWN (ENTRY + ALL TP / EXIT LEGS) -->
+        <div id="reasoningExecutionLegsBox" class="bg-slate-900/80 p-3 rounded-lg border border-slate-800 space-y-2">
+          <div class="text-[11px] font-bold text-cyan-300 flex items-center justify-between">
+            <span>📊 CHI TIẾT KHỚP LỆNH VÀO / RA &amp; CÁC MỐC TP (GIÁ COIN • SỐ COIN • GIÁ TRỊ)</span>
+          </div>
+          <div id="reasoningExecutionLegsList" class="space-y-1.5 text-[11px] font-mono">
+            <div class="text-slate-500">Chưa có dữ liệu khớp lệnh</div>
+          </div>
         </div>
 
         <!-- TIME & DURATION META BAR -->
@@ -1611,11 +1727,43 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     // Chart instances
     let chart, candleSeries, volumeSeries;
     let activePriceLines = [];
+    let currentSelectedPlan = null;
+    let shouldFitChartContent = true;
+
+    const TAB_TO_SLUG = {
+      'TERMINAL': 'terminal',
+      'WATCHLIST': 'watchlist',
+      'PLANNER': 'planner',
+      'ACCURACY': 'accuracy',
+      'DAILY_REPORT': 'daily-report',
+      'MACRO': 'macro',
+      'MEME': 'meme',
+      'COMMUNITY': 'community',
+      'RETENTION': 'retention',
+      'CAPITAL_STRATEGY': 'capital-strategy',
+    };
+    const SLUG_TO_TAB = Object.fromEntries(Object.entries(TAB_TO_SLUG).map(([k, v]) => [v, k]));
+
+    function resolveInitialTabFromUrl() {
+      const path = (window.location.pathname || '').replace(/\/+$/, '');
+      const parts = path.split('/').filter(Boolean);
+      if (parts.length >= 2 && parts[0] === 'dashboard') {
+        const slug = parts[1].toLowerCase();
+        if (SLUG_TO_TAB[slug]) return SLUG_TO_TAB[slug];
+      }
+      const qTab = new URLSearchParams(window.location.search).get('tab');
+      if (qTab && TAB_TO_SLUG[qTab.toUpperCase()]) return qTab.toUpperCase();
+      return 'TERMINAL';
+    }
+
+    window.addEventListener('popstate', () => {
+      switchMainTab(resolveInitialTabFromUrl(), false);
+    });
 
     // Initialize on load
     window.addEventListener('DOMContentLoaded', async () => {
-      // Start on compact Terminal tab immediately so inactive sections are hidden cleanly
-      switchMainTab('TERMINAL');
+      // Restore active tab from URL route (/dashboard/<tab>) so reload stays on the same tab
+      switchMainTab(resolveInitialTabFromUrl(), false);
 
       // Set default date for daily report picker (yesterday)
       const yesterdayStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
@@ -1627,10 +1775,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setChartFitMode(currentChartFitMode);
       updateAuthUI();
 
-      // FAST INITIAL LOAD: Priority 1 - Current Terminal view only (ultra fast < 300ms)
+      // FAST INITIAL LOAD: Priority 1 - Current Terminal view & Watchlist sync (< 300ms)
       loadMarketData();
       loadPlans();
       loadRiskStatus();
+      loadWatchlistData();
 
       // Priority 2 - Secondary terminal cards after short delay (100ms)
       setTimeout(() => {
@@ -1640,6 +1789,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         loadDOM();
         loadHeatmap();
         pollLiveAlerts();
+        loadAccuracyBucketPreferences();
       }, 100);
 
       // Smart background auto-refreshes: ONLY refresh active tab to save CPU & bandwidth
@@ -1648,6 +1798,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           loadMarketData();
           loadOrderbook();
           loadRecentTrades();
+          loadWatchlistData();
         } else if (currentMainTab === 'WATCHLIST') {
           loadWatchlistData();
         } else if (currentMainTab === 'ACCURACY') {
@@ -1809,7 +1960,36 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const resp = await fetch(`/api/v1/market/candles?symbol=${encodeURIComponent(currentSymbol)}&timeframe=${currentTimeframe}&limit=120`);
         const json = await resp.json();
         if (json.candles && json.candles.length > 0) {
-          if (candleSeries) candleSeries.setData(json.candles);
+          const last = json.candles[json.candles.length - 1];
+          const first = json.candles[0];
+          const diff = last.close - first.close;
+          const diffPct = ((diff / first.close) * 100).toFixed(2);
+
+          // Dynamic price precision for chart scale & formatters
+          const minPrice = Math.min(...json.candles.map(c => c.low));
+          let precision = 2;
+          let minMove = 0.01;
+          if (minPrice < 0.00001) {
+            precision = 8;
+            minMove = 0.00000001;
+          } else if (minPrice < 0.001) {
+            precision = 6;
+            minMove = 0.000001;
+          } else if (minPrice < 1.0) {
+            precision = 4;
+            minMove = 0.0001;
+          }
+
+          if (candleSeries) {
+            candleSeries.applyOptions({
+              priceFormat: {
+                type: 'price',
+                precision: precision,
+                minMove: minMove,
+              }
+            });
+            candleSeries.setData(json.candles);
+          }
           
           const volData = json.candles.map(c => ({
             time: c.time,
@@ -1818,13 +1998,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           }));
           if (volumeSeries) volumeSeries.setData(volData);
 
-          const last = json.candles[json.candles.length - 1];
-          const first = json.candles[0];
-          const diff = last.close - first.close;
-          const diffPct = ((diff / first.close) * 100).toFixed(2);
-          
+          // Auto fit chart viewport content ONLY on initial load or symbol/timeframe switch
+          // Does NOT auto-fit during 4s polling intervals so user zoom & plan overlay stay completely stable
+          if (shouldFitChartContent && chart && chart.timeScale) {
+            chart.timeScale().fitContent();
+            shouldFitChartContent = false;
+          }
+
+          // If a plan is currently illustrated, re-verify overlay lines so chart redraw never removes them
+          if (currentSelectedPlan && activePriceLines.length === 0) {
+            reapplyCurrentPlanOverlay();
+          }
+
           const priceEl = document.getElementById('livePriceText');
-          priceEl.innerText = `$${last.close.toLocaleString('en-US', {minimumFractionDigits: 2})}`;
+          priceEl.innerText = `$${formatCryptoPrice(last.close)}`;
           priceEl.className = diff >= 0 ? 'text-base font-bold text-bullGreen' : 'text-base font-bold text-bearRed';
           
           document.getElementById('liveChangeText').innerText = `${diff >= 0 ? '+' : ''}${diffPct}% (${currentTimeframe})`;
@@ -2043,7 +2230,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         console.warn('Candle series not ready for plan overlay');
         return;
       }
-      clearPlanOverlay();
+      currentSelectedPlan = plan;
+      reapplyCurrentPlanOverlay();
+    }
+
+    function reapplyCurrentPlanOverlay() {
+      const plan = currentSelectedPlan;
+      if (!plan || !candleSeries) return;
+
+      // Clear existing drawn lines first
+      activePriceLines.forEach(line => {
+        try {
+          if (candleSeries) candleSeries.removePriceLine(line);
+        } catch (e) {}
+      });
+      activePriceLines = [];
+
       if (!document.getElementById('togglePlans').checked) {
         document.getElementById('togglePlans').checked = true;
       }
@@ -2128,6 +2330,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     function clearPlanOverlay() {
+      currentSelectedPlan = null;
       activePriceLines.forEach(line => {
         try {
           if (candleSeries) candleSeries.removePriceLine(line);
@@ -2176,10 +2379,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     // MAIN TABS SWITCHER (CHUYỂN TAB NHANH KHÔNG CẦN CUỘN)
     let currentMainTab = 'TERMINAL';
 
-    function switchMainTab(tab) {
+    function switchMainTab(tab, updateUrl = true) {
       if (tab === 'RADAR') tab = 'MEME';
       if (tab === 'TRACKER') tab = 'ACCURACY';
+      if (!TAB_TO_SLUG[tab]) tab = 'TERMINAL';
       currentMainTab = tab;
+
+      if (updateUrl && window.history && window.history.pushState) {
+        const targetPath = tab === 'TERMINAL' ? '/dashboard' : `/dashboard/${TAB_TO_SLUG[tab]}`;
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ tab }, '', targetPath);
+        }
+      }
 
       const tabConfig = {
         'TERMINAL': { id: 'mainTabTerminal', activeColor: 'bg-indigo-600 text-white font-bold shadow' },
@@ -2972,6 +3183,57 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     let cachedAccuracyPlans = [];
     let cachedPortfolioSummary = null;
+    let isAccuracyBucketLoading = false;
+    let accuracyBucketsLoaded = false;
+
+    async function loadAccuracyBucketPreferences() {
+      try {
+        const res = await fetch('/api/v1/settings/preference/ACCURACY_FILTER_BUCKETS');
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.value !== null && data.value !== undefined) {
+            isAccuracyBucketLoading = true;
+            const buckets = String(data.value).split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+            const memeEl = document.getElementById('accChkMeme');
+            const stableEl = document.getElementById('accChkStable');
+            const marginEl = document.getElementById('accChkMargin');
+            if (memeEl) memeEl.checked = buckets.includes('MEMECOIN');
+            if (stableEl) stableEl.checked = buckets.includes('STABLECOIN');
+            if (marginEl) marginEl.checked = buckets.includes('MARGIN');
+            isAccuracyBucketLoading = false;
+            renderAccuracyBucketCards();
+            renderAccuracyKpisFromFiltered();
+            renderTrackedPlansTable();
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load accuracy bucket preference', e);
+        isAccuracyBucketLoading = false;
+      }
+    }
+
+    async function saveAccuracyBucketPreferences() {
+      try {
+        const selected = getSelectedAccuracyBuckets();
+        const resp = await fetch('/api/v1/settings/preference', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            key: 'ACCURACY_FILTER_BUCKETS',
+            value: selected.join(',')
+          })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.cancelled_waiting_count > 0) {
+            if (typeof loadTrackedPlans === 'function') loadTrackedPlans();
+            if (typeof loadAccuracyReport === 'function') loadAccuracyReport();
+          }
+        }
+      } catch (e) {
+        console.error('Failed to save accuracy bucket preference', e);
+      }
+    }
 
     function getSelectedAccuracyBuckets() {
       const selected = [];
@@ -2993,10 +3255,82 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       renderAccuracyBucketCards();
       renderAccuracyKpisFromFiltered();
       renderTrackedPlansTable();
+      if (!isAccuracyBucketLoading) {
+        saveAccuracyBucketPreferences();
+      }
+    }
+
+    async function manualClosePlan(planId, planCode) {
+      if (!confirm(`Bạn có chắc chắn muốn cắt / hủy kế hoạch ${planCode} ngay bây giờ không?`)) {
+        return;
+      }
+      try {
+        const resp = await fetch('/api/v1/plan_tracking/close_plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plan_id: planId, reason: 'MANUAL_CLOSE' })
+        });
+        const res = await resp.json();
+        if (resp.ok && res.status === 'success') {
+          alert(`Đã đóng / hủy lệnh ${planCode} thành công! PnL: ${res.realized_pnl_pct || 0}%`);
+          if (typeof loadTrackedPlans === 'function') await loadTrackedPlans();
+          if (typeof loadAccuracyReport === 'function') await loadAccuracyReport();
+        } else {
+          alert(`Lỗi đóng lệnh: ${res.detail || res.message || 'Không thành công'}`);
+        }
+      } catch (err) {
+        alert(`Lỗi kết nối khi đóng lệnh: ${err.message}`);
+      }
+    }
+
+    function getAugmentedBucketStats() {
+      const base = (cachedPortfolioSummary && cachedPortfolioSummary.buckets) ? cachedPortfolioSummary.buckets : {};
+      const stats = {};
+      ['MEMECOIN', 'STABLECOIN', 'MARGIN'].forEach(k => {
+        const bk = base[k] || {};
+        stats[k] = {
+          allocated_capital_usd: Number(bk.allocated_capital_usd || 0),
+          used_margin_usd: Number(bk.used_margin_usd || 0),
+          realized_pnl_usd: Number(bk.realized_pnl_usd || 0),
+          unrealized_pnl_usd: Number(bk.unrealized_pnl_usd || 0),
+          win_trades: Number(bk.win_trades || 0),
+          loss_trades: Number(bk.loss_trades || 0),
+          open_positions_count: Number(bk.open_positions_count || 0),
+          available_cash_usd: bk.available_cash_usd !== undefined ? Number(bk.available_cash_usd) : undefined,
+        };
+      });
+
+      // Include TrackedTradingPlans that don't have a PaperPosition (is_actual_position === false) so PnL & open count always stay 100% synced
+      (cachedAccuracyPlans || []).forEach(p => {
+        if (p.is_actual_position) return;
+        const bkt = (p.capital_bucket || 'STABLECOIN').toUpperCase();
+        const target = stats[bkt] || stats.STABLECOIN;
+        const pnlUsd = Number(p.pnl_usd || 0);
+        const volUsd = Number(p.order_volume_usd || 0);
+        if (p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL') {
+          target.open_positions_count += 1;
+          target.used_margin_usd += volUsd;
+          target.unrealized_pnl_usd += pnlUsd;
+          if (target.available_cash_usd !== undefined) {
+            target.available_cash_usd = Math.max(0, target.available_cash_usd - volUsd);
+          }
+        } else if (p.prediction_result === 'ACCURATE_WIN' || p.prediction_result === 'INACCURATE_LOSS') {
+          target.realized_pnl_usd += pnlUsd;
+          if (p.prediction_result === 'ACCURATE_WIN') target.win_trades += 1;
+          else target.loss_trades += 1;
+        }
+      });
+
+      ['MEMECOIN', 'STABLECOIN', 'MARGIN'].forEach(k => {
+        const s = stats[k];
+        s.net_profit_usd = s.realized_pnl_usd + s.unrealized_pnl_usd;
+        s.roi_pct = s.allocated_capital_usd > 0 ? (s.net_profit_usd / s.allocated_capital_usd * 100) : 0;
+      });
+      return stats;
     }
 
     function getSelectedPortfolioMetrics() {
-      const b = (cachedPortfolioSummary && cachedPortfolioSummary.buckets) ? cachedPortfolioSummary.buckets : {};
+      const b = getAugmentedBucketStats();
       const selected = getSelectedAccuracyBuckets();
       let selCap = 0, selUsed = 0, selRealized = 0, selUnrealized = 0, selWin = 0, selLoss = 0, selOpenCount = 0;
       selected.forEach(k => {
@@ -3011,14 +3345,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
       const selNet = selRealized + selUnrealized;
       const selRoi = selCap > 0 ? (selNet / selCap * 100) : 0;
-      return { selected, selCap, selUsed, selRealized, selUnrealized, selNet, selRoi, selWin, selLoss, selOpenCount };
+      return { selected, selCap, selUsed, selRealized, selUnrealized, selNet, selRoi, selWin, selLoss, selOpenCount, augmentedBuckets: b };
     }
 
     function renderAccuracyBucketCards() {
       const container = document.getElementById('accuracyBucketCards');
       if (!container || !cachedPortfolioSummary) return;
-      const b = cachedPortfolioSummary.buckets || {};
       const m = getSelectedPortfolioMetrics();
+      const b = m.augmentedBuckets || cachedPortfolioSummary.buckets || {};
       const selected = m.selected;
 
       const buildCard = (title, icon, borderCls, obj, dimmed) => {
@@ -3075,9 +3409,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const investedEl = document.getElementById('currentlyInvestedSection');
       if (investedEl) {
-        const openPos = (cachedPortfolioSummary.open_positions || []).filter(p =>
+        const openPaperPos = (cachedPortfolioSummary.open_positions || []).filter(p =>
           selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase())
         );
+        const openPlanFallback = (cachedAccuracyPlans || [])
+          .filter(p => !p.is_actual_position && (p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL') && selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()))
+          .map(p => ({
+            symbol: p.symbol,
+            direction: p.direction === 'BULLISH' ? 'LONG' : 'SHORT',
+            allocated_margin_usd: p.order_volume_usd || 0,
+            unrealized_pnl_usd: p.pnl_usd || 0,
+            unrealized_pnl_pct: p.realized_pnl_pct || 0,
+          }));
+        const openPos = [...openPaperPos, ...openPlanFallback];
         const usedPct = m.selCap > 0 ? (m.selUsed / m.selCap * 100) : 0;
         const unrlSign = m.selUnrealized >= 0 ? '+' : '-';
         const unrlCls = m.selUnrealized >= 0 ? 'text-emerald-400' : 'text-rose-400';
@@ -3190,6 +3534,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     async function loadAccuracyReport() {
       try {
+        if (!accuracyBucketsLoaded) {
+          await loadAccuracyBucketPreferences();
+          accuracyBucketsLoaded = true;
+        }
         const resp = await fetch('/api/v1/plan_tracking/accuracy_report');
         const d = await resp.json();
         
@@ -3282,11 +3630,52 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       return n.toFixed(8).replace(/\.?0+$/, '');
     }
 
+    function setPlanDatePreset(preset) {
+      const toEl = document.getElementById('planDateTo');
+      const fromEl = document.getElementById('planDateFrom');
+      const now = new Date();
+      const fmt = (d) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      };
+      if (toEl) toEl.value = fmt(now);
+      if (fromEl) {
+        const start = new Date(now);
+        if (preset === '7D') start.setDate(start.getDate() - 6);
+        else if (preset === '30D') start.setDate(start.getDate() - 29);
+        fromEl.value = fmt(start);
+      }
+      loadTrackedPlans();
+    }
+
+    function clearPlanDateFilter() {
+      const fromEl = document.getElementById('planDateFrom');
+      const toEl = document.getElementById('planDateTo');
+      const searchEl = document.getElementById('planSearchInput');
+      if (fromEl) fromEl.value = '';
+      if (toEl) toEl.value = '';
+      if (searchEl) searchEl.value = '';
+      loadTrackedPlans();
+    }
+
     async function loadTrackedPlans() {
       try {
-        const resp = await fetch(`/api/v1/plan_tracking/plans?status=${currentPlanStatusFilter}`);
+        const params = new URLSearchParams();
+        params.set('status', currentPlanStatusFilter);
+        params.set('limit', '1000');
+        const dFrom = document.getElementById('planDateFrom')?.value;
+        const dTo = document.getElementById('planDateTo')?.value;
+        const qSearch = document.getElementById('planSearchInput')?.value?.trim();
+        if (dFrom) params.set('date_from', dFrom);
+        if (dTo) params.set('date_to', dTo);
+        if (qSearch) params.set('search', qSearch);
+
+        const resp = await fetch(`/api/v1/plan_tracking/plans?${params.toString()}`);
         const data = await resp.json();
         cachedAccuracyPlans = data.plans || [];
+        renderAccuracyBucketCards();
         renderAccuracyKpisFromFiltered();
         renderTrackedPlansTable();
       } catch (err) {
@@ -3300,8 +3689,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const selected = getSelectedAccuracyBuckets();
       const filteredPlans = cachedAccuracyPlans.filter(p => selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()));
 
+      const countBadge = document.getElementById('trackedPlansCountBadge');
+      if (countBadge) {
+        countBadge.innerText = `${filteredPlans.length} / ${cachedAccuracyPlans.length} lệnh lịch sử`;
+      }
+
       if (!filteredPlans || filteredPlans.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="12" class="py-4 text-center text-slate-500">Không có kịch bản nào khớp bộ lọc / loại đầu tư đã chọn</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="py-4 text-center text-slate-500">No plans match the selected filters</td></tr>';
         return;
       }
 
@@ -3314,33 +3708,46 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
           let statusBadge = '';
           if (isWin) {
-            statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🎯 ĐOÁN ĐÚNG (TP)</span>';
+            statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">WIN (TP)</span>';
           } else if (isLoss) {
-            statusBadge = '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">❌ ĐOÁN SAI (SL)</span>';
+            statusBadge = '<span class="badge-pill bg-rose-950 text-rose-400 border border-rose-800">LOSS (SL)</span>';
           } else if (isExpired) {
-            statusBadge = '<span class="badge-pill bg-slate-800 text-slate-400 border border-slate-700">⌛ HẾT HẠN (EXPIRED)</span>';
+            statusBadge = '<span class="badge-pill bg-slate-800 text-slate-400 border border-slate-700">EXPIRED</span>';
           } else if (p.status === 'TP1_PARTIAL') {
-            statusBadge = '<span class="badge-pill bg-emerald-950/80 text-emerald-300 border border-emerald-700">🎯 CHỐT 1 PHẦN TP1 • GỒNG TP2</span>';
+            statusBadge = '<span class="badge-pill bg-emerald-950/80 text-emerald-300 border border-emerald-700">TP1 PARTIAL</span>';
           } else if (p.status === 'HIT_TP1_TRAILING') {
-            statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">🟢 CHỐT TRAILING (SAU TP1)</span>';
+            statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">TP1 TRAILING</span>';
           } else if (p.status === 'EARLY_EXIT_REVERSAL') {
-            statusBadge = '<span class="badge-pill bg-cyan-950 text-cyan-300 border border-cyan-700">🛡️ THOÁT SỚM (ĐẢO TREND)</span>';
+            statusBadge = '<span class="badge-pill bg-cyan-950 text-cyan-300 border border-cyan-700">EARLY EXIT</span>';
           } else if (p.status === 'CANCELLED_TREND_REVERSAL') {
-            statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">🚫 HỦY CHỜ (ĐẢO TREND)</span>';
+            statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">CANCELLED (REV)</span>';
           } else if (p.status === 'REPLACED_BY_BETTER_SETUP') {
-            statusBadge = '<span class="badge-pill bg-purple-950 text-purple-300 border border-purple-700">🔄 THAY THẾ (KÈO AN TOÀN HƠN)</span>';
+            statusBadge = '<span class="badge-pill bg-purple-950 text-purple-300 border border-purple-700">REPLACED</span>';
+          } else if (p.status === 'CLOSED_MANUAL' || p.status === 'CANCELLED_MANUAL') {
+            statusBadge = '<span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">CANCELLED</span>';
           } else if (isActive) {
-            statusBadge = '<span class="badge-pill bg-indigo-950 text-indigo-300 border border-indigo-700">⚡ ĐANG CHẠY (ACTIVE)</span>';
+            statusBadge = '<span class="badge-pill bg-indigo-950 text-indigo-300 border border-indigo-700">ACTIVE</span>';
           } else if (isWaiting) {
-            statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">⏳ ĐANG CHỜ ENTRY</span>';
+            statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">WAITING</span>';
           } else {
             statusBadge = `<span class="badge-pill bg-slate-800 text-slate-300">${p.status}</span>`;
           }
 
-          const pnlColor = p.realized_pnl_pct > 0 ? 'text-bullGreen font-bold' : (p.realized_pnl_pct < 0 ? 'text-bearRed font-bold' : 'text-slate-400');
-          const pnlSign = p.realized_pnl_pct > 0 ? '+' : '';
+          let actionBtn = '<span class="text-slate-600 text-[10px]">—</span>';
+          if (isActive || p.status === 'TP1_PARTIAL' || isWaiting) {
+            actionBtn = `<button onclick="event.stopPropagation(); manualClosePlan(${p.id}, '${p.plan_code}')" class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 hover:bg-rose-900 border border-rose-700/80 font-semibold text-[10px] transition shadow-sm">Cancel</button>`;
+          } else if (p.status === 'CLOSED_MANUAL' || p.status === 'CANCELLED_MANUAL') {
+            actionBtn = '<span class="text-slate-400 text-[10px]">Cancelled</span>';
+          }
+
+          const pnlPct = Number(p.realized_pnl_pct || 0);
+          const pnlUsd = Number(p.pnl_usd || 0);
+          const pnlColor = pnlPct > 0 || pnlUsd > 0 ? 'text-bullGreen font-bold' : (pnlPct < 0 || pnlUsd < 0 ? 'text-bearRed font-bold' : 'text-slate-400');
+          const pnlSign = pnlPct > 0 ? '+' : '';
+          const usdSign = pnlUsd > 0 ? '+' : (pnlUsd < 0 ? '-' : '');
+          const hasEntered = Boolean(p.entry_executed_price) || p.is_actual_position || pnlUsd !== 0 || isActive || p.status === 'TP1_PARTIAL';
           const createdDisplay = p.created_at
-            ? new Date(p.created_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
+            ? new Date(p.created_at).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
             : '--';
           const volUsd = Number(p.order_volume_usd || 0);
           const qtyVal = Number(p.order_quantity || 0);
@@ -3348,45 +3755,59 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const baseSym = (p.symbol || '').replace('$', '').split('/')[0];
           
           const bkt = (p.capital_bucket || 'STABLECOIN').toUpperCase();
-          let bucketBadge = '';
+          let bucketTag = 'STABLE';
+          let bucketCls = 'bg-teal-950/80 text-teal-300 border-teal-700/70';
           if (bkt === 'MEMECOIN' || bkt === 'MEME') {
-            bucketBadge = '<span class="badge-pill bg-pink-950/90 text-pink-300 border border-pink-700/80 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm"><span>🐶</span><span>MEME</span></span>';
+            bucketTag = 'MEME';
+            bucketCls = 'bg-pink-950/80 text-pink-300 border-pink-700/70';
           } else if (bkt === 'MARGIN') {
-            bucketBadge = '<span class="badge-pill bg-amber-950/90 text-amber-300 border border-amber-700/80 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm"><span>⚡</span><span>MARGIN</span></span>';
-          } else {
-            bucketBadge = '<span class="badge-pill bg-teal-950/90 text-teal-300 border border-teal-700/80 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm"><span>💵</span><span>STABLE</span></span>';
+            bucketTag = 'MARGIN';
+            bucketCls = 'bg-amber-950/80 text-amber-300 border-amber-700/70';
           }
           const bktTag = bkt === 'MEMECOIN' || bkt === 'MEME' ? '🐶' : (bkt === 'MARGIN' ? '⚡' : '💵');
 
+          const dirBadge = p.direction === 'BULLISH'
+            ? '<span class="px-1 py-0.5 rounded bg-emerald-950/80 text-bullGreen border border-emerald-800/60 text-[9px] font-bold">LONG</span>'
+            : '<span class="px-1 py-0.5 rounded bg-rose-950/80 text-bearRed border border-rose-800/60 text-[9px] font-bold">SHORT</span>';
+
+          const holdStr = (p.holding_duration_seconds || 0) > 0
+            ? (p.holding_duration_seconds >= 3600 ? `${Math.floor(p.holding_duration_seconds / 3600)}h ${Math.floor((p.holding_duration_seconds % 3600) / 60)}m` : `${Math.floor(p.holding_duration_seconds / 60)}m`)
+            : 'Pending';
+
           return `
             <tr onclick="showReasoningDetail(${JSON.stringify(p).replace(/"/g, '&quot;')})" class="hover:bg-indigo-950/40 cursor-pointer transition">
-              <td class="py-2.5 px-2.5 font-bold text-slate-200 flex items-center gap-1.5">
-                <i data-lucide="help-circle" class="w-3 h-3 text-slate-500 hover:text-amber-400"></i>
-                <span>${p.plan_code}</span>
-              </td>
-              <td class="py-2.5 px-2 font-semibold text-white">${p.symbol}</td>
-              <td class="py-2.5 px-2 text-center whitespace-nowrap">${bucketBadge}</td>
-              <td class="py-2.5 px-2">
-                <span class="${p.direction === 'BULLISH' ? 'text-bullGreen' : 'text-bearRed'} font-bold">${p.direction}</span>
-              </td>
-              <td class="py-2.5 px-2 text-entryBlue font-semibold">${formatCryptoPrice(p.entry_low)} - ${formatCryptoPrice(p.entry_high)}</td>
-              <td class="py-2.5 px-2 text-slate-300">
-                <span class="text-tpGreen">TP: ${formatCryptoPrice(p.take_profit_1)}</span> / <span class="text-slRed">SL: ${formatCryptoPrice(p.stop_loss)}</span>
-              </td>
-              <td class="py-2.5 px-2 text-right">
-                <div class="text-emerald-300 font-bold">${bktTag} $${volUsd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
-                <div class="text-[10px] text-slate-400 flex items-center justify-end gap-1">
-                  <span>${qtyStr} ${baseSym}</span>
-                  <span class="text-[9px] px-1 rounded bg-slate-800 text-slate-300">${bkt === 'MEMECOIN' || bkt === 'MEME' ? 'Meme' : (bkt === 'MARGIN' ? 'Margin' : 'Stable')}</span>
+              <td class="py-2 px-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-bold text-white">${p.symbol}</span>
+                  ${dirBadge}
+                  <span class="px-1 py-0.5 rounded border text-[9px] font-bold ${bucketCls}">${bucketTag}</span>
+                  <span class="text-[9px] text-slate-400">${p.execution_strategy || 'SWING'}</span>
                 </div>
+                <div class="text-[10px] text-slate-500 mt-0.5">${p.plan_code}</div>
               </td>
-              <td class="py-2.5 px-2">
-                <span class="${p.is_expired ? 'text-rose-400' : 'text-amber-300'} font-medium">${p.time_to_expire_display}</span>
+              <td class="py-2 px-2 whitespace-nowrap">
+                <div class="text-entryBlue font-semibold">${formatCryptoPrice(p.entry_low)} - ${formatCryptoPrice(p.entry_high)}</div>
+                ${p.current_price ? `<div class="text-[10px] text-amber-300 mt-0.5">Now: <span class="font-bold">$${formatCryptoPrice(p.current_price)}</span></div>` : ''}
               </td>
-              <td class="py-2.5 px-2 text-slate-400">${createdDisplay}</td>
-              <td class="py-2.5 px-2 text-slate-300">${p.holding_duration_display}</td>
-              <td class="py-2.5 px-2 text-right ${pnlColor}">${pnlSign}${p.realized_pnl_pct}%</td>
-              <td class="py-2.5 px-2 text-center">${statusBadge}</td>
+              <td class="py-2 px-2 whitespace-nowrap text-tpGreen font-semibold">
+                <div>$${formatCryptoPrice(p.take_profit_1)}</div>
+                ${p.take_profit_2 ? `<div class="text-[10px] text-emerald-400/70 font-normal">TP2: $${formatCryptoPrice(p.take_profit_2)}</div>` : ''}
+              </td>
+              <td class="py-2 px-2 whitespace-nowrap text-slRed font-semibold">$${formatCryptoPrice(p.stop_loss)}</td>
+              <td class="py-2 px-2 text-right whitespace-nowrap">
+                <div class="text-emerald-300 font-bold">${bktTag} $${volUsd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>
+                <div class="text-[10px] text-slate-400">${qtyStr} ${baseSym}</div>
+              </td>
+              <td class="py-2 px-2 whitespace-nowrap">
+                <div class="text-slate-300">${createdDisplay}</div>
+                <div class="text-[10px] text-slate-400">Hold: <span class="text-slate-200">${holdStr}</span></div>
+              </td>
+              <td class="py-2 px-2 text-right whitespace-nowrap ${pnlColor}">
+                <div>${pnlSign}${pnlPct.toFixed(2)}%</div>
+                ${hasEntered ? `<div class="text-[10px] font-semibold">${usdSign}$${Math.abs(pnlUsd).toFixed(2)}</div>` : ''}
+              </td>
+              <td class="py-2 px-2 text-center whitespace-nowrap">${statusBadge}</td>
+              <td class="py-2 px-2 text-center whitespace-nowrap">${actionBtn}</td>
             </tr>
           `;
         }).join('');
@@ -3457,31 +3878,100 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }
       }
 
-      // PnL
+      // PnL (% + USDT)
       const pnlVal = Number(p.realized_pnl_pct || 0);
+      const pnlUsdVal = Number(p.pnl_usd || 0);
+      const pnlUsdSign = pnlUsdVal > 0 ? '+' : (pnlUsdVal < 0 ? '-' : '');
+      const pnlUsdTag = (p.entry_executed_price || p.is_actual_position || pnlUsdVal !== 0)
+        ? ` (${pnlUsdSign}$${Math.abs(pnlUsdVal).toFixed(2)} USDT)`
+        : '';
       const pnlEl = document.getElementById('reasoningPlanPnL');
       if (pnlEl) {
-        if (pnlVal > 0) {
+        if (pnlVal > 0 || pnlUsdVal > 0) {
           pnlEl.className = 'text-base font-bold font-mono text-bullGreen';
-          pnlEl.innerText = `+${pnlVal.toFixed(2)}%`;
-        } else if (pnlVal < 0) {
+          pnlEl.innerText = `+${pnlVal.toFixed(2)}%${pnlUsdTag}`;
+        } else if (pnlVal < 0 || pnlUsdVal < 0) {
           pnlEl.className = 'text-base font-bold font-mono text-bearRed';
-          pnlEl.innerText = `${pnlVal.toFixed(2)}%`;
+          pnlEl.innerText = `${pnlVal.toFixed(2)}%${pnlUsdTag}`;
         } else {
           pnlEl.className = 'text-base font-bold font-mono text-slate-400';
-          pnlEl.innerText = '0.00%';
+          pnlEl.innerText = `0.00%${pnlUsdTag}`;
         }
       }
 
-      // 2. Execution Parameters: Entry
+      // 2. Execution Parameters: Entry & Exit
+      const baseSym = (p.symbol || '').replace('$', '').split('/')[0];
+      const fmtQty = (q) => {
+        const n = Number(q || 0);
+        if (n >= 1000) return Math.round(n).toLocaleString();
+        if (n >= 1) return n.toFixed(2);
+        return n.toFixed(6);
+      };
       const entryExecEl = document.getElementById('reasoningEntryExecuted');
+      const entryQtyNum = Number(p.entry_quantity > 0 ? p.entry_quantity : (p.order_quantity || 0));
+      const entryValNum = Number(p.entry_value_usd > 0 ? p.entry_value_usd : (p.entry_executed_price ? Number(p.entry_executed_price) * entryQtyNum : 0));
       if (entryExecEl) {
         if (p.entry_executed_price && Number(p.entry_executed_price) > 0) {
-          entryExecEl.innerHTML = `<span class="text-emerald-400 font-bold">$${formatCryptoPrice(p.entry_executed_price)}</span> <span class="text-[10px] text-emerald-400/80 font-normal">(Đã khớp)</span>`;
+          entryExecEl.innerHTML = `<span class="text-emerald-400 font-bold">$${formatCryptoPrice(p.entry_executed_price)}</span> <span class="text-[10px] text-slate-300 font-normal">(${fmtQty(entryQtyNum)} ${baseSym} ≈ $${entryValNum.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})})</span>`;
         } else {
           const initP = Number(p.initial_price || 0);
           entryExecEl.innerHTML = `<span class="text-amber-300 font-medium">$${formatCryptoPrice(initP)}</span> <span class="text-[10px] text-amber-400/70 font-normal">(Giá tham chiếu)</span>`;
         }
+      }
+
+      const exitExecEl = document.getElementById('reasoningExitExecuted');
+      const exitQtyNum = Number(p.exit_quantity || 0);
+      const exitValNum = Number(p.exit_value_usd || 0);
+      if (exitExecEl) {
+        if (p.exit_executed_price && Number(p.exit_executed_price) > 0) {
+          const exitCls = pnlVal >= 0 ? 'text-emerald-400' : 'text-rose-400';
+          const qtyValStr = exitQtyNum > 0 ? ` (${fmtQty(exitQtyNum)} ${baseSym} ≈ $${exitValNum.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})})` : '';
+          exitExecEl.innerHTML = `<span class="${exitCls} font-bold">$${formatCryptoPrice(p.exit_executed_price)}</span><span class="text-[10px] text-slate-300 font-normal">${qtyValStr}</span>`;
+        } else if (p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL') {
+          exitExecEl.innerHTML = `<span class="text-indigo-300 font-medium">Đang giữ lệnh</span> <span class="text-[10px] text-slate-400 font-normal">(Chưa thoát hết)</span>`;
+        } else {
+          exitExecEl.innerHTML = `<span class="text-slate-500 font-normal">Chưa vào lệnh</span>`;
+        }
+      }
+
+      // Render detailed Execution Legs (Entry + all TP / Exit legs with coin price, qty, coin value & timestamp)
+      const legsListEl = document.getElementById('reasoningExecutionLegsList');
+      const fmtLegTs = (iso) => iso ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '--';
+      if (legsListEl) {
+        const legRows = [];
+        if ((p.entry_executed_price && Number(p.entry_executed_price) > 0) || p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL') {
+          const dispEntryP = p.entry_executed_price || p.initial_price || ((Number(p.entry_low || 0) + Number(p.entry_high || 0)) / 2);
+          const dispEntryVal = entryValNum > 0 ? entryValNum : Number(p.order_volume_usd || 0);
+          legRows.push(`
+            <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-sky-950/30 border border-sky-800/40">
+              <span class="text-sky-300 font-bold">🟢 VÀO LỆNH (${fmtLegTs(p.activated_at || p.created_at)})</span>
+              <span class="text-slate-200">Giá coin: <b class="text-white">$${formatCryptoPrice(dispEntryP)}</b></span>
+              <span class="text-slate-300">Số coin: <b class="text-cyan-300">${fmtQty(entryQtyNum)} ${baseSym}</b></span>
+              <span class="text-slate-300">Giá trị: <b class="text-emerald-300">$${dispEntryVal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b></span>
+            </div>
+          `);
+        }
+        if (Array.isArray(p.exit_legs) && p.exit_legs.length > 0) {
+          p.exit_legs.forEach((leg, idx) => {
+            const rsn = String(leg.reason || 'EXIT');
+            const isWinLeg = rsn.includes('TP') || pnlVal >= 0;
+            const boxCls = isWinLeg ? 'bg-emerald-950/30 border-emerald-800/40' : 'bg-rose-950/30 border-rose-800/40';
+            const lblCls = isWinLeg ? 'text-emerald-300' : 'text-rose-300';
+            const icon = rsn.includes('TP') ? '🎯' : (rsn.includes('SL') ? '❌' : '✂️');
+            const legTime = fmtLegTs(leg.executed_at || p.closed_at);
+            legRows.push(`
+              <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded border ${boxCls}">
+                <span class="${lblCls} font-bold">${icon} ${rsn} (${legTime})</span>
+                <span class="text-slate-200">Giá coin: <b class="text-white">$${formatCryptoPrice(leg.price)}</b></span>
+                <span class="text-slate-300">Số coin: <b class="text-cyan-300">${fmtQty(leg.quantity)} ${baseSym}</b></span>
+                <span class="text-slate-300">Giá trị: <b class="${lblCls}">$${Number(leg.value_usd || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b></span>
+              </div>
+            `);
+          });
+        }
+        legsListEl.innerHTML = legRows.length > 0
+          ? legRows.join('')
+          : '<div class="text-slate-500 italic">Kịch bản chưa khớp lệnh thực tế (đang chờ Entry hoặc đã hết hạn trước khi vào).</div>';
       }
 
       const entryRangeEl = document.getElementById('reasoningEntryRange');
@@ -3502,21 +3992,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         initPriceEl.innerText = p.initial_price ? `$${formatCryptoPrice(p.initial_price)}` : '--';
       }
 
-      // 3. Execution Parameters: Quantity & USD Margin
-      const baseSym = (p.symbol || '').replace('$', '').split('/')[0];
-      const qtyVal = Number(p.order_quantity || 0);
+      // 3. Execution Parameters: Coin Quantity & Coin Value
+      const qtyVal = entryQtyNum > 0 ? entryQtyNum : Number(p.order_quantity || 0);
       const qtyEl = document.getElementById('reasoningQuantity');
       if (qtyEl) {
         if (qtyVal > 0) {
-          const qtyStr = qtyVal >= 1000 ? Math.round(qtyVal).toLocaleString() : (qtyVal >= 1 ? qtyVal.toFixed(2) : qtyVal.toFixed(6));
-          qtyEl.innerText = `${qtyStr} ${baseSym}`;
+          qtyEl.innerText = `${fmtQty(qtyVal)} ${baseSym}`;
         } else {
           const volUsdCalc = Number(p.order_volume_usd || (bkt === 'MEMECOIN' || bkt === 'MEME' ? 30.0 : (bkt === 'MARGIN' ? 50.0 : 65.0)));
           const refP = Number(p.entry_executed_price || p.initial_price || p.entry_high || 1.0);
           if (refP > 0) {
             const estQty = volUsdCalc / refP;
-            const estStr = estQty >= 1000 ? Math.round(estQty).toLocaleString() : (estQty >= 1 ? estQty.toFixed(2) : estQty.toFixed(6));
-            qtyEl.innerText = `${estStr} ${baseSym} (Ước tính)`;
+            qtyEl.innerText = `${fmtQty(estQty)} ${baseSym} (Ước tính)`;
           } else {
             qtyEl.innerText = 'Đang phân bổ';
           }
@@ -3525,8 +4012,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const volEl = document.getElementById('reasoningVolumeUsd');
       if (volEl) {
-        const volUsd = Number(p.order_volume_usd || (bkt === 'MEMECOIN' || bkt === 'MEME' ? 30.0 : (bkt === 'MARGIN' ? 50.0 : 65.0)));
-        volEl.innerText = `$${volUsd.toFixed(2)} USD`;
+        const coinVal = entryValNum > 0 ? entryValNum : Number(p.order_volume_usd || (bkt === 'MEMECOIN' || bkt === 'MEME' ? 30.0 : (bkt === 'MARGIN' ? 50.0 : 65.0)));
+        volEl.innerText = `$${coinVal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} USD`;
       }
 
       const allocEl = document.getElementById('reasoningAllocationPct');
@@ -3611,12 +4098,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const closedEl = document.getElementById('reasoningClosedAt');
       if (closedEl) {
-        if (p.closed_at) {
-          closedEl.innerText = new Date(p.closed_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
-        } else if (p.activated_at) {
-          closedEl.innerText = 'Đang chạy (Kích hoạt ' + new Date(p.activated_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ')';
+        const actStr = p.activated_at ? new Date(p.activated_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : null;
+        const clsStr = p.closed_at ? new Date(p.closed_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : null;
+        if (actStr && clsStr) {
+          closedEl.innerText = `Vào ${actStr} • Đóng ${clsStr}`;
+        } else if (clsStr) {
+          closedEl.innerText = `Đóng ${clsStr}`;
+        } else if (actStr) {
+          closedEl.innerText = `Đang chạy (Vào ${actStr})`;
         } else {
-          closedEl.innerText = 'Chưa đóng lệnh';
+          closedEl.innerText = 'Chưa vào / đóng lệnh';
         }
       }
 
@@ -4212,19 +4703,199 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     // WATCHLIST & REAL-TIME MEME COIN LOGIC (OKX, DEXSCREENER, BINANCE)
     let isFetchingWatchlist = false;
+    let cachedWatchlistItems = [];
+
+    // Danh sách coin phổ biến rút gọn tinh gọn (Top 3 coin chủ đạo)
+    const MAINSTREAM_SYMBOLS = [
+      { symbol: 'BTC/USDT', name: 'BTC / USDT' },
+      { symbol: 'ETH/USDT', name: 'ETH / USDT' },
+      { symbol: 'SOL/USDT', name: 'SOL / USDT' }
+    ];
+
+    function normalizeSymbolForComparison(s) {
+      if (!s) return '';
+      return s.toUpperCase().replace('$', '').replace('/USDT', '').replace('-USDT', '').replace('/USD', '').trim();
+    }
+
+    function isSymbolInWatchlist(sym) {
+      if (!cachedWatchlistItems || cachedWatchlistItems.length === 0) return false;
+      const cleanTarget = normalizeSymbolForComparison(sym);
+      return cachedWatchlistItems.some(it => normalizeSymbolForComparison(it.symbol) === cleanTarget);
+    }
+
+    function syncWatchlistWithChart(items) {
+      cachedWatchlistItems = items || [];
+
+      // 1. Re-render <select id="symbolSelect"> với danh sách rút gọn tinh gọn
+      const sel = document.getElementById('symbolSelect');
+      if (sel) {
+        let html = '';
+        if (cachedWatchlistItems.length > 0) {
+          html += `<optgroup label="⭐ THEO DÕI (WATCHLIST)">`;
+          cachedWatchlistItems.forEach(it => {
+            const chartSym = it.symbol.startsWith('$') ? `${it.symbol.substring(1)}/USDT` : (it.symbol.includes('/') ? it.symbol : `${it.symbol}/USDT`);
+            // Format symbol ngắn gọn, nếu là Pump/CA dài thì rút gọn hiển thị
+            let displaySym = it.symbol;
+            if (displaySym.length > 14) {
+              displaySym = `${displaySym.substring(0, 6)}...${displaySym.substring(displaySym.length - 4)}`;
+            }
+            const px = it.price_usd != null && Number(it.price_usd) > 0 ? ` • $${formatCryptoPrice(it.price_usd)}` : '';
+            html += `<option value="${chartSym}">${displaySym}${px}</option>`;
+          });
+          html += `</optgroup>`;
+        }
+
+        html += `<optgroup label="🏛️ COIN PHỔ BIẾN">`;
+        MAINSTREAM_SYMBOLS.forEach(m => {
+          const inWl = cachedWatchlistItems.some(it => normalizeSymbolForComparison(it.symbol) === normalizeSymbolForComparison(m.symbol));
+          if (!inWl) {
+            html += `<option value="${m.symbol}">${m.name}</option>`;
+          }
+        });
+        html += `</optgroup>`;
+
+        sel.innerHTML = html;
+        syncSymbolSelectValue(currentSymbol);
+      }
+
+      // 2. Re-render Quick Watchlist Chips above chart
+      renderChartWatchlistChips();
+
+      // 3. Update Toggle Button for currentSymbol
+      updateWatchlistToggleButton();
+    }
+
+    function syncSymbolSelectValue(sym) {
+      const sel = document.getElementById('symbolSelect');
+      if (!sel) return;
+      let found = false;
+      const targetNorm = normalizeSymbolForComparison(sym);
+      for (let i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === sym || normalizeSymbolForComparison(sel.options[i].value) === targetNorm) {
+          sel.selectedIndex = i;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        const opt = document.createElement('option');
+        opt.value = sym;
+        opt.innerText = `🔍 ${sym}`;
+        sel.appendChild(opt);
+        sel.value = sym;
+      }
+    }
+
+    function renderChartWatchlistChips() {
+      const container = document.getElementById('chartWatchlistChips');
+      if (!container) return;
+
+      if (!cachedWatchlistItems || cachedWatchlistItems.length === 0) {
+        container.innerHTML = `
+          <div class="text-slate-500 text-[11px] flex items-center gap-2 py-0.5">
+            <span>Chưa có coin trong Watchlist.</span>
+            <button onclick="toggleWatchlistForCurrentCoin()" class="text-indigo-400 hover:text-indigo-300 underline font-medium">+ Thêm ${currentSymbol}</button>
+          </div>
+        `;
+        return;
+      }
+
+      const currentNorm = normalizeSymbolForComparison(currentSymbol);
+
+      container.innerHTML = cachedWatchlistItems.map(it => {
+        const chartSym = it.symbol.startsWith('$') ? `${it.symbol.substring(1)}/USDT` : (it.symbol.includes('/') ? it.symbol : `${it.symbol}/USDT`);
+        const isActive = currentNorm === normalizeSymbolForComparison(it.symbol);
+        const isMeme = it.symbol.startsWith('$') || it.network === 'SOLANA' || (it.source_exchange && it.source_exchange.includes('DEX')) || it.symbol.includes('PEPE') || it.symbol.includes('DOGE');
+
+        const rawShort = it.symbol.replace('$', '').split('/')[0];
+        const displayShort = rawShort.length > 9 ? `${rawShort.substring(0, 4)}...${rawShort.substring(rawShort.length - 3)}` : rawShort;
+
+        const px = it.price_usd != null && Number(it.price_usd) > 0 ? `$${formatCryptoPrice(it.price_usd)}` : '--';
+        const isPos = Number(it.change_24h_pct || 0) >= 0;
+        const chgColor = isPos ? 'text-bullGreen' : 'text-bearRed';
+        const chgSign = isPos ? '+' : '';
+        const chgStr = it.change_24h_pct != null ? `${chgSign}${Number(it.change_24h_pct).toFixed(1)}%` : '';
+
+        return `
+          <button onclick="changeSymbol('${chartSym}')" 
+                  class="px-2 py-0.5 rounded text-[11px] font-mono flex items-center gap-1.5 transition whitespace-nowrap shrink-0 border ${isActive ? 'bg-indigo-950 text-white font-bold border-indigo-500 shadow-sm shadow-indigo-500/20 ring-1 ring-indigo-400' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700/80 hover:border-slate-600'}"
+                  title="${it.token_name || it.symbol} (${chartSym}) - Bấm để mở biểu đồ nến">
+            <span class="${isMeme ? 'text-amber-300' : 'text-slate-200'} font-semibold">${isMeme ? '🐶' : '🪙'} ${displayShort}</span>
+            <span class="text-slate-200 font-bold">${px}</span>
+            ${chgStr ? `<span class="${chgColor} text-[10px] font-semibold">${chgStr}</span>` : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function updateWatchlistToggleButton() {
+      const btn = document.getElementById('btnWatchlistToggle');
+      const txt = document.getElementById('btnWatchlistToggleText');
+      if (!btn || !txt) return;
+
+      const isInWatchlist = isSymbolInWatchlist(currentSymbol);
+      if (isInWatchlist) {
+        btn.className = 'px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold flex items-center gap-1 text-[11px] shadow transition hover:bg-amber-400';
+        btn.title = `⭐ ${currentSymbol} đang trong Watchlist (Bấm để xóa)`;
+        txt.innerHTML = `<span>⭐ Đã Lưu</span>`;
+      } else {
+        btn.className = 'px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-semibold flex items-center gap-1 text-[11px] shadow transition';
+        btn.title = `Thêm ${currentSymbol} vào Watchlist theo dõi`;
+        txt.innerHTML = `<span>☆ +Watchlist</span>`;
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function toggleWatchlistForCurrentCoin() {
+      const isIn = isSymbolInWatchlist(currentSymbol);
+      if (isIn) {
+        if (!confirm(`Xác nhận xóa ${currentSymbol} khỏi danh sách theo dõi?`)) return;
+        try {
+          const resp = await fetch(`/api/v1/watchlist/${encodeURIComponent(currentSymbol)}`, {
+            method: 'DELETE'
+          });
+          const res = await resp.json();
+          alert(res.message || `Đã xóa ${currentSymbol} khỏi Watchlist!`);
+          await loadWatchlistData();
+        } catch (err) {
+          alert('Lỗi: ' + err.message);
+        }
+      } else {
+        try {
+          const resp = await fetch('/api/v1/watchlist/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: currentSymbol })
+          });
+          const res = await resp.json();
+          alert(res.message || `⭐ Đã thêm thành công ${currentSymbol} vào Watchlist!`);
+          await loadWatchlistData();
+        } catch (err) {
+          alert('Lỗi khi thêm vào Watchlist: ' + err.message);
+        }
+      }
+    }
+
     async function loadWatchlistData() {
       if (isFetchingWatchlist) return;
       isFetchingWatchlist = true;
       try {
         const resp = await fetch('/api/v1/watchlist');
         const data = await resp.json();
+        const items = data.items || [];
+        cachedWatchlistItems = items;
+
+        // Bi-directional sync with Chart & Selector
+        syncWatchlistWithChart(items);
+
         const tbody = document.getElementById('watchlistTableBody');
-        if (!data.items || data.items.length === 0) {
+        if (!tbody) return;
+        if (!items || items.length === 0) {
           tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-slate-500">Chưa có coin hoặc meme token nào trong danh sách theo dõi</td></tr>';
           return;
         }
 
-        tbody.innerHTML = data.items.map(item => {
+        tbody.innerHTML = items.map(item => {
           const isPos = item.change_24h_pct >= 0;
           const changeSign = isPos ? '+' : '';
           const changeColor = isPos ? 'text-bullGreen' : 'text-bearRed';
@@ -4235,14 +4906,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               `<span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">${item.source_exchange || 'BINANCE'}</span>`);
 
           const caDisplay = item.contract_address ?
-            `<div class="flex items-center space-x-1"><span class="text-indigo-400 font-mono text-[10px]">${item.contract_address.substring(0, 6)}...${item.contract_address.substring(item.contract_address.length - 4)}</span><button onclick="navigator.clipboard.writeText('${item.contract_address}'); alert('Đã sao chép CA: ${item.contract_address}');" class="text-slate-400 hover:text-white" title="Sao chép CA">📋</button></div>` :
+            `<div class="flex items-center space-x-1"><span class="text-indigo-400 font-mono text-[10px]">${item.contract_address.substring(0, 6)}...${item.contract_address.substring(item.contract_address.length - 4)}</span><button onclick="event.stopPropagation(); navigator.clipboard.writeText('${item.contract_address}'); alert('Đã sao chép CA: ${item.contract_address}');" class="text-slate-400 hover:text-white" title="Sao chép CA">📋</button></div>` :
             '<span class="text-slate-500 text-[10px] italic">CEX Token</span>';
 
           const formattedPrice = item.price_usd >= 1 ? `$${item.price_usd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})}` :
             (item.price_usd >= 0.0001 ? `$${item.price_usd.toFixed(6)}` : `$${item.price_usd.toFixed(9)}`);
 
           return `
-            <tr class="hover:bg-slate-800/40 transition">
+            <tr onclick="openChartForWatchlist('${item.symbol}')" class="hover:bg-slate-800/40 cursor-pointer transition">
               <td class="py-2.5 px-3">
                 <div class="font-bold text-white text-xs">${item.symbol}</div>
                 <div class="text-[10px] text-slate-400">${item.token_name || ''}</div>
@@ -4258,8 +4929,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <td class="py-2.5 px-2 text-right font-mono text-slate-300 text-[10px]">${item.volume_24h_usd ? '$' + (item.volume_24h_usd / 1000).toFixed(0) + 'K' : '--'}</td>
               <td class="py-2.5 px-2.5 text-center">
                 <div class="flex items-center justify-center space-x-1">
-                  <button onclick="openChartForWatchlist('${item.symbol}')" class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700 hover:bg-indigo-900 text-[10px] font-medium" title="Xem biểu đồ nến">📈 Chart</button>
-                  <button onclick="removeWatchlistItem('${item.symbol}')" class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 hover:bg-rose-900 text-[10px]" title="Xóa khỏi theo dõi">🗑️</button>
+                  <button onclick="event.stopPropagation(); openChartForWatchlist('${item.symbol}')" class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700 hover:bg-indigo-900 text-[10px] font-medium" title="Xem biểu đồ nến">📈 Chart</button>
+                  <button onclick="event.stopPropagation(); removeWatchlistItem('${item.symbol}')" class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 hover:bg-rose-900 text-[10px]" title="Xóa khỏi theo dõi">🗑️</button>
                 </div>
               </td>
             </tr>
@@ -4333,7 +5004,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         });
         const res = await resp.json();
         alert(res.message || 'Đã thêm vào danh sách theo dõi!');
-        loadWatchlistData();
+        await loadWatchlistData();
       } catch (err) {
         alert('Lỗi: ' + err.message);
       }
@@ -4347,20 +5018,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         });
         const res = await resp.json();
         alert(res.message || 'Đã xóa thành công!');
-        loadWatchlistData();
+        await loadWatchlistData();
       } catch (err) {
         alert('Lỗi: ' + err.message);
       }
     }
 
     function openChartForWatchlist(symbol) {
-      const cleanSym = symbol.startsWith('$') ? `${symbol.substring(1)}/USDT` : symbol;
+      const cleanSym = symbol.startsWith('$') ? `${symbol.substring(1)}/USDT` : (symbol.includes('/') ? symbol : `${symbol}/USDT`);
       changeSymbol(cleanSym);
       switchMainTab('TERMINAL');
     }
 
     function changeSymbol(newSym) {
       currentSymbol = newSym;
+      shouldFitChartContent = true;
+      syncSymbolSelectValue(newSym);
+      renderChartWatchlistChips();
+      updateWatchlistToggleButton();
       clearPlanOverlay();
       loadMarketData();
       loadOrderbook();
@@ -4372,6 +5047,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     function changeTimeframe(tf) {
       currentTimeframe = tf;
+      shouldFitChartContent = true;
       document.querySelectorAll('.tf-btn').forEach(btn => {
         if (btn.innerText.toLowerCase() === tf.toLowerCase()) {
           btn.className = 'tf-btn px-2 py-1 rounded bg-indigo-600 font-bold text-white';
@@ -4951,9 +5627,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 </html>
 """
 
+@router.get("/favicon.svg", include_in_schema=False)
+@router.get("/logo.svg", include_in_schema=False)
+async def get_brand_logo_svg():
+    """Serve the Trading-Warning Pro AI SVG brand logo & favicon."""
+    return Response(content=BRAND_LOGO_SVG, media_type="image/svg+xml")
+
+
 @router.get("/dashboard", response_class=HTMLResponse)
-async def get_dashboard():
-    """Serve the complete Interactive Web Dashboard."""
+@router.get("/dashboard/{tab_slug}", response_class=HTMLResponse)
+async def get_dashboard(tab_slug: str = "terminal"):
+    """Serve the complete Interactive Web Dashboard for both /dashboard and /dashboard/{tab_slug}."""
     return HTMLResponse(content=DASHBOARD_HTML)
 
 @router.get("/", response_class=RedirectResponse)
