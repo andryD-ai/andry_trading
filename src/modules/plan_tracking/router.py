@@ -40,13 +40,28 @@ class PriceEvaluationRequest(BaseModel):
 async def get_tracked_plans(
     symbol: Optional[str] = Query(None, description="Filter by symbol, e.g. BTC/USDT"),
     status: Optional[str] = Query("ALL", description="Filter: ALL, ACTIVE, WIN, LOSS, EXPIRED, WAITING_ENTRY"),
-    limit: int = Query(50, ge=1, le=100),
+    date_from: Optional[str] = Query(None, description="Start date YYYY-MM-DD (UTC+7)"),
+    date_to: Optional[str] = Query(None, description="End date YYYY-MM-DD (UTC+7)"),
+    search: Optional[str] = Query(None, description="Search keyword for symbol, plan_code, or model/strategy"),
+    limit: int = Query(1000, ge=0, le=5000, description="Max plans to return (0 = all)"),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """Get list of tracked plans with execution status, PnL, expiration countdown, and holding duration."""
     service = PlanTrackingService(session=db)
-    plans = await service.get_all_plans(symbol=symbol, status_filter=status, limit=limit)
-    return {"plans": plans, "total": len(plans)}
+    plans = await service.get_all_plans(
+        symbol=symbol,
+        status_filter=status,
+        limit=limit,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    )
+    return {
+        "plans": plans,
+        "total": len(plans),
+        "date_from": date_from,
+        "date_to": date_to,
+    }
 
 
 @router.get("/accuracy_report")
@@ -111,3 +126,29 @@ async def evaluate_plans_endpoint(
         "updated_plans_count": len(updated),
         "updated_plan_codes": [p.plan_code for p in updated],
     }
+
+
+class ManualClosePlanRequest(BaseModel):
+    plan_id: int = Field(..., description="ID của kế hoạch cần cắt lệnh")
+    exit_price: Optional[float] = Field(None, description="Giá thoát lệnh tùy chọn (mặc định lấy giá thị trường)")
+    reason: Optional[str] = Field("MANUAL_CLOSE", description="Lý do cắt lệnh")
+
+
+@router.post("/close_plan")
+async def manual_close_plan_endpoint(
+    payload: ManualClosePlanRequest,
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Manually close an active plan position or cancel a pending plan order directly."""
+    service = PlanTrackingService(session=db)
+    try:
+        res = await service.manual_close_plan(
+            plan_id=payload.plan_id,
+            exit_price=payload.exit_price,
+            reason=payload.reason or "MANUAL_CLOSE",
+        )
+        return res
+    except ValueError as val_err:
+        raise HTTPException(status_code=404, detail=str(val_err))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi cắt lệnh: {exc}")

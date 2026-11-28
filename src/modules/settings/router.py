@@ -64,3 +64,80 @@ async def reset_defaults(
         "message": "Đã khôi phục toàn bộ tham số về giá trị mặc định ban đầu",
         "details": res,
     }
+
+
+class SetPreferenceRequest(BaseModel):
+    key: str = Field(..., description="Khóa tùy chọn giao diện, e.g. ACCURACY_FILTER_BUCKETS")
+    value: str = Field(..., description="Giá trị tùy chọn (dạng chuỗi/JSON)")
+
+
+@router.post("/preference")
+async def set_user_ui_preference(
+    req: SetPreferenceRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Save persistent user UI preference (e.g. selected accuracy investment buckets) to DB."""
+    # Allow safe persistence for preferences without requiring full admin privilege
+    allowed_pref_keys = {
+        "ACCURACY_FILTER_BUCKETS",
+        "CHART_HEIGHT_MODE",
+        "DEFAULT_TIMEFRAME",
+    }
+    if req.key not in allowed_pref_keys and not req.key.startswith("PREF_"):
+        raise HTTPException(status_code=400, detail=f"Khóa tùy chọn '{req.key}' không hợp lệ")
+
+    await TradeSettingsService.set_setting(db, key=req.key, value=req.value)
+
+    cancelled_waiting_count = 0
+    if req.key == "ACCURACY_FILTER_BUCKETS":
+        from datetime import datetime, timezone
+        from decimal import Decimal
+        from sqlalchemy import select
+        from src.database.models import TrackedTradingPlan
+        from src.modules.execution.paper_simulator import resolve_capital_bucket, is_bucket_trading_enabled
+
+        trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        waiting_plans = (
+            await db.execute(
+                select(TrackedTradingPlan).where(TrackedTradingPlan.status == "WAITING_ENTRY")
+            )
+        ).scalars().all()
+        now_utc = datetime.now(timezone.utc)
+        for wp in waiting_plans:
+            bkt = resolve_capital_bucket(
+                symbol=wp.symbol,
+                asset_class=wp.asset_class,
+                execution_strategy=wp.execution_strategy,
+                direction=wp.direction,
+                trading_mode=trading_mode,
+            )
+            if not is_bucket_trading_enabled(bkt, req.value):
+                wp.status = "CANCELLED_MANUAL"
+                wp.prediction_result = "MANUAL_CANCELLED_PRE_ENTRY"
+                wp.closed_at = now_utc
+                wp.realized_pnl_pct = Decimal("0.0")
+                wp.holding_duration_seconds = 0
+                cancelled_waiting_count += 1
+        if cancelled_waiting_count > 0:
+            await db.commit()
+
+    return {
+        "status": "success",
+        "key": req.key,
+        "value": req.value,
+        "cancelled_waiting_count": cancelled_waiting_count,
+        "message": f"Đã lưu tùy chọn {req.key} vào cơ sở dữ liệu thành công!",
+    }
+
+
+@router.get("/preference/{key}")
+async def get_user_ui_preference(
+    key: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Get persistent user UI preference from DB."""
+    val = await TradeSettingsService.get_setting(db, key=key)
+    return {
+        "key": key,
+        "value": val,
+    }

@@ -51,6 +51,16 @@ def resolve_capital_bucket(
     return "STABLECOIN"
 
 
+def is_bucket_trading_enabled(bucket: str, raw_pref: Optional[str] = None) -> bool:
+    """Return True if the given capital bucket is enabled on the dashboard (ACCURACY_FILTER_BUCKETS)."""
+    from src.modules.settings.service import TradeSettingsService
+
+    if raw_pref is None:
+        raw_pref = TradeSettingsService.get_cached_str("ACCURACY_FILTER_BUCKETS", "MEMECOIN,STABLECOIN,MARGIN")
+    enabled = {b.strip().upper() for b in str(raw_pref).split(",") if b.strip()}
+    return bucket.upper() in enabled
+
+
 class PaperTradingSimulator:
     """Virtual exchange execution and NAV portfolio tracking engine."""
 
@@ -97,9 +107,10 @@ class PaperTradingSimulator:
         self,
         plan: TrackedTradingPlan,
         current_price: float,
+        portfolio_name: str = "DEFAULT_PAPER",
     ) -> Optional[PaperPosition]:
         """Simulate market entry fill with fee and slippage when a plan triggers entry."""
-        portfolio = await self.get_or_create_portfolio()
+        portfolio = await self.get_or_create_portfolio(portfolio_name)
 
         # Check if an open position for this plan already exists
         stmt_existing = select(PaperPosition).where(
@@ -132,6 +143,10 @@ class PaperTradingSimulator:
             trading_mode=trading_mode,
         )
         is_meme = bucket == "MEMECOIN"
+
+        if not is_bucket_trading_enabled(bucket):
+            logger.info("paper_entry_skipped_bucket_disabled_on_dashboard", symbol=plan.symbol, bucket=bucket)
+            return None
 
         if is_meme and trading_mode == "MARGIN_1X":
             logger.info("paper_entry_skipped_meme_not_supported_in_margin_only", symbol=plan.symbol)
@@ -897,10 +912,18 @@ class PaperTradingSimulator:
         portfolio.loss_trades = 0
         portfolio.total_trades = 0
 
-        # Clear all historical and open positions for a clean portfolio & bucket reset
-        from sqlalchemy import delete
+        # Preserve all historical positions (never delete trading history); mark OPEN ones as CLOSED_RESET
+        from sqlalchemy import update
         await self.session.execute(
-            delete(PaperPosition).where(PaperPosition.portfolio_id == portfolio.id)
+            update(PaperPosition)
+            .where(
+                PaperPosition.portfolio_id == portfolio.id,
+                PaperPosition.status == "OPEN",
+            )
+            .values(
+                status="CLOSED_RESET",
+                closed_at=datetime.now(timezone.utc),
+            )
         )
 
         await self.session.commit()

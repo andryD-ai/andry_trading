@@ -13,6 +13,74 @@ from src.modules.execution.paper_simulator import PaperTradingSimulator
 
 logger = get_logger("plan_tracking_service")
 
+# Short-TTL (4s) live price cache for real-time dashboard "Now" price updates
+_LIVE_TICKER_CACHE: Dict[str, tuple[float, float]] = {}
+_BINANCE_ALL_TICKERS_CACHE: Dict[str, Any] = {"ts": 0.0, "prices": {}}
+
+
+async def _fetch_live_prices_batch(symbols: List[str], active_symbols: Optional[List[str]] = None) -> Dict[str, float]:
+    """Fetch live prices for symbols using 1 batch Binance ticker call + concurrent DexScreener/Aggregator for non-Binance active coins."""
+    import asyncio
+    import time
+    now_ts = time.time()
+    result: Dict[str, float] = {}
+
+    # 1. Refresh Binance all-symbol ticker map every 4 seconds (1 lightweight request)
+    if (now_ts - _BINANCE_ALL_TICKERS_CACHE["ts"]) >= 4.0:
+        try:
+            async with httpx.AsyncClient(timeout=2.5) as client:
+                resp = await client.get("https://api.binance.com/api/v3/ticker/price")
+                if resp.status_code == 200:
+                    price_map = {}
+                    for item in resp.json():
+                        s = item.get("symbol", "")
+                        p = item.get("price")
+                        if s and p:
+                            price_map[s] = float(p)
+                    _BINANCE_ALL_TICKERS_CACHE["prices"] = price_map
+                    _BINANCE_ALL_TICKERS_CACHE["ts"] = now_ts
+        except Exception:
+            pass
+
+    binance_map = _BINANCE_ALL_TICKERS_CACHE.get("prices", {})
+    missing_active = []
+    active_set = set(active_symbols or [])
+
+    for sym in symbols:
+        if not sym:
+            continue
+        clean = sym.replace("/", "").replace("$", "").upper()
+        if clean in binance_map:
+            result[sym] = binance_map[clean]
+            _LIVE_TICKER_CACHE[sym] = (binance_map[clean], now_ts)
+        elif not clean.endswith("USDT") and f"{clean}USDT" in binance_map:
+            result[sym] = binance_map[f"{clean}USDT"]
+            _LIVE_TICKER_CACHE[sym] = (binance_map[f"{clean}USDT"], now_ts)
+        elif sym in _LIVE_TICKER_CACHE and (now_ts - _LIVE_TICKER_CACHE[sym][1]) < 6.0:
+            result[sym] = _LIVE_TICKER_CACHE[sym][0]
+        elif sym in active_set:
+            missing_active.append(sym)
+
+    # 2. For active/waiting non-Binance coins (DEX memes, Bybit/OKX tokens), fetch live quote concurrently (capped 2.5s)
+    if missing_active:
+        from src.modules.market.meme_price_aggregator import MemePriceAggregator
+        agg = MemePriceAggregator()
+
+        async def _fetch_one(s: str):
+            q_sym = s.replace("/USDT", "").replace("$", "").strip()
+            try:
+                q = await asyncio.wait_for(agg.fetch_token_quote(q_sym), timeout=2.5)
+                if q and q.get("price_usd") and float(q["price_usd"]) > 0:
+                    val = float(q["price_usd"])
+                    result[s] = val
+                    _LIVE_TICKER_CACHE[s] = (val, now_ts)
+            except Exception:
+                pass
+
+        await asyncio.gather(*(_fetch_one(s) for s in missing_active[:15]), return_exceptions=True)
+
+    return result
+
 
 class PlanTrackingService:
     """Manages the lifecycle of predicted plans: activation, expiration, PnL, and accuracy."""
@@ -94,6 +162,7 @@ class PlanTrackingService:
         entry_high: float,
         stop_loss: float,
         risk_reward_ratio: float,
+        take_profit_1: Optional[float] = None,
     ) -> tuple[bool, Optional[TrackedTradingPlan]]:
         """
         When bucket capital is constrained, compare the new setup's safety score against
@@ -101,11 +170,34 @@ class PlanTrackingService:
         if the new setup is clearly safer/better (+5 pts); otherwise reject the weaker new setup.
         """
         from src.database.models import PaperPosition, Portfolio
-        from src.modules.execution.paper_simulator import resolve_capital_bucket
+        from src.modules.execution.paper_simulator import resolve_capital_bucket, is_bucket_trading_enabled
         from src.modules.settings.service import TradeSettingsService
 
         trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
         bucket = resolve_capital_bucket(symbol, asset_class, execution_strategy, direction, trading_mode)
+        raw_buckets = await TradeSettingsService.get_setting(self.session, "ACCURACY_FILTER_BUCKETS")
+        if raw_buckets is not None and not is_bucket_trading_enabled(bucket, raw_buckets):
+            logger.info("plan_rejected_bucket_disabled_on_dashboard", symbol=symbol, bucket=bucket)
+            return False, None
+
+        # Fee-adjusted minimum TP1 profit guard: reject setups where TP1 does not comfortably beat round-trip fee + slippage (~0.18%)
+        if take_profit_1 is not None and take_profit_1 > 0:
+            ref_entry = ((entry_low + entry_high) / 2.0) if (entry_low > 0 and entry_high > 0) else initial_price
+            if ref_entry > 0:
+                if direction.upper() == "BULLISH":
+                    gross_tp1_pct = ((take_profit_1 - ref_entry) / ref_entry) * 100.0
+                else:
+                    gross_tp1_pct = ((ref_entry - take_profit_1) / ref_entry) * 100.0
+                min_gross_tp_pct = 1.00 if bucket == "MEMECOIN" else 0.50
+                if gross_tp1_pct < min_gross_tp_pct:
+                    logger.info(
+                        "plan_rejected_insufficient_profit_after_fees",
+                        symbol=symbol,
+                        bucket=bucket,
+                        gross_tp1_pct=round(gross_tp1_pct, 4),
+                        min_required_pct=min_gross_tp_pct,
+                    )
+                    return False, None
         bucket_caps = {
             "MEMECOIN": TradeSettingsService.get_cached_float("CAPITAL_MEMECOIN_USD", 200.0),
             "STABLECOIN": TradeSettingsService.get_cached_float("CAPITAL_STABLECOIN_USD", 1000.0),
@@ -143,14 +235,34 @@ class PlanTrackingService:
         portfolio = (await self.session.execute(stmt_port)).scalars().first()
         used_margin = 0.0
         realized = 0.0
+        open_pos_plan_ids = set()
         if portfolio:
             stmt_pos = select(PaperPosition).where(
                 PaperPosition.portfolio_id == portfolio.id,
                 PaperPosition.capital_bucket == bucket,
             )
             b_pos = (await self.session.execute(stmt_pos)).scalars().all()
-            used_margin = sum(float(pos.allocated_margin_usd) for pos in b_pos if pos.status == "OPEN")
-            realized = sum(float(pos.realized_pnl_usd or 0.0) for pos in b_pos if pos.status != "OPEN")
+            for pos in b_pos:
+                if pos.status == "OPEN":
+                    used_margin += float(pos.allocated_margin_usd)
+                    if pos.plan_id is not None:
+                        open_pos_plan_ids.add(pos.plan_id)
+                else:
+                    realized += float(pos.realized_pnl_usd or 0.0)
+
+        # Also count ACTIVE / TP1_PARTIAL plans in the same bucket that don't have an OPEN PaperPosition
+        stmt_act_plans = select(TrackedTradingPlan).where(
+            TrackedTradingPlan.status.in_(["ACTIVE", "TP1_PARTIAL"])
+        )
+        for ap in (await self.session.execute(stmt_act_plans)).scalars().all():
+            if ap.id in open_pos_plan_ids:
+                continue
+            ap_bkt = resolve_capital_bucket(ap.symbol, ap.asset_class, ap.execution_strategy, ap.direction, trading_mode)
+            if ap_bkt == bucket:
+                if bucket == "MEMECOIN":
+                    used_margin += min(est_ticket, meme_ticket)
+                else:
+                    used_margin += b_cap * (min(float(ap.allocation_pct or 5.0), max_weight_pct) / 100.0)
 
         available_cash = max(0.0, b_cap + realized - used_margin - (b_cap * reserve_ratio))
 
@@ -175,7 +287,7 @@ class PlanTrackingService:
 
         # Constrained capital: compare new setup safety score vs weakest WAITING_ENTRY
         if not waiting_plans:
-            return (available_cash >= 10.0), None
+            return (available_cash >= new_est_usd and new_est_usd > 0), None
 
         new_score = self.compute_setup_safety_score(
             symbol=symbol,
@@ -477,6 +589,21 @@ class PlanTrackingService:
                     updated.append(p)
                     continue
 
+                # Cancel pending WAITING_ENTRY order if its bucket is disabled on dashboard
+                from src.modules.execution.paper_simulator import resolve_capital_bucket, is_bucket_trading_enabled
+                from src.modules.settings.service import TradeSettingsService
+                t_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+                p_bucket = resolve_capital_bucket(p.symbol, p.asset_class, p.execution_strategy, p.direction, t_mode)
+                if not is_bucket_trading_enabled(p_bucket):
+                    p.status = "CANCELLED_MANUAL"
+                    p.prediction_result = "MANUAL_CANCELLED_PRE_ENTRY"
+                    p.closed_at = now
+                    p.realized_pnl_pct = Decimal("0.0")
+                    p.holding_duration_seconds = 0
+                    logger.info("plan_cancelled_bucket_disabled", plan_code=p.plan_code, bucket=p_bucket)
+                    updated.append(p)
+                    continue
+
                 # Check if triggered into Entry Zone
                 is_triggered = False
                 if p.entry_low <= curr_dec <= p.entry_high:
@@ -487,15 +614,20 @@ class PlanTrackingService:
                     is_triggered = True
 
                 if is_triggered:
+                    try:
+                        sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
+                        pos_created = await sim.execute_plan_entry(p, float(curr_dec))
+                        if pos_created is None:
+                            # Bucket capital/reserve/slot limit reached -> do not activate without capital
+                            logger.info("plan_activation_skipped_capital_limit", plan_code=p.plan_code, symbol=p.symbol)
+                            continue
+                    except Exception as sim_err:
+                        logger.warning("paper_simulator_entry_failed", error=str(sim_err), plan_code=p.plan_code)
+                        continue
                     p.status = "ACTIVE"
                     p.activated_at = now
                     p.entry_executed_price = curr_dec
                     logger.info("plan_activated_into_entry", plan_code=p.plan_code, price=float(curr_dec), direction=p.direction)
-                    try:
-                        sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
-                        await sim.execute_plan_entry(p, float(curr_dec))
-                    except Exception as sim_err:
-                        logger.warning("paper_simulator_entry_failed", error=str(sim_err), plan_code=p.plan_code)
                     updated.append(p)
 
             # Case 2: Active or TP1_PARTIAL Plan - evaluate TP1/TP2, Trailing SL, or trend reversal exit
@@ -562,7 +694,9 @@ class PlanTrackingService:
                             closed_reason = "HIT_TP1_TRAILING"
                         else:
                             p.status = "EARLY_EXIT_REVERSAL"
-                            p.prediction_result = "ACCURATE_WIN" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED"
+                            # Require net profit after round-trip fee + slippage (0.18%) to count as ACCURATE_WIN
+                            net_after_fees = pnl_pct - Decimal("0.18")
+                            p.prediction_result = "ACCURATE_WIN" if net_after_fees > Decimal("0") else ("INACCURATE_LOSS" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED")
                             closed_reason = "EARLY_EXIT_REVERSAL"
                         p.closed_at = now
                         p.realized_pnl_pct = pnl_pct
@@ -577,11 +711,12 @@ class PlanTrackingService:
                                 p.stop_loss = p.take_profit_1
                                 logger.info("plan_trailing_sl_locked_at_tp1", plan_code=p.plan_code, locked_sl=float(p.stop_loss))
                         elif p.take_profit_1 > entry_p and p.stop_loss < entry_p:
-                            # Breakeven Lock: move SL to entry once >= 50% progress toward TP1
+                            # Fee-covered Breakeven Lock (+0.25% above entry so fees + slippage don't turn breakeven into a loss)
                             progress = (curr_dec - entry_p) / (p.take_profit_1 - entry_p)
-                            if progress >= Decimal("0.50"):
-                                p.stop_loss = entry_p
-                                logger.info("plan_sl_moved_to_breakeven", plan_code=p.plan_code, breakeven=float(entry_p))
+                            fee_be = (entry_p * Decimal("1.0025")).quantize(Decimal("0.00000001"))
+                            if progress >= Decimal("0.50") and curr_dec > fee_be and p.stop_loss < fee_be:
+                                p.stop_loss = fee_be
+                                logger.info("plan_sl_moved_to_fee_covered_breakeven", plan_code=p.plan_code, breakeven=float(fee_be))
 
                 elif p.direction == "BEARISH":
                     # Check TP2 Hit
@@ -635,7 +770,8 @@ class PlanTrackingService:
                             closed_reason = "HIT_TP1_TRAILING"
                         else:
                             p.status = "EARLY_EXIT_REVERSAL"
-                            p.prediction_result = "ACCURATE_WIN" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED"
+                            net_after_fees = pnl_pct - Decimal("0.18")
+                            p.prediction_result = "ACCURATE_WIN" if net_after_fees > Decimal("0") else ("INACCURATE_LOSS" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED")
                             closed_reason = "EARLY_EXIT_REVERSAL"
                         p.closed_at = now
                         p.realized_pnl_pct = pnl_pct
@@ -650,9 +786,10 @@ class PlanTrackingService:
                                 logger.info("plan_trailing_sl_locked_at_tp1_bearish", plan_code=p.plan_code, locked_sl=float(p.stop_loss))
                         elif entry_p > p.take_profit_1 and p.stop_loss > entry_p:
                             progress = (entry_p - curr_dec) / (entry_p - p.take_profit_1)
-                            if progress >= Decimal("0.50"):
-                                p.stop_loss = entry_p
-                                logger.info("plan_sl_moved_to_breakeven_bearish", plan_code=p.plan_code, breakeven=float(entry_p))
+                            fee_be = (entry_p * Decimal("0.9975")).quantize(Decimal("0.00000001"))
+                            if progress >= Decimal("0.50") and curr_dec < fee_be and p.stop_loss > fee_be:
+                                p.stop_loss = fee_be
+                                logger.info("plan_sl_moved_to_fee_covered_breakeven_bearish", plan_code=p.plan_code, breakeven=float(fee_be))
 
                 if partial_ratio_to_close is not None:
                     try:
@@ -691,12 +828,46 @@ class PlanTrackingService:
         self,
         symbol: Optional[str] = None,
         status_filter: Optional[str] = None,
-        limit: int = 50,
+        limit: int = 1000,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        search: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Fetch tracked plans formatted with humanized durations and remaining expiration times."""
-        query = select(TrackedTradingPlan).order_by(desc(TrackedTradingPlan.created_at)).limit(limit)
+        from sqlalchemy import or_
+        query = select(TrackedTradingPlan).order_by(desc(TrackedTradingPlan.created_at))
+        if limit and limit > 0:
+            query = query.limit(limit)
         if symbol:
             query = query.where(TrackedTradingPlan.symbol == symbol)
+        if search and search.strip():
+            kw = f"%{search.strip()}%"
+            query = query.where(
+                or_(
+                    TrackedTradingPlan.symbol.ilike(kw),
+                    TrackedTradingPlan.plan_code.ilike(kw),
+                    TrackedTradingPlan.execution_strategy.ilike(kw),
+                    TrackedTradingPlan.asset_class.ilike(kw),
+                )
+            )
+        # Date range scan in UTC+7 (Vietnam local time)
+        vn_tz = timezone(timedelta(hours=7))
+        if date_from and date_from.strip():
+            try:
+                d_from = datetime.strptime(date_from.strip(), "%Y-%m-%d").replace(
+                    hour=0, minute=0, second=0, microsecond=0, tzinfo=vn_tz
+                ).astimezone(timezone.utc)
+                query = query.where(TrackedTradingPlan.created_at >= d_from)
+            except ValueError:
+                pass
+        if date_to and date_to.strip():
+            try:
+                d_to = datetime.strptime(date_to.strip(), "%Y-%m-%d").replace(
+                    hour=23, minute=59, second=59, microsecond=999999, tzinfo=vn_tz
+                ).astimezone(timezone.utc)
+                query = query.where(TrackedTradingPlan.created_at <= d_to)
+            except ValueError:
+                pass
         if status_filter and status_filter.upper() != "ALL":
             if status_filter.upper() == "WIN":
                 query = query.where(TrackedTradingPlan.prediction_result == "ACCURATE_WIN")
@@ -713,20 +884,57 @@ class PlanTrackingService:
         plans = result.scalars().all()
         now = datetime.now(timezone.utc)
 
-        # Batch-load PaperPositions for accurate executed order volume & quantity
-        from src.database.models import PaperPosition
+        # Batch-load PaperPositions & PaperOrders for accurate executed order volume, quantity, entry & exit price
+        from src.database.models import PaperPosition, PaperOrder, MarketCandle
         from src.modules.execution.paper_simulator import resolve_capital_bucket
         from src.modules.settings.service import TradeSettingsService
 
         plan_ids = [p.id for p in plans]
         pos_by_plan: Dict[int, PaperPosition] = {}
+        pos_price_by_symbol: Dict[str, float] = {}
+        orders_by_pos: Dict[int, List[PaperOrder]] = {}
         if plan_ids:
             pos_res = await self.session.execute(
                 select(PaperPosition).where(PaperPosition.plan_id.in_(plan_ids))
             )
+            pos_ids = []
             for pos in pos_res.scalars().all():
                 if pos.plan_id is not None and pos.plan_id not in pos_by_plan:
                     pos_by_plan[pos.plan_id] = pos
+                    pos_ids.append(pos.id)
+                if pos.symbol and pos.current_price and float(pos.current_price) > 0:
+                    pos_price_by_symbol[pos.symbol] = float(pos.current_price)
+            if pos_ids:
+                from sqlalchemy import asc
+                ord_res = await self.session.execute(
+                    select(PaperOrder)
+                    .where(PaperOrder.position_id.in_(pos_ids))
+                    .order_by(asc(PaperOrder.created_at), asc(PaperOrder.id))
+                )
+                for ord_row in ord_res.scalars().all():
+                    if ord_row.position_id is not None:
+                        orders_by_pos.setdefault(ord_row.position_id, []).append(ord_row)
+
+        # Batch-load latest live prices from Binance ticker cache + DexScreener for active non-Binance tokens
+        all_syms = list({p.symbol for p in plans if p.symbol})
+        active_syms = list({p.symbol for p in plans if p.symbol and p.status in ("ACTIVE", "TP1_PARTIAL", "WAITING_ENTRY")})
+        live_price_by_symbol = await _fetch_live_prices_batch(all_syms, active_symbols=active_syms)
+
+        missing_syms = [s for s in all_syms if s not in pos_price_by_symbol and s not in live_price_by_symbol]
+        candle_price_by_symbol: Dict[str, float] = {}
+        if missing_syms:
+            try:
+                candle_res = await self.session.execute(
+                    select(MarketCandle.symbol, MarketCandle.close)
+                    .where(MarketCandle.symbol.in_(missing_syms))
+                    .order_by(desc(MarketCandle.timestamp))
+                    .limit(len(missing_syms) * 3)
+                )
+                for c_sym, c_close in candle_res.all():
+                    if c_sym not in candle_price_by_symbol and c_close:
+                        candle_price_by_symbol[c_sym] = float(c_close)
+            except Exception:
+                pass
 
         trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
         max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
@@ -762,6 +970,80 @@ class PlanTrackingService:
                 order_volume_usd = round(est_usd, 2)
                 order_quantity = round(est_usd / ref_price, 6) if ref_price > 0 else 0.0
                 is_actual_pos = False
+
+            # Resolve actual entry & exit/TP legs (coin price, coin quantity, coin value USD)
+            pos_orders = orders_by_pos.get(pos.id, []) if pos else []
+            entry_orders = [o for o in pos_orders if (o.reason or "").upper() == "ENTRY"]
+            exit_orders = [o for o in pos_orders if (o.reason or "").upper() != "ENTRY"]
+
+            entry_ord = entry_orders[0] if entry_orders else None
+            actual_entry_price = (
+                float(entry_ord.executed_price)
+                if entry_ord and entry_ord.executed_price
+                else (
+                    float(p.entry_executed_price)
+                    if p.entry_executed_price
+                    else (float(pos.entry_price) if pos and pos.entry_price else None)
+                )
+            )
+            if entry_ord:
+                entry_quantity = float(entry_ord.quantity)
+                entry_value_usd = round(float(entry_ord.notional_usd), 2)
+            elif actual_entry_price and actual_entry_price > 0:
+                entry_quantity = order_quantity
+                entry_value_usd = round(actual_entry_price * entry_quantity, 2)
+            else:
+                entry_quantity = 0.0
+                entry_value_usd = 0.0
+
+            exit_legs: List[Dict[str, Any]] = []
+            for eo in exit_orders:
+                ep = float(eo.executed_price or 0.0)
+                eq = float(eo.quantity or 0.0)
+                ev = round(float(eo.notional_usd or (ep * eq)), 2)
+                exit_legs.append({
+                    "reason": eo.reason or p.status,
+                    "price": ep,
+                    "quantity": eq,
+                    "value_usd": ev,
+                    "executed_at": eo.created_at.isoformat() if eo.created_at else None,
+                })
+
+            is_closed_after_entry = (
+                p.closed_at is not None
+                and p.status not in ("WAITING_ENTRY", "ACTIVE", "TP1_PARTIAL", "EXPIRED", "CANCELLED_MANUAL", "CANCELLED_TREND_REVERSAL", "REPLACED_BY_BETTER_SETUP")
+            )
+            if not exit_legs and is_closed_after_entry:
+                fallback_exit_p = None
+                if pos and pos.status != "OPEN" and pos.current_price:
+                    fallback_exit_p = float(pos.current_price)
+                elif actual_entry_price and actual_entry_price > 0:
+                    pnl_f = float(p.realized_pnl_pct or 0.0)
+                    if p.direction == "BULLISH":
+                        fallback_exit_p = round(actual_entry_price * (1.0 + pnl_f / 100.0), 8)
+                    else:
+                        fallback_exit_p = round(actual_entry_price * (1.0 - pnl_f / 100.0), 8)
+                if fallback_exit_p is not None:
+                    fallback_qty = entry_quantity if entry_quantity > 0 else order_quantity
+                    exit_legs.append({
+                        "reason": p.status,
+                        "price": fallback_exit_p,
+                        "quantity": fallback_qty,
+                        "value_usd": round(fallback_exit_p * fallback_qty, 2),
+                        "executed_at": p.closed_at.isoformat() if p.closed_at else None,
+                    })
+
+            total_exit_quantity = sum(leg["quantity"] for leg in exit_legs)
+            total_exit_value_usd = round(sum(leg["value_usd"] for leg in exit_legs), 2)
+            if total_exit_quantity > 0:
+                exit_executed_price = round(total_exit_value_usd / total_exit_quantity, 8)
+                exit_reason = " + ".join(leg["reason"] for leg in exit_legs)
+            elif exit_legs:
+                exit_executed_price = exit_legs[-1]["price"]
+                exit_reason = exit_legs[-1]["reason"]
+            else:
+                exit_executed_price = None
+                exit_reason = None
             # Calculate remaining time to expire
             rem_sec = int((p.expires_at - now).total_seconds()) if p.expires_at else 0
             if rem_sec > 0 and p.status in ["WAITING_ENTRY"]:
@@ -791,6 +1073,50 @@ class PlanTrackingService:
             else:
                 holding_str = "Chưa vào lệnh"
 
+            if pos:
+                if pos.status == "OPEN":
+                    pnl_usd = round(float(pos.realized_pnl_usd or 0) + float(pos.unrealized_pnl_usd or 0), 2)
+                    effective_pnl_pct = float(round(pos.unrealized_pnl_pct or Decimal("0.0"), 2))
+                else:
+                    pnl_usd = round(float(pos.realized_pnl_usd or 0), 2)
+                    effective_pnl_pct = float(round(p.realized_pnl_pct or Decimal("0.0"), 2))
+            else:
+                effective_pnl_pct = float(round(p.realized_pnl_pct or Decimal("0.0"), 2))
+                base_val_usd = entry_value_usd if entry_value_usd > 0 else order_volume_usd
+                if base_val_usd > 0 and effective_pnl_pct != 0:
+                    pnl_usd = round(base_val_usd * effective_pnl_pct / 100.0, 2)
+                else:
+                    pnl_usd = 0.0
+
+            # Resolve current coin price for live display (prioritize live ticker -> pos -> candle -> PnL-derived -> initial)
+            if p.symbol in live_price_by_symbol and live_price_by_symbol[p.symbol] > 0:
+                current_coin_price = live_price_by_symbol[p.symbol]
+            elif pos and pos.current_price and float(pos.current_price) > 0:
+                current_coin_price = float(pos.current_price)
+            elif p.symbol in pos_price_by_symbol:
+                current_coin_price = pos_price_by_symbol[p.symbol]
+            elif p.symbol in candle_price_by_symbol:
+                current_coin_price = candle_price_by_symbol[p.symbol]
+            elif p.status in ("ACTIVE", "TP1_PARTIAL") and effective_pnl_pct != 0:
+                ref_e = actual_entry_price or float(((p.entry_low + p.entry_high) / Decimal("2")) or p.initial_price)
+                if p.direction == "BULLISH":
+                    current_coin_price = round(ref_e * (1.0 + effective_pnl_pct / 100.0), 8)
+                else:
+                    current_coin_price = round(ref_e * (1.0 - effective_pnl_pct / 100.0), 8)
+            else:
+                current_coin_price = float(p.initial_price)
+
+            # Recompute live temporary PnL for ACTIVE plans when live price is available and no open PaperPosition overrides it
+            if p.status in ("ACTIVE", "TP1_PARTIAL") and (not pos or pos.status != "OPEN") and current_coin_price > 0:
+                ref_e = actual_entry_price or float(((p.entry_low + p.entry_high) / Decimal("2")) or p.initial_price)
+                if ref_e > 0:
+                    if p.direction == "BULLISH":
+                        effective_pnl_pct = round(((current_coin_price - ref_e) / ref_e) * 100.0, 2)
+                    else:
+                        effective_pnl_pct = round(((ref_e - current_coin_price) / ref_e) * 100.0, 2)
+                    base_val_usd = entry_value_usd if entry_value_usd > 0 else order_volume_usd
+                    pnl_usd = round(base_val_usd * effective_pnl_pct / 100.0, 2) if base_val_usd > 0 else 0.0
+
             output.append({
                 "id": p.id,
                 "plan_code": p.plan_code,
@@ -799,9 +1125,17 @@ class PlanTrackingService:
                 "direction": p.direction,
                 "timeframe": p.timeframe,
                 "initial_price": float(p.initial_price),
+                "current_price": current_coin_price,
                 "entry_low": float(p.entry_low),
                 "entry_high": float(p.entry_high),
-                "entry_executed_price": float(p.entry_executed_price) if p.entry_executed_price else None,
+                "entry_executed_price": actual_entry_price,
+                "entry_quantity": entry_quantity,
+                "entry_value_usd": entry_value_usd,
+                "exit_executed_price": exit_executed_price,
+                "exit_quantity": total_exit_quantity,
+                "exit_value_usd": total_exit_value_usd,
+                "exit_legs": exit_legs,
+                "exit_reason": exit_reason,
                 "take_profit_1": float(p.take_profit_1),
                 "take_profit_2": float(p.take_profit_2) if p.take_profit_2 else None,
                 "take_profit_3": float(p.take_profit_3) if p.take_profit_3 else None,
@@ -826,7 +1160,8 @@ class PlanTrackingService:
                 "holding_duration_seconds": duration_sec,
                 "holding_duration_display": holding_str,
                 "status": p.status,
-                "realized_pnl_pct": float(round(p.realized_pnl_pct or Decimal("0.0"), 2)),
+                "realized_pnl_pct": effective_pnl_pct,
+                "pnl_usd": pnl_usd,
                 "prediction_result": p.prediction_result,
                 "thesis": p.thesis,
                 "technical_reason": p.technical_reason or "Phân tích cấu trúc EMA và động lượng RSI",
@@ -1050,3 +1385,100 @@ class PlanTrackingService:
         self.session.add_all(seeds)
         await self.session.commit()
         logger.info("demo_tracked_plans_seeded", count=len(seeds))
+
+    async def manual_close_plan(
+        self,
+        plan_id: int,
+        exit_price: Optional[float] = None,
+        reason: str = "MANUAL_CLOSE",
+    ) -> Dict[str, Any]:
+        """Manually close or cancel an active or waiting plan from the dashboard table."""
+        stmt = select(TrackedTradingPlan).where(TrackedTradingPlan.id == plan_id)
+        plan = (await self.session.execute(stmt)).scalars().first()
+        if not plan:
+            raise ValueError(f"Không tìm thấy kịch bản giao dịch #{plan_id}")
+
+        now = datetime.now(timezone.utc)
+        was_active = plan.status in ("ACTIVE", "TP1_PARTIAL")
+        was_waiting = plan.status == "WAITING_ENTRY"
+
+        if not was_active and not was_waiting:
+            return {
+                "success": False,
+                "message": f"Kịch bản #{plan.plan_code} đã đóng trước đó (trạng thái: {plan.status})",
+                "plan_code": plan.plan_code,
+                "status": plan.status,
+            }
+
+        # Resolve current market price if not provided
+        if exit_price is None or exit_price <= 0:
+            from src.modules.market.router import _resolve_fallback_price
+            try:
+                exit_price = await _resolve_fallback_price(plan.symbol)
+            except Exception:
+                exit_price = float(plan.entry_executed_price or plan.initial_price)
+
+        exit_dec = Decimal(str(round(exit_price, 8)))
+
+        if was_waiting:
+            # Plan hasn't entered position yet -> Cancel pending order cleanly
+            plan.status = "CANCELLED_MANUAL"
+            plan.prediction_result = "MANUAL_CANCELLED_PRE_ENTRY"
+            plan.closed_at = now
+            plan.realized_pnl_pct = Decimal("0.0")
+            plan.holding_duration_seconds = 0
+            await self.session.commit()
+            logger.info("plan_manually_cancelled_pre_entry", plan_code=plan.plan_code, symbol=plan.symbol)
+            return {
+                "success": True,
+                "status": "success",
+                "plan_status": plan.status,
+                "message": f"Đã hủy lệnh chờ {plan.plan_code} ({plan.symbol}) thành công!",
+                "plan_code": plan.plan_code,
+                "symbol": plan.symbol,
+                "realized_pnl_pct": 0.0,
+            }
+
+        # Active or TP1_PARTIAL position -> Close position in Paper Simulator and calculate realized PnL
+        entry_p = plan.entry_executed_price or ((plan.entry_low + plan.entry_high) / Decimal("2"))
+        duration_sec = int((now - (plan.activated_at or now)).total_seconds())
+        plan.holding_duration_seconds = max(duration_sec, 60)
+
+        if plan.direction == "BULLISH":
+            pnl_pct = ((exit_dec - entry_p) / entry_p) * Decimal("100")
+        else:
+            pnl_pct = ((entry_p - exit_dec) / entry_p) * Decimal("100")
+
+        plan.status = "CLOSED_MANUAL"
+        plan.prediction_result = "ACCURATE_WIN" if pnl_pct >= Decimal("0.0") else "INACCURATE_LOSS"
+        plan.closed_at = now
+        plan.realized_pnl_pct = round(pnl_pct, 4)
+
+        # Close position in Paper Simulator
+        from src.modules.execution.paper_simulator import PaperTradingSimulator
+        try:
+            sim = PaperTradingSimulator(self.session, portfolio_name=self.portfolio_name)
+            await sim.close_position_by_plan(plan.id, float(exit_dec), reason="MANUAL_CLOSE")
+        except Exception as sim_err:
+            logger.warning("manual_close_simulator_error", plan_code=plan.plan_code, error=str(sim_err))
+
+        await self.session.commit()
+        logger.info(
+            "plan_manually_closed",
+            plan_code=plan.plan_code,
+            symbol=plan.symbol,
+            exit_price=float(exit_dec),
+            pnl_pct=float(pnl_pct),
+        )
+
+        return {
+            "success": True,
+            "status": "success",
+            "plan_status": plan.status,
+            "prediction_result": plan.prediction_result,
+            "message": f"Đã cắt lệnh {plan.plan_code} ({plan.symbol}) thành công tại giá ${exit_price}! PnL: {round(float(pnl_pct), 2)}%",
+            "plan_code": plan.plan_code,
+            "symbol": plan.symbol,
+            "exit_price": float(exit_dec),
+            "realized_pnl_pct": float(round(pnl_pct, 2)),
+        }
