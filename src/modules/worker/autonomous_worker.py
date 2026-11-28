@@ -121,22 +121,28 @@ class AutonomousTradingWorker:
             try:
                 yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
                 async with async_session_factory() as session:
-                    report = await daily_report_service.generate_daily_report(session, yesterday)
-                    if report["total_trades"] > 0 and self._last_announced_report_date != yesterday:
+                    from src.modules.settings.service import TradeSettingsService
+                    persisted_date = await TradeSettingsService.get_setting(session, "LAST_ANNOUNCED_DAILY_REPORT_DATE")
+                    if persisted_date == yesterday:
                         self._last_announced_report_date = yesterday
-                        pnl_sign = "+" if report["total_pnl_pct"] >= 0 else ""
-                        tg_msg = (
-                            f"📊 <b>[BÁO CÁO TỔNG KẾT HIỆU SUẤT LỆNH SAU 1 NGÀY: {yesterday}]</b> 📊\n"
-                            f"━━━━━━━━━━━━━━━━━━━━\n"
-                            f"• Tổng số lệnh đã đặt: <b>{report['total_trades']}</b>\n"
-                            f"• Kết quả: 🟢 <b>{report['winning_trades']} Lời</b> | 🔴 <b>{report['losing_trades']} Lỗ</b> | ⏳ <b>{report['pending_trades']} Đang chạy</b>\n"
-                            f"• Tỷ lệ thắng (Win Rate): <b>{report['win_rate_pct']}%</b>\n"
-                            f"• Tổng Lãi/Lỗ ròng: <b>{pnl_sign}{report['total_pnl_pct']:.2f}%</b>\n"
-                            f"━━━━━━━━━━━━━━━━━━━━\n"
-                            f"👉 <i>Đăng nhập Web Dashboard để xem chi tiết từng lệnh và nhận xét mô hình!</i>"
-                        )
-                        await telegram_service.broadcast_alert(tg_msg)
-                        logger.info("worker_daily_report_broadcasted", date=yesterday)
+                    else:
+                        report = await daily_report_service.generate_daily_report(session, yesterday)
+                        if report["total_trades"] > 0 and self._last_announced_report_date != yesterday:
+                            self._last_announced_report_date = yesterday
+                            await TradeSettingsService.set_setting(session, "LAST_ANNOUNCED_DAILY_REPORT_DATE", yesterday)
+                            pnl_sign = "+" if report["total_pnl_pct"] >= 0 else ""
+                            tg_msg = (
+                                f"📊 <b>[BÁO CÁO TỔNG KẾT HIỆU SUẤT LỆNH SAU 1 NGÀY: {yesterday}]</b> 📊\n"
+                                f"━━━━━━━━━━━━━━━━━━━━\n"
+                                f"• Tổng số lệnh đã đặt: <b>{report['total_trades']}</b>\n"
+                                f"• Kết quả: 🟢 <b>{report['winning_trades']} Lời</b> | 🔴 <b>{report['losing_trades']} Lỗ</b> | ⏳ <b>{report['pending_trades']} Đang chạy</b>\n"
+                                f"• Tỷ lệ thắng (Win Rate): <b>{report['win_rate_pct']}%</b>\n"
+                                f"• Tổng Lãi/Lỗ ròng: <b>{pnl_sign}{report['total_pnl_pct']:.2f}%</b>\n"
+                                f"━━━━━━━━━━━━━━━━━━━━\n"
+                                f"👉 <i>Đăng nhập Web Dashboard để xem chi tiết từng lệnh và nhận xét mô hình!</i>"
+                            )
+                            await telegram_service.broadcast_alert(tg_msg)
+                            logger.info("worker_daily_report_broadcasted", date=yesterday)
 
                 # Sleep 2 hours before checking again
                 await asyncio.sleep(7200)
@@ -218,6 +224,17 @@ class AutonomousTradingWorker:
         cooldown_seconds = 7200  # 2 hours cooldown per coin to avoid spam
 
         async with async_session_factory() as session:
+            from src.modules.settings.service import TradeSettingsService
+            import json as _json
+            if not self._alert_cooldown_tracker:
+                raw_cd = await TradeSettingsService.get_setting(session, "MEME_ALERT_COOLDOWNS")
+                if raw_cd:
+                    try:
+                        loaded_cd = _json.loads(raw_cd)
+                        if isinstance(loaded_cd, dict):
+                            self._alert_cooldown_tracker.update({str(k): float(v) for k, v in loaded_cd.items()})
+                    except Exception:
+                        pass
             # Check Circuit Breaker gatekeeper before scanning and alerting
             can_trade, block_reason = await circuit_breaker.can_issue_new_trade(session)
             if not can_trade:
@@ -232,13 +249,19 @@ class AutonomousTradingWorker:
                 return
 
             # 1. Scan Top Meme Breakout Tokens
-            stmt_meme = select(MemeSocialSignal).where(
-                MemeSocialSignal.is_high_value.is_(True),
-                MemeSocialSignal.hype_score >= 80,
-                MemeSocialSignal.contract_address.isnot(None),
-            ).order_by(desc(MemeSocialSignal.detected_at)).limit(3)
-            res_meme = await session.execute(stmt_meme)
-            top_memes = res_meme.scalars().all()
+            from src.modules.execution.paper_simulator import is_bucket_trading_enabled
+            raw_buckets = await TradeSettingsService.get_setting(session, "ACCURACY_FILTER_BUCKETS")
+            if raw_buckets is not None and not is_bucket_trading_enabled("MEMECOIN", raw_buckets):
+                top_memes = []
+                logger.info("opportunity_radar_meme_skipped_disabled_on_dashboard")
+            else:
+                stmt_meme = select(MemeSocialSignal).where(
+                    MemeSocialSignal.is_high_value.is_(True),
+                    MemeSocialSignal.hype_score >= 80,
+                    MemeSocialSignal.contract_address.isnot(None),
+                ).order_by(desc(MemeSocialSignal.detected_at)).limit(3)
+                res_meme = await session.execute(stmt_meme)
+                top_memes = res_meme.scalars().all()
 
             for m in top_memes:
                 sym_key = f"MEME:{m.token_symbol.upper()}"
@@ -303,6 +326,7 @@ class AutonomousTradingWorker:
                         entry_high=float(plan["entry_high"]),
                         stop_loss=float(plan["stop_loss"]),
                         risk_reward_ratio=meme_rr,
+                        take_profit_1=float(plan["take_profit_1"]),
                     )
                     entered_immediately = False
                     if allowed:
@@ -405,6 +429,14 @@ class AutonomousTradingWorker:
                         )
                         await telegram_service.broadcast_alert(tg_msg)
                         logger.info("opportunity_radar_meme_alerted", symbol=m.token_symbol, hype=m.hype_score)
+                        try:
+                            import json as _json
+                            from src.modules.settings.service import TradeSettingsService
+                            async with async_session_factory() as cd_sess:
+                                pruned = {k: v for k, v in self._alert_cooldown_tracker.items() if (now_ts - v) < 86400}
+                                await TradeSettingsService.set_setting(cd_sess, "MEME_ALERT_COOLDOWNS", _json.dumps(pruned))
+                        except Exception:
+                            pass
                     else:
                         logger.info("opportunity_radar_meme_blocked_by_capital_or_regime", symbol=meme_sym, hype=m.hype_score)
 
@@ -691,10 +723,22 @@ class AutonomousTradingWorker:
 
             service = PlanTrackingService(session=session)
 
+            from src.modules.execution.paper_simulator import is_bucket_trading_enabled
+            from src.modules.settings.service import TradeSettingsService
+            raw_buckets = await TradeSettingsService.get_setting(session, "ACCURACY_FILTER_BUCKETS")
+
             for sym in symbols:
                 try:
                     base_sym = sym.replace("$", "").split("/")[0].strip().upper()
                     target_asset_class = "MEME_COIN" if (base_sym in MEMECOIN_BASE_TICKERS or sym.startswith("$")) else "MAINSTREAM_ALTCOIN"
+                    if raw_buckets is not None:
+                        if target_asset_class == "MEME_COIN" and not is_bucket_trading_enabled("MEMECOIN", raw_buckets):
+                            continue
+                        if target_asset_class != "MEME_COIN" and not (
+                            is_bucket_trading_enabled("STABLECOIN", raw_buckets)
+                            or is_bucket_trading_enabled("MARGIN", raw_buckets)
+                        ):
+                            continue
                     # Generate institutional-grade investment plan with dynamic direction & proper geometry
                     plan_data = await self.advisory_service.generate_investment_plan(
                         symbol=sym,
@@ -718,6 +762,7 @@ class AutonomousTradingWorker:
                         entry_high=float(plan_data["entry_high"]),
                         stop_loss=float(plan_data["stop_loss"]),
                         risk_reward_ratio=float(plan_data.get("risk_reward_ratio", 2.2)),
+                        take_profit_1=float(plan_data["take_profit_1"]),
                     )
                     if not allowed:
                         continue
@@ -806,10 +851,30 @@ class AutonomousTradingWorker:
         return 68500.0 if "BTC" in symbol else (3450.0 if "ETH" in symbol else (165.0 if "SOL" in symbol else None))
 
     async def _notify_plan_outcome_telegram(self, plan):
-        """Send immediate notification to Telegram Admin when a plan hits TP, SL, or reverses trend."""
+        """Send immediate notification to Telegram Admin when a plan hits TP, SL, or reverses trend (deduplicated)."""
         try:
             from src.modules.execution.paper_simulator import resolve_capital_bucket
             from src.modules.settings.service import TradeSettingsService
+            import json as _json
+
+            outcome_key = f"{plan.plan_code}:{plan.status}"
+            async with async_session_factory() as dedup_sess:
+                raw_notified = await TradeSettingsService.get_setting(dedup_sess, "NOTIFIED_PLAN_OUTCOMES")
+                notified_list = []
+                if raw_notified:
+                    try:
+                        notified_list = _json.loads(raw_notified)
+                        if not isinstance(notified_list, list):
+                            notified_list = []
+                    except Exception:
+                        notified_list = []
+                if outcome_key in notified_list:
+                    logger.debug("telegram_outcome_already_notified_skipped", key=outcome_key)
+                    return
+                notified_list.append(outcome_key)
+                if len(notified_list) > 200:
+                    notified_list = notified_list[-200:]
+                await TradeSettingsService.set_setting(dedup_sess, "NOTIFIED_PLAN_OUTCOMES", _json.dumps(notified_list))
 
             t_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
             bucket = resolve_capital_bucket(

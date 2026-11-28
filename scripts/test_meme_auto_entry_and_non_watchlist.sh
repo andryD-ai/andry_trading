@@ -86,7 +86,7 @@ async def run_tests():
             meme_plan.status = 'ACTIVE'
             meme_plan.activated_at = datetime.now(timezone.utc)
             meme_plan.entry_executed_price = Decimal(str(round(curr_price, 8)))
-            paper_pos = await sim.execute_plan_entry(meme_plan, curr_price)
+            paper_pos = await sim.execute_plan_entry(meme_plan, curr_price, portfolio_name=portfolio.name)
             await session.commit()
             if paper_pos:
                 entered = True

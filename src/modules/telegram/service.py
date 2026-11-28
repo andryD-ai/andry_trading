@@ -17,6 +17,7 @@ class TelegramBotService:
         self.handler = TelegramCommandHandler(client=self.client)
         self._polling_task: Optional[asyncio.Task] = None
         self._is_running = False
+        self._recent_broadcast_hashes: Dict[str, float] = {}
 
     async def initialize_commands_menu(self) -> bool:
         """Register the official bot commands menu with Telegram UI."""
@@ -101,6 +102,22 @@ class TelegramBotService:
             return False
 
         try:
+            import hashlib
+            import time
+            msg_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            now_ts = time.time()
+            # Prevent duplicate identical broadcasts within a 5-minute window
+            last_sent = self._recent_broadcast_hashes.get(msg_hash)
+            if last_sent is not None and (now_ts - last_sent) < 300.0:
+                logger.info("telegram_broadcast_dedup_skipped", msg_hash=msg_hash[:12])
+                return False
+            self._recent_broadcast_hashes[msg_hash] = now_ts
+            # Prune old hashes
+            if len(self._recent_broadcast_hashes) > 100:
+                self._recent_broadcast_hashes = {
+                    k: v for k, v in self._recent_broadcast_hashes.items() if (now_ts - v) < 600.0
+                }
+
             res = await self.client.send_message(
                 chat_id=admin_chat_id,
                 text=text,
