@@ -4705,9 +4705,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const keyBadge = (ok, name) => `<span class="px-1.5 py-0.5 rounded border ${ok ? 'border-emerald-700 text-emerald-300' : 'border-rose-700 text-rose-300'}">${name}: ${ok ? 'có key' : 'chưa có key'}</span>`;
           const dsHtml = `
             <div class="p-2 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300 space-y-1">
-              <div class="flex flex-wrap gap-1 items-center"><span class="font-semibold text-white">Số liệu thực tế:</span>${keyBadge(ds.bls_key_configured, 'BLS')}${keyBadge(ds.bea_key_configured, 'BEA')}<span class="px-1.5 py-0.5 rounded border border-emerald-700 text-emerald-300">Fed: không cần key</span></div>
+              <div class="flex flex-wrap gap-1 items-center"><span class="font-semibold text-white">Số liệu thực tế:</span>${keyBadge(ds.bls_key_configured, 'BLS')}${keyBadge(ds.bea_key_configured, 'BEA')}<span class="px-1.5 py-0.5 rounded border border-emerald-700 text-emerald-300">Fed: không cần key</span>${keyBadge(ds.sosovalue_key_configured, 'ETF/SoSoValue')}${keyBadge(ds.etherscan_key_configured, 'On-chain/Etherscan')}</div>
               ${ds.last_actual_title ? `<div>Lần lấy gần nhất: <b class="text-white">${ds.last_actual_title}</b> = <b class="text-cyan-300">${ds.last_actual_value}</b> (${ds.last_actual_source})</div>` : ''}
-              ${(!ds.bls_key_configured || !ds.bea_key_configured) ? '<div class="text-amber-300">Thiếu key: tin của nguồn đó chỉ đánh theo giá với size nhỏ. Xem docs/14_macro_actual_data_api_keys.md</div>' : ''}
+              ${(!ds.bls_key_configured || !ds.bea_key_configured) ? '<div class="text-amber-300">Thiếu key BLS/BEA: tin của nguồn đó chỉ đánh theo giá với size nhỏ. Xem docs/14_macro_actual_data_api_keys.md</div>' : ''}
+              ${(!ds.sosovalue_key_configured || !ds.etherscan_key_configured) ? '<div class="text-amber-300">Thiếu key SoSoValue/Etherscan: không có dữ liệu ETF / ví sàn. Xem docs/15_market_data_api_keys.md</div>' : ''}
             </div>`;
           listEl.innerHTML = dsHtml + d.upcoming_events.map(ev => `
             <div class="p-2.5 rounded bg-bgDark border border-slate-800 hover:border-indigo-700/60 transition space-y-1">
@@ -5867,8 +5868,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'MEME_WAITING_TTL_HOURS': { title: 'Thời Gian Chờ Khớp Tối Đa (Meme)', unit: 'Giờ', step: '0.5' },
         'MEME_MAX_SLOTS': { title: 'Số Slot Tối Đa Cho Meme', unit: 'Lệnh', step: '1' },
         'ENTRY_SPLIT_ENABLED': { title: 'Chia Lệnh Vào 50/50 (Mép Vùng + Giữa Vùng)', unit: 'Bool', is_bool: true },
-        'ACCOUNT_EXCHANGE_MEME': { title: 'Sàn Cho Tài Khoản Meme', unit: 'Sàn', options: [['OKX', 'OKX'], ['BINANCE', 'Binance']] },
-        'ACCOUNT_EXCHANGE_STABLE_MARGIN': { title: 'Sàn Cho Tài Khoản Spot + Margin', unit: 'Sàn', options: [['BINANCE', 'Binance'], ['OKX', 'OKX']] },
+        'ACCOUNT_EXCHANGE_MEME': { title: 'Sàn Cho Tài Khoản Meme', unit: 'Sàn', options: [['OKX', 'OKX'], ['BYBIT', 'Bybit'], ['BINANCE', 'Binance (chưa có live)']] },
+        'ACCOUNT_EXCHANGE_STABLE_MARGIN': { title: 'Sàn Cho Tài Khoản Spot + Margin', unit: 'Sàn', options: [['BYBIT', 'Bybit'], ['OKX', 'OKX'], ['BINANCE', 'Binance (chưa có live)']] },
+        'BYBIT_MAKER_FEE_PCT': { title: 'Phí Maker Bybit', unit: '% / chiều', step: '0.01' },
+        'BYBIT_TAKER_FEE_PCT': { title: 'Phí Taker Bybit', unit: '% / chiều', step: '0.01' },
+        'BYBIT_MIN_NOTIONAL_USD': { title: 'Giá Trị Lệnh Tối Thiểu Bybit', unit: 'USD', step: '1' },
+        'LIVE_CANARY_MAX_ORDER_USD': { title: 'CANARY: Giá Trị Tối Đa Mỗi Lệnh Live', unit: 'USD', step: '1' },
+        'LIVE_CANARY_MAX_ORDERS_PER_DAY': { title: 'CANARY: Số Lệnh Live Tối Đa / Ngày', unit: 'Lệnh', step: '1' },
+        'LIVE_PARTIAL_FILL_MAX_SECONDS': { title: 'Live: Hủy Phần Khớp Dở Sau', unit: 'Giây', step: '10' },
         'BINANCE_MAKER_FEE_PCT': { title: 'Phí Maker Binance', unit: '% / chiều', step: '0.01' },
         'OKX_MAKER_FEE_PCT': { title: 'Phí Maker OKX', unit: '% / chiều', step: '0.01' },
         'OKX_TAKER_FEE_PCT': { title: 'Phí Taker OKX', unit: '% / chiều', step: '0.01' },
@@ -5893,6 +5900,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'MACRO_SURPRISE_UNEMPLOYMENT_PP': { title: 'Ngưỡng Lệch Mạnh: Thất Nghiệp', unit: 'điểm %', step: '0.05' },
         'MACRO_SURPRISE_GDP_PP': { title: 'Ngưỡng Lệch Mạnh: GDP', unit: 'điểm %', step: '0.1' },
         'MACRO_SURPRISE_FED_PP': { title: 'Ngưỡng Lệch Mạnh: Lãi Suất Fed', unit: 'điểm %', step: '0.125' },
+        'ONCHAIN_EXCHANGE_WALLETS': { title: 'Ví Sàn Theo Dõi On-chain (Label:0xaddr,...)', unit: 'Danh sách' },
+        'ONCHAIN_MIN_FLOW_USD': { title: 'Giá Trị Tối Thiểu Dòng Tiền Ví Sàn', unit: 'USD', step: '1000000' },
+        'ONCHAIN_MIN_BTC_TX': { title: 'Giao Dịch BTC Lớn Tối Thiểu', unit: 'BTC', step: '50' },
         'MEME_PORTFOLIO_TOTAL_CAP': { title: 'Hạn Mức Trần Quỹ Meme', unit: 'USD', step: '50' },
         'MEME_MAX_ORDER_TICKET_USD': { title: 'Giá Trị Lệnh Tối Đa / Token', unit: 'USD', step: '5' },
         'MEME_CAPITAL_RECOVERY_PROFIT_PCT': { title: 'Mục Tiêu Lãi Rút Gốc (TP1)', unit: '% Lãi', step: '5' },

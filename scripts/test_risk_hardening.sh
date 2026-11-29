@@ -333,6 +333,25 @@ def test_meme_text():
     print("✅ [9] Meme plan states the contract is unchecked instead of claiming it is safe")
 
 
+async def test_kill_switch_survives_persist_failure():
+    from src.modules.settings.service import TradeSettingsService as TSS
+    async with sandbox_session() as s:
+        port, sim, svc = await fresh(s)
+        waiting = await make_plan(s, symbol="AVAX/USDT")
+        orig = TSS.set_setting
+        async def broken(*a, **k):
+            raise RuntimeError("value too long for type character varying(512)")
+        TSS.set_setting = broken
+        try:
+            res = await trigger_emergency_kill_switch(s, reason="X" * 400, requester="CI", portfolio_name=port.name)
+        finally:
+            TSS.set_setting = orig
+        await s.refresh(waiting)
+        assert res["status"] == "EMERGENCY_FROZEN" and waiting.status == "CANCELLED_MANUAL", (res["status"], waiting.status)
+        assert risk_state.is_kill_switch_active()
+    print("✅ [10] Kill switch completes even when persisting the lock state fails")
+
+
 async def main():
     await test_settings_migration()
     await test_gate_blocks_pending_entries()
@@ -343,6 +362,7 @@ async def main():
     await test_paper_realism()
     await test_plan_admission()
     test_meme_text()
+    await test_kill_switch_survives_persist_failure()
     print("🎉 ALL RISK HARDENING TESTS PASSED")
 
 asyncio.run(main())

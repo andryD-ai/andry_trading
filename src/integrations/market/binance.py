@@ -8,6 +8,7 @@ from src.integrations.market.base import BaseMarketFeedAdapter, StandardCandle
 logger = get_logger("binance_feed")
 
 TIMEFRAME_MAP = {
+    "1s": "1s",
     "1m": "1m",
     "5m": "5m",
     "15m": "15m",

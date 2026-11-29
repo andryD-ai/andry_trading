@@ -75,10 +75,10 @@ async def test_split_and_fills():
         o = await orders_of(s, plan.id, "NEW")
         assert plan.status == "WAITING_ENTRY" and len(o) == 2, (plan.status, len(o))
         assert [float(x.price) for x in o] == [101.0, 100.0], [float(x.price) for x in o]
-        assert all(x.order_type == "LIMIT_MAKER" and x.account_group == "STABLE_MARGIN" and x.exchange == "BINANCE" for x in o)
+        assert all(x.order_type == "LIMIT_MAKER" and x.account_group == "STABLE_MARGIN" and x.exchange == "BYBIT" for x in o)
         total = sum(float(x.notional_usd) for x in o)
         assert close_to(o[0].notional_usd, total / 2, 0.02)
-        print(f"✅ [1] 50/50 resting maker orders at 101 / 100 (total ${total:.2f}) on BINANCE / STABLE_MARGIN")
+        print(f"✅ [1] 50/50 resting maker orders at 101 / 100 (total ${total:.2f}) on BYBIT / STABLE_MARGIN")
 
         await svc.update_plans_with_market_price("SOL/USDT", 100.8)   # trades through 101 only
         await s.refresh(plan)
@@ -213,10 +213,12 @@ async def test_live_mode_fallback():
     async with sandbox_session() as s:
         TradeSettingsService._cache["DEFAULT_EXECUTION_MODE"] = "CANARY"
         be = get_execution_backend(s)
-        assert isinstance(be, PaperExecutionBackend) and be.mode == "PAPER"
-        assert exchange_for_bucket("MEMECOIN") == "OKX" and exchange_for_bucket("STABLECOIN") == "BINANCE" and exchange_for_bucket("MARGIN") == "BINANCE"
+        plan = await make_plan(s, symbol="SOL/USDT")
+        routed = await be._for_plan(plan)
+        assert isinstance(routed, PaperExecutionBackend) and routed.mode == "PAPER", "no live-enabled account -> paper"
+        assert exchange_for_bucket("MEMECOIN") == "OKX" and exchange_for_bucket("STABLECOIN") == "BYBIT" and exchange_for_bucket("MARGIN") == "BYBIT"
         assert account_group_for_bucket("MARGIN") == "STABLE_MARGIN" and account_group_for_bucket("MEMECOIN") == "MEME"
-    print("✅ [10] CANARY/FULL_LIVE fall back to paper until phase B; MEME->OKX, SPOT+MARGIN->BINANCE")
+    print("✅ [10] CANARY without a live-enabled account routes to paper; MEME->OKX, SPOT+MARGIN->BYBIT")
 
 
 async def main():

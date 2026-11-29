@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     # Official macro data sources (actual values of US releases). Keys live only in env files, never in the DB.
     bls_api_key: str = Field(default="")
     bea_api_key: str = Field(default="")
+    # Market data feeds: SoSoValue (US spot ETF flows) and Etherscan V2 (exchange wallet flows)
+    sosovalue_api_key: str = Field(default="")
+    etherscan_api_key: str = Field(default="")
 
     # Cloudflare Domain & Tunnel
     cloudflare_domain: str = Field(default="")

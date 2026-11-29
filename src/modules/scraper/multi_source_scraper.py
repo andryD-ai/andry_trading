@@ -84,303 +84,34 @@ class MultiSourceScraper:
         return parse_forex_factory_events(raw_events)
 
     async def fetch_etf_flows(self) -> List[Dict[str, Any]]:
-        """Scrape institutional Bitcoin & Ethereum Spot ETF daily flows."""
-        now = datetime.now(timezone.utc)
-        etf_records = [
-            {
-                "title": "Spot Bitcoin ETF ghi nhận dòng vốn vào ròng khủng +$385.2M",
-                "source": "Farside Investors / Bloomberg",
-                "url": "https://farside.co.uk/btc/",
-                "inflow_usd": 385200000.0,
-                "summary": "BlackRock IBIT dẫn đầu với +$290M, Fidelity FBTC đạt +$75M; Grayscale GBTC chỉ rút nhẹ -$12M.",
-                "symbols": "BTC",
-                "full_content": (
-                    "[BÁO CÁO DÒNG TIỀN TỔ CHỨC SPOT BITCOIN ETF - FARSIDE INVESTORS]\n"
-                    "Thời gian ghi nhận: Ngày hôm nay | Nguồn tổng hợp: Farside Investors UK & Bloomberg Terminal\n\n"
-                    "Thống kê chi tiết dòng tiền ròng theo từng quỹ:\n"
-                    "- BlackRock iShares Bitcoin Trust (IBIT): +$290.4M USD\n"
-                    "- Fidelity Wise Origin Bitcoin Fund (FBTC): +$75.1M USD\n"
-                    "- Bitwise Bitcoin ETF (BITB): +$18.6M USD\n"
-                    "- Ark 21Shares Bitcoin ETF (ARKB): +$13.1M USD\n"
-                    "- Grayscale Bitcoin Trust (GBTC): -$12.0M USD\n"
-                    "==> TỔNG DÒNG VỐN VÀO RÒNG (NET INFLOW): +$385.2M USD\n\n"
-                    "Nhận định chuyên gia:\n"
-                    "Dòng tiền tổ chức quay trở lại áp đảo sau chuỗi ngày đi ngang tích lũy. Lực mua chủ động từ BlackRock IBIT "
-                    "cho thấy các quỹ phòng hộ (Hedge Funds) và quỹ hưu trí tiếp tục bổ sung Bitcoin vào danh mục đầu tư dài hạn. "
-                    "Khối lượng gom hàng ròng liên tục tạo áp lực cạn kiệt nguồn cung (supply crunch) trên các sàn giao dịch tập trung (CEX), "
-                    "thiết lập bệ đỡ giá vững chắc trên vùng $90,000+."
-                ),
-            },
-            {
-                "title": "Spot Ethereum ETF đảo chiều mua ròng tích cực +$64.8M",
-                "source": "Farside Investors / The Block",
-                "url": "https://farside.co.uk/eth/",
-                "inflow_usd": 64800000.0,
-                "summary": "Các tổ chức tài chính gia tăng tích lũy ETH sau khi staking yield cải thiện.",
-                "symbols": "ETH",
-                "full_content": (
-                    "[BÁO CÁO DÒNG TIỀN TỔ CHỨC SPOT ETHEREUM ETF - FARSIDE INVESTORS]\n"
-                    "Thời gian ghi nhận: Hôm nay | Nguồn: Farside Investors & The Block Pro\n\n"
-                    "Thống kê chi tiết theo từng quỹ:\n"
-                    "- BlackRock iShares Ethereum Trust (ETHA): +$44.2M USD\n"
-                    "- Fidelity Ethereum Fund (FETH): +$22.6M USD\n"
-                    "- Grayscale Ethereum Trust (ETHE): -$2.0M USD\n"
-                    "==> TỔNG DÒNG TIỀN RÒNG: +$64.8M USD\n\n"
-                    "Đánh giá cấu trúc thị trường:\n"
-                    "Spot Ethereum ETF ghi nhận phiên mua ròng mạnh nhất trong 2 tuần qua. Áp lực rút vốn từ quỹ chuyển đổi Grayscale ETHE "
-                    "đã suy giảm về mức tối thiểu, trong khi dòng vốn mới từ các tổ chức châu Âu và Mỹ tiếp tục rót mạnh vào ETHA và FETH. "
-                    "Tỷ lệ ETH/BTC có dấu hiệu tạo đáy đôi ngắn hạn."
-                ),
-            }
-        ]
-
-        results = []
-        for r in etf_records:
-            is_large_flow = abs(r["inflow_usd"]) >= 50000000.0
-            retention_d = 30 if is_large_flow else 5
-            results.append({
-                "category": "ETF_FLOW",
-                "impact_level": "HIGH" if is_large_flow else "MEDIUM",
-                "source_name": r["source"],
-                "source_url": r["url"],
-                "title": r["title"],
-                "summary": r["summary"],
-                "full_content": r.get("full_content"),
-                "symbols_mentioned": r["symbols"],
-                "etf_net_inflow_usd": Decimal(str(r["inflow_usd"])),
-                "is_high_value": is_large_flow,
-                "retention_days": retention_d,
-                "published_at": now - timedelta(hours=3),
-                "expires_at": now + timedelta(days=retention_d),
-            })
-        return results
+        """US spot BTC / ETH ETF daily net flows from SoSoValue ([] without SOSOVALUE_API_KEY)."""
+        from src.integrations.market_data.feeds import RealMarketFeeds
+        return await RealMarketFeeds().fetch_etf_flows()
 
     async def fetch_mainstream_crypto_news(self) -> List[Dict[str, Any]]:
-        """Scrape major news portals (CoinDesk, Cointelegraph, Bloomberg Crypto)."""
-        now = datetime.now(timezone.utc)
-        news_items = [
-            {
-                "source": "CoinDesk",
-                "url": "https://www.coindesk.com/policy/2026/sec-crypto-clearing-approval",
-                "title": "Ủy ban SEC phê duyệt khuôn khổ thanh toán mới cho tài sản mã hóa",
-                "summary": "Quy định mới mở đường cho các ngân hàng Phố Wall chính thức lưu ký tiền mã hóa.",
-                "impact": "HIGH",
-                "symbols": "BTC,ETH,SOL",
-                "full_content": (
-                    "[BÀI BÁO LƯU TRỮ TỪ COINDESK]\n"
-                    "Tiêu đề: SEC chính thức phê chuẩn cơ chế thanh toán và bù trừ bù trừ tài sản số cho hệ thống ngân hàng thương mại\n"
-                    "Tác giả: Phóng viên Ban Chính sách CoinDesk Washington\n"
-                    "Link gốc: https://www.coindesk.com/policy/2026/sec-crypto-clearing-approval\n\n"
-                    "Nội dung toàn văn:\n"
-                    "WASHINGTON — Ủy ban Chứng khoán và Giao dịch Hoa Kỳ (SEC) vừa ban hành hướng dẫn bổ sung cho phép "
-                    "các định chế tài chính cấp 1 và ngân hàng thành viên Fed áp dụng tiêu chuẩn lưu ký tập trung (Qualified Custodian) "
-                    "đối với các tài sản mã hóa bao gồm Bitcoin, Ethereum và Solana.\n\n"
-                    "Chủ tịch SEC nhấn mạnh rằng khuôn khổ này nhằm bảo vệ quyền lợi người gửi tiền, đồng thời tạo hành lang pháp lý rõ ràng "
-                    "để các quỹ tương hỗ và tổ chức quản lý tài sản truyền thống có thể phân bổ vốn an toàn mà không vi phạm quy định tài chính liên bang. "
-                    "Đây được xem là cột mốc lịch sử gỡ bỏ nút thắt lớn nhất cho dòng vốn nghìn tỷ USD của Phố Wall thâm nhập thị trường crypto."
-                ),
-            },
-            {
-                "source": "Cointelegraph",
-                "url": "https://cointelegraph.com/news/solana-dex-volume-5b-ath",
-                "title": "Khối lượng giao dịch DEX trên Solana lập kỷ lục mới vượt 5 tỷ USD/ngày",
-                "summary": "Sự bùng nổ của các trào lưu meme coin và thanh khoản trên Raydium đẩy phí mạng lưới tăng cao.",
-                "impact": "MEDIUM",
-                "symbols": "SOL",
-                "full_content": (
-                    "[BÀI BÁO LƯU TRỮ TỪ COINTELEGRAPH]\n"
-                    "Tiêu đề: Solana DEX Volume xô đổ mọi kỷ lục: Hơn 5 tỷ USD giao dịch trong 24 giờ qua\n"
-                    "Nguồn dẫn chứng: Cointelegraph Markets & On-Chain Analytics\n"
-                    "Link bài viết: https://cointelegraph.com/news/solana-dex-volume-5b-ath\n\n"
-                    "Chi tiết bài báo:\n"
-                    "Hệ sinh thái Solana vừa chứng kiến khối lượng giao dịch phi tập trung trên các sàn Raydium, Orca và Meteora "
-                    "đạt con số lịch sử 5.12 tỷ USD trong một ngày duy nhất, chính thức vượt qua toàn bộ khối lượng giao dịch của mạng chính Ethereum.\n\n"
-                    "Động lực chính thúc đẩy làn sóng này đến từ sự bùng nổ của các trào lưu Meme Coin, văn hóa cộng đồng TikTok/Twitter "
-                    "và sự xuất hiện của các công cụ giao dịch siêu tốc như GMGN.ai hay Telegram Trading Bots. "
-                    "Doanh thu từ phí mạng lưới (network fee) của các validator Solana cũng chạm mốc cao nhất từ trước đến nay."
-                ),
-            },
-            {
-                "source": "Bloomberg Crypto",
-                "url": "https://www.bloomberg.com/crypto/bitcoin-volatility-squeeze-2026",
-                "title": "Chỉ số biến động thị trường giảm xuống mức thấp nhất trong 3 tháng",
-                "summary": "Thị trường bước vào giai đoạn nén biên độ (squeeze), chuẩn bị cho một đợt bứt phá mạnh.",
-                "impact": "LOW",
-                "symbols": "BTC",
-                "full_content": (
-                    "[BẢN TIN LƯU TRỮ TỪ BLOOMBERG CRYPTO]\n"
-                    "Tiêu đề: Độ biến động của Bitcoin nén chặt lịch sử: Dấu hiệu kinh điển của cơn sóng breakout\n"
-                    "Nguồn: Bloomberg Intelligence Data Tracker\n"
-                    "Link dẫn chứng: https://www.bloomberg.com/crypto/bitcoin-volatility-squeeze-2026\n\n"
-                    "Tóm tắt bài phân tích:\n"
-                    "Chỉ số 30-day Implied Volatility của Bitcoin trên các sàn phái sinh Deribit và CME vừa rơi xuống dưới mức 38%, "
-                    "vùng thấp nhất được ghi nhận trong 90 ngày qua. Biên độ dao động của dải Bollinger Bands trên khung nến Ngày (D1) "
-                    "đang thắt lại cực kỳ chặt chẽ.\n\n"
-                    "Theo dữ liệu lịch sử của Bloomberg trong 8 năm qua, mỗi khi chỉ số biến động nén xuống dưới ngưỡng 40% kéo dài quá 1 tuần, "
-                    "thị trường luôn tiếp nối bằng một đợt bứt phá (breakout) với biên độ tối thiểu từ 15% đến 25% theo xu hướng chủ đạo."
-                ),
-            }
-        ]
-
-        results = []
-        for n in news_items:
-            is_high = n["impact"] == "HIGH"
-            # High impact news kept for 14 days, low impact purged after 2 days
-            retention_d = 14 if is_high else 2
-            results.append({
-                "category": "CRYPTO_NEWS",
-                "impact_level": n["impact"],
-                "source_name": n["source"],
-                "source_url": n["url"],
-                "title": n["title"],
-                "summary": n["summary"],
-                "full_content": n.get("full_content"),
-                "symbols_mentioned": n["symbols"],
-                "is_high_value": is_high,
-                "retention_days": retention_d,
-                "published_at": now - timedelta(hours=1),
-                "expires_at": now + timedelta(days=retention_d),
-            })
-        return results
+        """Latest headlines from CoinDesk / CoinTelegraph / The Block / Decrypt RSS (no key)."""
+        from src.integrations.market_data.feeds import RealMarketFeeds
+        return await RealMarketFeeds().fetch_news()
 
     async def fetch_onchain_flow_alerts(self) -> List[Dict[str, Any]]:
-        """Scrape large CEX deposit/withdrawal flows, stablecoin mints, and whale transfers from Telegram on-chain bots."""
-        now = datetime.now(timezone.utc)
-        flow_records = [
-            {
-                "title": "🚨 CEX Outflow: 2,850 BTC ($268.5M) rút ròng từ Coinbase Prime về ví lạnh cá voi",
-                "source": "Telegram: Whale Alert (@whale_alert_io)",
-                "url": "https://t.me/whale_alert_io/39102",
-                "impact": "HIGH",
-                "flow_direction": "CEX_WITHDRAW_ACCUMULATION",
-                "flow_volume_usd": 268500000.0,
-                "from_entity": "Coinbase Prime Custody",
-                "to_entity": "Ví Lạnh Cá Voi Tổ Chức (1P5ZED...)",
-                "symbols": "BTC",
-                "summary": "Tổ chức tài chính rút lượng lớn Bitcoin khỏi sàn giao dịch về lưu ký dài hạn, tạo cú sốc cạn kiệt nguồn cung (Supply Shock).",
-                "full_content": (
-                    "[BÁO ĐỘNG DÒNG TIỀN ON-CHAIN - WHALE ALERT TELEGRAM]\n"
-                    "Kênh: Whale Alert Official (@whale_alert_io | 320,000+ subs)\n"
-                    "Link dẫn chứng: https://t.me/whale_alert_io/39102\n"
-                    "Thời gian: Vừa xong | Mức độ cảnh báo: HIGH (ĐỎ)\n\n"
-                    "Chi tiết giao dịch:\n"
-                    "🚨 2,850 BTC (Tương đương 268,520,000 USD) vừa được rút khỏi Coinbase Prime.\n"
-                    "- Ví gửi: Coinbase Prime Cold Storage\n"
-                    "- Ví nhận: 1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ (Ví tích lũy cá voi)\n"
-                    "- TxHash: 4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b\n\n"
-                    "Phân tích tác động thị trường:\n"
-                    "Khối lượng Bitcoin lưu hành trên các sàn CEX tiếp tục chạm đáy 4 năm. "
-                    "Hành vi rút coin quy mô trăm triệu USD thường là dấu hiệu gom hàng chiến lược của các quỹ ETF "
-                    "hoặc tập đoàn doanh nghiệp, làm giảm áp lực bán tức thời và củng cố hỗ trợ vùng giá cao."
-                ),
-            },
-            {
-                "title": "⚠️ CEX Deposit Warning: Ví cá mập ngủ đông nạp 15,200 ETH ($48.6M) lên Binance",
-                "source": "Telegram: Lookonchain Official (@lookonchain)",
-                "url": "https://t.me/lookonchain/1842",
-                "impact": "HIGH",
-                "flow_direction": "CEX_DEPOSIT_DUMP_RISK",
-                "flow_volume_usd": 48600000.0,
-                "from_entity": "Ví Cá Mập ICO 2017 (0x7a2...)",
-                "to_entity": "Binance Hot Wallet (0x28c...)",
-                "symbols": "ETH",
-                "summary": "Cảnh báo áp lực xả: Một ví cá mập không hoạt động suốt 6 năm vừa nạp toàn bộ lượng ETH lên sàn Binance.",
-                "full_content": (
-                    "[CẢNH BÁO SMART MONEY DUMP - LOOKONCHAIN TELEGRAM]\n"
-                    "Kênh: Lookonchain Official (@lookonchain | 240,000+ subs)\n"
-                    "Link dẫn chứng: https://t.me/lookonchain/1842\n"
-                    "Thời gian: 15 phút trước | Phân loại: DUMP RISK ALERT\n\n"
-                    "Chi tiết dòng tiền:\n"
-                    "⚠️ Cá mập tham gia ICO Ethereum năm 2017 với giá vốn $0.31/ETH vừa chuyển 15,200 ETH ($48,640,000 USD) lên Binance Deposit.\n"
-                    "- Lợi nhuận tích lũy ước tính: +10,400 lần vốn ban đầu.\n"
-                    "- Lịch sử giao dịch ví cho thấy địa chỉ này từng nạp sàn 5,000 ETH vào tháng 3/2024 và thị trường điều chỉnh -6% ngay sau đó.\n\n"
-                    "Khuyến nghị rủi ro:\n"
-                    "Phe Mua (Bulls) cần thận trọng quan sát thanh khoản sổ lệnh (Orderbook Depth) vùng $3,200 - $3,250. "
-                    "Khả năng cao cá voi sẽ thực hiện chia nhỏ lệnh TWAP để xả hàng dần trong các phiên Mỹ."
-                ),
-            },
-            {
-                "title": "💵 Stablecoin Inflow: Bơm 1,000,000,000 USDT tươi thẳng lên sàn Binance & Bybit",
-                "source": "Telegram: Spot On Chain Alerts (@spotonchain)",
-                "url": "https://t.me/spotonchain/928",
-                "impact": "HIGH",
-                "flow_direction": "STABLECOIN_INFLOW_PUMP",
-                "flow_volume_usd": 1000000000.0,
-                "from_entity": "Tether Treasury Multisig",
-                "to_entity": "Binance & Bybit CEX Pools",
-                "symbols": "USDT,BTC,ETH",
-                "summary": "Thanh khoản tiền mặt tăng vọt: Kho bạc Tether vừa mint và nạp 1 tỷ USD vào các sàn phái sinh, củng cố lực cầu mua gom.",
-                "full_content": (
-                    "[TÍN HIỆU THANH KHOẢN TIỀN TƯƠI - SPOT ON CHAIN]\n"
-                    "Kênh: Spot On Chain (@spotonchain | 110,000+ subs)\n"
-                    "Link: https://t.me/spotonchain/928\n"
-                    "Thời gian: Hôm nay | Loại hình: STABLECOIN MINT & CEX DEPOSIT\n\n"
-                    "Chi tiết thanh khoản:\n"
-                    "💵 Tether Treasury vừa hoàn tất chuyển 1,000,000,000 USDT lên các sàn CEX lớn (Binance nhận 750M, Bybit nhận 250M).\n"
-                    "- Tỷ lệ dự trữ tiền mặt (Dry Powder) trên các sàn phái sinh tăng vọt lên mức kỷ lục trong quý.\n"
-                    "- Dữ liệu lịch sử 12 tháng qua chỉ ra 80% các đợt bơm 1B+ USDT đều đi kèm nhịp bật tăng mạnh của Bitcoin trong vòng 48h."
-                ),
-            },
-            {
-                "title": "🔍 Quỹ Market Maker Jump Trading điều chuyển 450,000 SOL ($78.3M) sang ví thanh khoản",
-                "source": "Telegram: Arkham Intel Alerts (@arkham_intel)",
-                "url": "https://t.me/arkham_intel/4819",
-                "impact": "MEDIUM",
-                "flow_direction": "WHALE_SWAP",
-                "flow_volume_usd": 78300000.0,
-                "from_entity": "Jump Trading Custody Vault",
-                "to_entity": "DeFi Liquidity Hub & CEX Reserve",
-                "symbols": "SOL",
-                "summary": "Động thái tái cơ cấu vị thế của Market Maker lớn trên hệ sinh thái Solana trước thềm các phiên giao dịch biến động.",
-                "full_content": (
-                    "[BÁO CÁO ĐỊNH DANH VÍ TỔ CHỨC - ARKHAM INTEL]\n"
-                    "Kênh: Arkham Intel Alerts (@arkham_intel | 180,000+ subs)\n"
-                    "Link: https://t.me/arkham_intel/4819\n"
-                    "Nội dung: Phân tích các ví được giải mã danh tính của Jump Trading. "
-                    "Lượng SOL được chia đều vào các cụm thanh khoản trên Raydium và tài khoản nạp sàn Coinbase để duy trì cơ chế Delta Neutral."
-                ),
-            },
-            {
-                "title": "🚨 CEX Outflow: 35,000,000 XRP ($38.5M) rút ròng từ sàn Upbit Hàn Quốc",
-                "source": "Telegram: WhaleBot Alerts (@whalebot_alerts)",
-                "url": "https://t.me/whalebot_alerts/1209",
-                "impact": "MEDIUM",
-                "flow_direction": "CEX_WITHDRAW_ACCUMULATION",
-                "flow_volume_usd": 38500000.0,
-                "from_entity": "Upbit CEX Hot Wallet",
-                "to_entity": "Ví Lạnh Riêng (rEb8nz...)",
-                "symbols": "XRP",
-                "summary": "Các nhà đầu tư lớn Hàn Quốc gia tăng rút coin về ví bảo mật cá nhân, giảm lượng hàng trôi nổi.",
-                "full_content": (
-                    "[BÁO ĐỘNG DÒNG TIỀN HÀN QUỐC - WHALEBOT ALERTS]\n"
-                    "Kênh: WhaleBot Alerts (@whalebot_alerts | 95,000+ subs)\n"
-                    "Link: https://t.me/whalebot_alerts/1209\n"
-                    "Chi tiết: 35 triệu XRP vừa được rút khỏi Upbit về ví lạnh không xác định. Phí mạng lưới Ripple tăng nhẹ."
-                ),
-            }
-        ]
+        """Exchange wallet flows (Etherscan V2, needs ETHERSCAN_API_KEY) + very large BTC mempool transactions."""
+        from src.integrations.market_data.feeds import RealMarketFeeds, parse_exchange_wallets
+        from src.integrations.market.binance import BinanceSpotMarketAdapter
+        from src.modules.settings.service import TradeSettingsService
 
-        results = []
-        for r in flow_records:
-            results.append({
-                "category": "ONCHAIN_FLOW",
-                "impact_level": r["impact"],
-                "source_name": r["source"],
-                "source_url": r["url"],
-                "title": r["title"],
-                "summary": r["summary"],
-                "full_content": r["full_content"],
-                "symbols_mentioned": r["symbols"],
-                "flow_direction": r["flow_direction"],
-                "flow_volume_usd": Decimal(str(r["flow_volume_usd"])),
-                "from_entity": r["from_entity"],
-                "to_entity": r["to_entity"],
-                "is_high_value": True,
-                "retention_days": 14,
-                "published_at": now - timedelta(hours=2),
-                "expires_at": now + timedelta(days=14),
-            })
-        return results
+        market = BinanceSpotMarketAdapter()
+        try:
+            eth_price = await market.fetch_ticker_price("ETH/USDT")
+            btc_price = await market.fetch_ticker_price("BTC/USDT")
+        except Exception as exc:
+            logger.warning("onchain_price_lookup_failed", error=str(exc))
+            return []
+        wallets = parse_exchange_wallets(TradeSettingsService.get_cached_str("ONCHAIN_EXCHANGE_WALLETS", ""))
+        return await RealMarketFeeds().fetch_onchain_flows(
+            wallets, eth_price, btc_price,
+            min_usd=TradeSettingsService.get_cached_float("ONCHAIN_MIN_FLOW_USD", 10_000_000.0),
+            min_btc=TradeSettingsService.get_cached_float("ONCHAIN_MIN_BTC_TX", 500.0),
+        )
 
     async def fetch_dex_and_meme_signals(self) -> List[Dict[str, Any]]:
         """Fetch trending DEX tokens and social alpha mentions with CA extraction and hype scoring."""

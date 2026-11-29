@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import get_logger
 from src.database.models import PaperPosition, TrackedTradingPlan
-from src.integrations.market.binance_execution import build_execution_adapter
 from src.modules.execution.paper_simulator import PaperTradingSimulator
 from src.modules.risk.circuit_breaker import circuit_breaker
 from src.modules.risk.macro_sensor import macro_sensor
@@ -110,9 +109,28 @@ async def trigger_emergency_kill_switch(
     exchange_result: Dict[str, Any] = {"cancelled_symbols_count": 0}
     liquidation: Dict[str, Any] = {"sold": [], "skipped": [], "failed": [], "executed": False}
     if exec_mode in LIVE_EXECUTION_MODES:
-        adapter = execution_adapter or build_execution_adapter()
-        exchange_result = await adapter.cancel_all_open_orders()
-        liquidation = await adapter.liquidate_spot_balances(protected_assets=protected)
+        if execution_adapter is not None:
+            # Injected adapter (tests / legacy Binance adapter)
+            exchange_result = await execution_adapter.cancel_all_open_orders()
+            liquidation = await execution_adapter.liquidate_spot_balances(protected_assets=protected)
+        else:
+            # Every live-enabled Bybit / OKX account: cancel all orders, sell everything except protected / stables
+            from src.database.models import ExchangeAccount
+            from src.modules.execution.live_backend import SUPPORTED_LIVE_EXCHANGES, build_client, liquidate_live_account
+
+            accounts = (await session.execute(
+                select(ExchangeAccount).where(ExchangeAccount.is_live_execution_enabled.is_(True))
+            )).scalars().all()
+            for acct in accounts:
+                if (acct.exchange_name or "").upper() not in SUPPORTED_LIVE_EXCHANGES:
+                    continue
+                try:
+                    res = await liquidate_live_account(build_client(acct), protected)
+                except Exception as exc:
+                    res = {"sold": [], "skipped": [], "failed": [{"asset": acct.account_group, "error": str(exc)[:200]}]}
+                for k in ("sold", "skipped", "failed"):
+                    liquidation[k].extend(res.get(k, []))
+                exchange_result["cancelled_symbols_count"] = exchange_result.get("cancelled_symbols_count", 0) + 1
         liquidation["executed"] = True
 
     await persist_risk_state(session)

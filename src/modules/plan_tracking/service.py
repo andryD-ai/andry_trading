@@ -683,10 +683,20 @@ class PlanTrackingService:
         current_price: float,
         trend_regime: Optional[str] = None,
         rsi_14: Optional[float] = None,
+        price_low: Optional[float] = None,
+        price_high: Optional[float] = None,
+        include_strategies: Optional[List[str]] = None,
+        exclude_strategies: Optional[List[str]] = None,
     ) -> List[TrackedTradingPlan]:
-        """Evaluate all active/waiting/partial plans against current price to update status, trailing SL, and PnL."""
+        """
+        Evaluate all active/waiting/partial plans against current price to update status, trailing SL, and PnL.
+        price_low / price_high: traded range since the previous scan (1s candles). Resting orders, take-profits and
+        stops are triggered on a touch inside that range, as on the exchange, not only on the last price.
+        """
         now = datetime.now(timezone.utc)
         curr_dec = Decimal(str(round(current_price, 8)))
+        lo_dec = min(curr_dec, Decimal(str(round(price_low, 8)))) if price_low else curr_dec
+        hi_dec = max(curr_dec, Decimal(str(round(price_high, 8)))) if price_high else curr_dec
 
         # Fetch open plans for this symbol
         stmt = select(TrackedTradingPlan).where(
@@ -695,6 +705,12 @@ class PlanTrackingService:
         )
         result = await self.session.execute(stmt)
         plans = result.scalars().all()
+        if include_strategies:
+            inc = {x.upper() for x in include_strategies}
+            plans = [pl for pl in plans if (pl.execution_strategy or "").upper() in inc]
+        if exclude_strategies:
+            exc = {x.upper() for x in exclude_strategies}
+            plans = [pl for pl in plans if (pl.execution_strategy or "").upper() not in exc]
         updated = []
 
         from src.modules.execution.paper_simulator import resolve_capital_bucket as _rcb, round_trip_cost_pct as _rtc
@@ -797,8 +813,13 @@ class PlanTrackingService:
                         await backend.cancel_entry_orders(p, f"RISK_PAUSE:{gate_reason}")
                         continue
                     caps = self.macro_news_size_caps(p)
+                    was_resting = bool(await backend.open_entry_orders(p.id))
                     await backend.place_entry_orders(p, float(curr_dec), **caps)
-                    pos_filled = await backend.sync_entry_orders(p, float(curr_dec))
+                    if was_resting:
+                        pos_filled = await backend.sync_entry_orders(p, float(curr_dec), float(lo_dec), float(hi_dec))
+                    else:
+                        # Orders placed during this scan cannot fill on a touch that happened before they existed
+                        pos_filled = await backend.sync_entry_orders(p, float(curr_dec))
                 except Exception as exec_err:
                     logger.warning("entry_execution_failed", error=str(exec_err), plan_code=p.plan_code)
                     continue
@@ -818,7 +839,7 @@ class PlanTrackingService:
                         if not allowed:
                             await backend.cancel_entry_orders(p, f"RISK_PAUSE:{gate_reason}")
                         else:
-                            scaled = await backend.sync_entry_orders(p, float(curr_dec))
+                            scaled = await backend.sync_entry_orders(p, float(curr_dec), float(lo_dec), float(hi_dec))
                             if scaled is not None and scaled.entry_price != p.entry_executed_price:
                                 p.entry_executed_price = scaled.entry_price
                 except Exception as exec_err:
@@ -834,8 +855,10 @@ class PlanTrackingService:
                 sl_updated = False
 
                 if p.direction == "BULLISH":
+                    # Touch-based triggers; if stop and target were both touched since the last scan, assume the stop first
+                    sl_touched = lo_dec <= p.stop_loss
                     # Check TP2 Hit
-                    if p.take_profit_2 and curr_dec >= p.take_profit_2:
+                    if p.take_profit_2 and hi_dec >= p.take_profit_2 and not sl_touched:
                         p.status = "HIT_TP2"
                         p.prediction_result = "ACCURATE_WIN"
                         p.closed_at = now
@@ -844,7 +867,7 @@ class PlanTrackingService:
                         exit_price_val = float(p.take_profit_2)
                         logger.info("plan_hit_tp2", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     # Check TP1 Hit (only when not yet partial-closed)
-                    elif p.status == "ACTIVE" and curr_dec >= p.take_profit_1:
+                    elif p.status == "ACTIVE" and hi_dec >= p.take_profit_1 and not sl_touched:
                         close_ratio = self._resolve_tp1_exit_ratio(p.direction, p_trend, rsi_14, bool(p.take_profit_2))
                         if is_macro_news and p.take_profit_2:
                             close_ratio = 0.5
@@ -866,7 +889,7 @@ class PlanTrackingService:
                             partial_new_sl = float(p.stop_loss)
                             logger.info("plan_tp1_partial_riding_tp2", plan_code=p.plan_code, close_ratio=close_ratio, locked_sl=partial_new_sl)
                     # Check Stop Loss / Trailing SL Hit
-                    elif curr_dec <= p.stop_loss:
+                    elif sl_touched:
                         # Price may have gapped through the stop between polls: fill at the observed price
                         sl_fill = min(p.stop_loss, curr_dec)
                         pnl_sl_pct = ((sl_fill - entry_p) / entry_p) * Decimal("100")
@@ -926,8 +949,9 @@ class PlanTrackingService:
                                 logger.info("plan_sl_moved_to_fee_covered_breakeven", plan_code=p.plan_code, threshold=float(be_threshold), breakeven=float(fee_be))
 
                 elif p.direction == "BEARISH":
+                    sl_touched = hi_dec >= p.stop_loss
                     # Check TP2 Hit
-                    if p.take_profit_2 and curr_dec <= p.take_profit_2:
+                    if p.take_profit_2 and lo_dec <= p.take_profit_2 and not sl_touched:
                         p.status = "HIT_TP2"
                         p.prediction_result = "ACCURATE_WIN"
                         p.closed_at = now
@@ -936,7 +960,7 @@ class PlanTrackingService:
                         exit_price_val = float(p.take_profit_2)
                         logger.info("plan_hit_tp2_bearish", plan_code=p.plan_code, pnl=float(p.realized_pnl_pct))
                     # Check TP1 Hit (only when not yet partial-closed)
-                    elif p.status == "ACTIVE" and curr_dec <= p.take_profit_1:
+                    elif p.status == "ACTIVE" and lo_dec <= p.take_profit_1 and not sl_touched:
                         close_ratio = self._resolve_tp1_exit_ratio(p.direction, p_trend, rsi_14, bool(p.take_profit_2))
                         if is_macro_news and p.take_profit_2:
                             close_ratio = 0.5
@@ -957,7 +981,7 @@ class PlanTrackingService:
                             partial_new_sl = float(p.stop_loss)
                             logger.info("plan_tp1_partial_bearish_riding_tp2", plan_code=p.plan_code, close_ratio=close_ratio, locked_sl=partial_new_sl)
                     # Check Stop Loss / Trailing SL Hit
-                    elif curr_dec >= p.stop_loss:
+                    elif sl_touched:
                         sl_fill = max(p.stop_loss, curr_dec)
                         pnl_sl_pct = ((entry_p - sl_fill) / entry_p) * Decimal("100")
                         if p.status == "TP1_PARTIAL":

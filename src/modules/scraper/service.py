@@ -38,11 +38,8 @@ class ScraperService:
 
         total_articles += await self._upsert_calendar_events(macro_items)
 
-        # Save Market Articles
-        for a in etf_items + news_items + flow_items:
-            art = MarketIntelligenceArticle(**a)
-            self.session.add(art)
-            total_articles += 1
+        # Save Market Articles (real feeds are re-fetched often: store each item once)
+        total_articles += await self._insert_new_articles(etf_items + news_items + flow_items)
 
         # Save Meme Signals
         for m in meme_signals:
@@ -78,6 +75,42 @@ class ScraperService:
             self.session.add(MarketIntelligenceArticle(**a))
             inserted += 1
         return inserted
+
+    async def _insert_new_articles(self, items: List[Dict[str, Any]]) -> int:
+        """Insert feed items not stored yet (ETF by title, news / on-chain by source URL)."""
+        inserted = 0
+        seen = set()
+        for a in items:
+            if a.get("category") == "ETF_FLOW":
+                key_col, key_val = MarketIntelligenceArticle.title, a["title"]
+            else:
+                key_col, key_val = MarketIntelligenceArticle.source_url, a.get("source_url")
+            if not key_val or (a.get("category"), key_val) in seen:
+                continue
+            seen.add((a.get("category"), key_val))
+            exists = (await self.session.execute(
+                select(MarketIntelligenceArticle.id).where(
+                    MarketIntelligenceArticle.category == a["category"], key_col == key_val
+                ).limit(1)
+            )).first()
+            if exists:
+                continue
+            self.session.add(MarketIntelligenceArticle(**a))
+            inserted += 1
+        return inserted
+
+    async def refresh_market_feeds(self, news: bool = True, onchain: bool = True, etf: bool = True) -> Dict[str, int]:
+        """Periodic refresh of the real news / on-chain / ETF feeds (used by the worker)."""
+        counts = {"news": 0, "onchain": 0, "etf": 0}
+        if news:
+            counts["news"] = await self._insert_new_articles(await self.scraper.fetch_mainstream_crypto_news())
+        if onchain:
+            counts["onchain"] = await self._insert_new_articles(await self.scraper.fetch_onchain_flow_alerts())
+        if etf:
+            counts["etf"] = await self._insert_new_articles(await self.scraper.fetch_etf_flows())
+        await self.session.commit()
+        logger.info("market_feeds_refreshed", **counts)
+        return counts
 
     async def refresh_macro_calendar(self) -> int:
         """Calendar-only refresh (used hourly by the worker); returns the number of new events stored."""
@@ -137,7 +170,8 @@ class ScraperService:
         limit: int = 40,
     ) -> List[Dict[str, Any]]:
         """Retrieve macro, ETF, and news articles sorted by hotness and/or date."""
-        query = select(MarketIntelligenceArticle).order_by(desc(MarketIntelligenceArticle.published_at))
+        from src.integrations.market_data.feeds import real_feed_filter
+        query = select(MarketIntelligenceArticle).where(real_feed_filter()).order_by(desc(MarketIntelligenceArticle.published_at))
         if category and category.upper() != "ALL":
             if category.upper() == "MACRO_ECONOMIC":
                 # The real calendar is stored as FOREX_FACTORY_CALENDAR
@@ -273,7 +307,12 @@ class ScraperService:
         net_etf_sum = sum(etf_inflows) if etf_inflows else 0.0
         high_risk_cnt = sum(1 for a in recent_articles if a.get("impact_level") == "HIGH")
 
-        if net_etf_sum > 50_000_000:
+        if not etf_inflows:
+            bias = "NEUTRAL"
+            confidence = 0
+            headline = "Chưa có dữ liệu dòng tiền ETF (cần SOSOVALUE_API_KEY) - không đưa ra dự báo xu hướng."
+            plan_hint = "Lập kế hoạch theo kỹ thuật và quản trị rủi ro; xem lịch tin vĩ mô USD bên dưới."
+        elif net_etf_sum > 50_000_000:
             bias = "BULLISH"
             confidence = 78
             headline = f"Xu hướng Tích Cực (Bullish): Dòng tiền Spot ETF mua ròng +${net_etf_sum / 1_000_000:.1f}M USD dẫn dắt thị trường."
@@ -291,7 +330,8 @@ class ScraperService:
 
         from src.integrations.macro.official_sources import OfficialMacroFetcher
         from src.modules.strategies.macro_actuals import last_status
-        data_sources = {**OfficialMacroFetcher().key_status(), **last_status()}
+        from src.integrations.market_data.feeds import RealMarketFeeds
+        data_sources = {**OfficialMacroFetcher().key_status(), **RealMarketFeeds().key_status(), **last_status()}
 
         return {
             "generated_at": now_vn.isoformat(),

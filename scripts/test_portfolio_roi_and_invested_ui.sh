@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${PROJECT_ROOT}"
+PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"
+[ -f "$PYTHON_BIN" ] || PYTHON_BIN="python3"
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
+
 echo "=== Test: Portfolio ROI on Total Capital & Currently Invested UI ==="
 
 # 1. JS syntax check on src/web/router.py
@@ -39,18 +46,20 @@ print("Dashboard UI markers: OK")
 PY
 
 # 2. Backend test: used_margin_usd in combined + clean reset_portfolio
-.venv/bin/python3 - <<'PY'
-import asyncio
-from src.database.session import AsyncSessionLocal
+#    Runs inside a rolled-back DB transaction on a sandbox portfolio (no real data is modified).
+"$PYTHON_BIN" - <<'PY'
+import asyncio, logging
+logging.disable(logging.WARNING)
+from risk_test_harness import sandbox_session, make_portfolio, isolate_writes
 from src.modules.execution.paper_simulator import PaperTradingSimulator
 from src.modules.plan_tracking.service import PlanTrackingService
 
 async def main():
-    async with AsyncSessionLocal() as session:
-        sim = PaperTradingSimulator(session)
-        await sim.reset_portfolio(initial_balance=1500.0)
+    async with sandbox_session() as session, isolate_writes(session):
+        port = await make_portfolio(session, 1500.0)
+        sim = PaperTradingSimulator(session, portfolio_name=port.name)
 
-        plan_service = PlanTrackingService(session)
+        plan_service = PlanTrackingService(session=session, portfolio_name=port.name)
         plan = await plan_service.create_plan(
             symbol="TESTINVEST/USDT",
             title="Test Invested UI",
@@ -67,7 +76,9 @@ async def main():
             execution_strategy="SWING_TRADE",
         )
 
-        # Open a position in STABLECOIN
+        # Open a position in STABLECOIN. Mark the plan ACTIVE like the tracker does: a plan still in
+        # WAITING_ENTRY is reported as pending margin on top of the open position's margin.
+        plan.status = "ACTIVE"
         pos = await sim.execute_plan_entry(plan=plan, current_price=50000.0)
         assert pos is not None, "Expected position to open"
         expected_margin = float(pos.allocated_margin_usd)
@@ -82,9 +93,7 @@ async def main():
 
         # Clean reset must clear all historical/open positions and zero all buckets
         await sim.reset_portfolio(initial_balance=1500.0)
-        # Clean up test plan row
-        await session.delete(plan)
-        await session.commit()
+        # The sandbox rollback removes the test plan.
         summary_after = await sim.get_portfolio_summary()
         assert summary_after["combined"]["used_margin_usd"] == 0.0
         assert summary_after["buckets"]["STABLECOIN"]["realized_pnl_usd"] == 0.0

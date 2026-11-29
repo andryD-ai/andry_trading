@@ -6,7 +6,7 @@
 # 2. Per-bucket metrics (MEMECOIN) show negative realized PnL and increment loss_trades.
 # 3. Overall portfolio totals (combined net profit, ROI, loss_trades) reflect negative PnL.
 # 4. Auto-reconciliation ensures closed plans in TrackedTradingPlan are never omitted from profile.
-# 5. Operates in an isolated test sandbox so DEFAULT_PAPER data is strictly preserved.
+# 5. Runs inside a rolled-back DB transaction (scripts/risk_test_harness.py): no real data is modified.
 # =================================================================
 set -eo pipefail
 
@@ -17,7 +17,7 @@ echo "================================================================="
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-export PYTHONPATH="$ROOT_DIR"
+export PYTHONPATH="$ROOT_DIR:$ROOT_DIR/scripts"
 PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
 
 if [ ! -f "$PYTHON_BIN" ]; then
@@ -25,22 +25,30 @@ if [ ! -f "$PYTHON_BIN" ]; then
 fi
 
 $PYTHON_BIN -c "
-import asyncio
+import asyncio, logging
+logging.disable(logging.WARNING)
 from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy import select, delete
 
-from src.database.session import async_session_factory
+from risk_test_harness import sandbox_session, make_portfolio, isolate_writes
 from src.database.models import TrackedTradingPlan, PaperPosition, Portfolio, PaperOrder
 from src.modules.plan_tracking.service import PlanTrackingService
 from src.modules.execution.paper_simulator import PaperTradingSimulator
 
 async def run_tests():
-    async with async_session_factory() as session:
+    # Rolled-back sandbox transaction: no real portfolio / plan rows are written.
+    async with sandbox_session() as session, isolate_writes(session):
         print('--- [1/3] Testing Isolated Portfolio Setup with Negative Meme SL Trade ---')
-        test_port_name = 'TEST_NEGATIVE_PNL_SANDBOX'
+        port = await make_portfolio(session, 1000.0)
+        # Reconciliation only runs for DEFAULT_PAPER or portfolios whose name contains SANDBOX
+        port.name = port.name + '_SANDBOX'
+        await session.commit()
+        test_port_name = port.name
         sim = PaperTradingSimulator(session, portfolio_name=test_port_name)
-        port = await sim.reset_portfolio(initial_balance=1000.0)
+        # Sandbox defaults give each bucket \$100k; use a realistic meme bucket so the bucket ROI is visibly negative
+        from src.modules.settings.service import TradeSettingsService
+        TradeSettingsService._cache['CAPITAL_MEMECOIN_USD'] = 500.0
 
         # Create a test meme plan with -10% SL
         plan_service = PlanTrackingService(session, portfolio_name=test_port_name)
@@ -107,12 +115,7 @@ async def run_tests():
         assert rec_summary['buckets']['MEMECOIN']['loss_trades'] >= 1, 'Reconciliation failed for MEMECOIN bucket'
         print('  ✓ Auto-reconciliation successfully recovered closed trade into portfolio without data loss')
 
-        # Clean up test rows from sandbox
-        await session.execute(delete(PaperOrder).where(PaperOrder.portfolio_id == port.id))
-        await session.execute(delete(PaperPosition).where(PaperPosition.portfolio_id == port.id))
-        await session.execute(delete(TrackedTradingPlan).where(TrackedTradingPlan.id == meme_plan.id))
-        await session.execute(delete(Portfolio).where(Portfolio.id == port.id))
-        await session.commit()
+        # No cleanup needed: the sandbox transaction is rolled back.
 
     print('\n🎉 ALL NEGATIVE PNL ACCOUNTING & RECONCILIATION TESTS PASSED 100%!')
 

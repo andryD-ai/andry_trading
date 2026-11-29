@@ -190,8 +190,9 @@ async def test_versioned_migration():
         for k, v in RISK_PROFILE_V3_OVERRIDES.items():
             got = await TradeSettingsService.get_setting(s, k)
             assert float(got) == float(v), f"{k}: expected {v}, got {got}"
-        assert (await TradeSettingsService.get_setting(s, "RISK_PROFILE_VERSION")) == 3
-    print("✅ [7] Migration v3 applies only v3 keys; manual edits of v2 keys survive")
+        from src.modules.settings.service import RISK_PROFILE_VERSION
+        assert (await TradeSettingsService.get_setting(s, "RISK_PROFILE_VERSION")) == RISK_PROFILE_VERSION
+    print("✅ [7] Migrations after v2 apply only their own keys; manual edits of v2 keys survive")
 
 
 async def main():

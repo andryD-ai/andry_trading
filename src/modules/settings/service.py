@@ -407,7 +407,7 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
     },
     {
         "key": "ACCOUNT_EXCHANGE_STABLE_MARGIN",
-        "value": "BINANCE",
+        "value": "BYBIT",
         "data_type": "str",
         "category": "execution",
         "description": "Exchange used by the STABLE_MARGIN account group (spot + margin buckets)",
@@ -581,6 +581,69 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "description": "Fed funds upper bound: difference from forecast (pp) counted as a clear surprise",
     },
     {
+        "key": "ONCHAIN_EXCHANGE_WALLETS",
+        "value": "",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Exchange hot wallets to watch on Ethereum: JSON {\"0xaddr\": \"Label\"} or Label:0xaddr,... (empty = built-in list)",
+    },
+    {
+        "key": "ONCHAIN_MIN_FLOW_USD",
+        "value": "10000000",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minimum USD value of an exchange wallet transfer to record as an on-chain flow",
+    },
+    {
+        "key": "ONCHAIN_MIN_BTC_TX",
+        "value": "500",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minimum BTC amount of a mempool transaction to record as a large BTC transfer",
+    },
+    {
+        "key": "LIVE_CANARY_MAX_ORDER_USD",
+        "value": "15.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "CANARY live mode: maximum value of any single live entry order (USD)",
+    },
+    {
+        "key": "LIVE_CANARY_MAX_ORDERS_PER_DAY",
+        "value": "5",
+        "data_type": "int",
+        "category": "execution",
+        "description": "CANARY live mode: maximum live entry orders per UTC day",
+    },
+    {
+        "key": "LIVE_PARTIAL_FILL_MAX_SECONDS",
+        "value": "60",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Live: cancel the rest of a partially filled entry after this many seconds so the filled part gets its stop",
+    },
+    {
+        "key": "BYBIT_MAKER_FEE_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Bybit spot maker fee (%) for resting limit fills (live reads the real rate from the account)",
+    },
+    {
+        "key": "BYBIT_TAKER_FEE_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Bybit spot taker fee (%)",
+    },
+    {
+        "key": "BYBIT_MIN_NOTIONAL_USD",
+        "value": "5.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Bybit minimum order value (USD); smaller tranches are merged",
+    },
+    {
         "key": "SPOT_TAKER_FEE_PCT",
         "value": "0.10",
         "data_type": "float",
@@ -670,10 +733,16 @@ RISK_PROFILE_V3_OVERRIDES: Dict[str, str] = {
     "MARGIN_MAX_HOLD_HOURS": "72.00",
     "MAX_PENDING_PLANS": "8",
 }
+# v4: primary live venues are Bybit (spot + margin account) and OKX (meme account)
+RISK_PROFILE_V4_OVERRIDES: Dict[str, str] = {
+    "ACCOUNT_EXCHANGE_STABLE_MARGIN": "BYBIT",
+    "ACCOUNT_EXCHANGE_MEME": "OKX",
+}
 # Each version is applied once, in order; later manual edits are never overwritten again
 RISK_PROFILE_MIGRATIONS: Dict[int, Dict[str, str]] = {
     2: RISK_PROFILE_V2_OVERRIDES,
     3: RISK_PROFILE_V3_OVERRIDES,
+    4: RISK_PROFILE_V4_OVERRIDES,
 }
 RISK_PROFILE_VERSION = max(RISK_PROFILE_MIGRATIONS)
 # Current target value of every migrated key (latest version wins)

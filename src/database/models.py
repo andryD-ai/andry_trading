@@ -135,7 +135,7 @@ class TradeSetting(Base, TimestampMixin):
     __tablename__ = "trade_settings"
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True, index=True)
-    value: Mapped[str] = mapped_column(String(512), nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)  # TEXT: JSON state (lock state, wallet lists) can exceed 512 chars
     data_type: Mapped[str] = mapped_column(String(16), nullable=False, default="str")  # float, int, bool, str
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="general", index=True)
     description: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)

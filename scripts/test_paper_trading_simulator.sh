@@ -14,33 +14,23 @@ if [ ! -f "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"
 fi
 
-# Ensure database tables exist
-$PYTHON_BIN -c "
-import asyncio
-from src.database.session import engine
-from src.database.base import Base
-import src.database.models
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
 
-async def init_tables():
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    print('DB schema verified and tables synchronized successfully.')
-
-asyncio.run(init_tables())
-"
-
+# Runs inside a rolled-back DB transaction (scripts/risk_test_harness.py): no real data is modified.
 $PYTHON_BIN - << 'EOF'
-import asyncio
+import asyncio, logging
+logging.disable(logging.WARNING)
 from decimal import Decimal
-from src.database.session import AsyncSessionLocal
+from risk_test_harness import sandbox_session, make_portfolio, isolate_writes
 from src.modules.execution.paper_simulator import PaperTradingSimulator
 from src.modules.plan_tracking.service import PlanTrackingService
 from src.database.models import Portfolio, PaperPosition, PaperOrder
 
 async def test_paper_engine():
-    async with AsyncSessionLocal() as session:
-        # Use isolated test portfolio to never wipe or corrupt DEFAULT_PAPER data
-        sim = PaperTradingSimulator(session, portfolio_name="TEST_SANDBOX_PORTFOLIO")
+    async with sandbox_session() as session, isolate_writes(session):
+        # Unique sandbox portfolio inside the rolled-back transaction
+        port = await make_portfolio(session, 10000.0)
+        sim = PaperTradingSimulator(session, portfolio_name=port.name)
         
         # 1. Test Portfolio Reset & Init
         portfolio = await sim.reset_portfolio(initial_balance=10000.0)
@@ -49,7 +39,7 @@ async def test_paper_engine():
         print("✅ [1/5] Portfolio initialization to $10,000 USD: PASS")
 
         # 2. Create sample test plan
-        plan_service = PlanTrackingService(session, portfolio_name="TEST_SANDBOX_PORTFOLIO")
+        plan_service = PlanTrackingService(session=session, portfolio_name=port.name)
         plan = await plan_service.create_plan(
             symbol="TEST/USDT",
             title="Test Bullish Swing Long",
@@ -78,12 +68,15 @@ async def test_paper_engine():
         pos = summary["open_positions"][0]
         assert pos["symbol"] == "TEST/USDT"
         assert pos["direction"] == "LONG"
-        # 5% of STABLECOIN bucket ($6,500 -> $325) or total portfolio ($10,000 -> $500)
-        assert 100.0 <= pos["allocated_margin_usd"] <= 500.0, f"Unexpected allocation: {pos['allocated_margin_usd']}"
-        # Slippage: buy executed slightly above 100 (100.05)
-        assert pos["entry_price"] > 100.0
+        # Risk-based sizing: 0.5% of $10k equity / (10% SL distance + 0.3% round-trip cost) ~= $485 notional
+        # (allocation_pct no longer drives size; capped by 15% max weight per asset)
+        expected_notional = 10000.0 * 0.005 / (0.10 + 0.003)
+        assert abs(pos["allocated_margin_usd"] - expected_notional) < 0.02 * expected_notional, f"Unexpected allocation: {pos['allocated_margin_usd']} vs ~{expected_notional:.2f}"
+        # Entries are resting post-only orders: filled at the limit (zone edge capped at market = 100),
+        # maker fee only, no slippage.
+        assert pos["entry_price"] <= 100.0 and pos["entry_price"] >= 95.0, f"Unexpected maker fill price {pos['entry_price']}"
         assert pos["fees_paid_usd"] > 0.0
-        print("✅ [3/5] Entry Order execution with slippage (0.05%) and fee (0.04%): PASS")
+        print(f"✅ [3/5] Maker entry fill at limit ({pos['entry_price']}) with maker fee, risk-based size ${pos['allocated_margin_usd']:.2f}: PASS")
 
         # 4. Floating price update
         # Price rises to 110.0 (+10%)
@@ -107,10 +100,7 @@ async def test_paper_engine():
         assert summary["total_equity_usd"] > 10000.0
         print(f"✅ [5/5] Take Profit exit fill, fee deduction & Net PnL realized (+${summary['realized_pnl_usd']:.2f}): PASS")
 
-        # Clean up test plan and positions
-        await sim.reset_portfolio(initial_balance=10000.0)
-        await session.delete(plan)
-        await session.commit()
+        # No cleanup needed: the sandbox transaction is rolled back.
 
 asyncio.run(test_paper_engine())
 EOF

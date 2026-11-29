@@ -2,7 +2,7 @@
 
 Capital buckets map to two real exchange accounts (see exchange_accounts.account_group):
 - MEMECOIN              -> account group MEME          (default exchange: OKX)
-- STABLECOIN and MARGIN -> account group STABLE_MARGIN (default exchange: BINANCE; spot + margin wallets)
+- STABLECOIN and MARGIN -> account group STABLE_MARGIN (default exchange: BYBIT; spot + margin)
 
 Paper and live execution use the same routing and fee schedule, so paper results reflect the
 venue each trade would really go to.
@@ -15,15 +15,17 @@ from src.modules.settings.service import TradeSettingsService
 ACCOUNT_MEME = "MEME"
 ACCOUNT_STABLE_MARGIN = "STABLE_MARGIN"
 
-_DEFAULT_EXCHANGE = {ACCOUNT_MEME: "OKX", ACCOUNT_STABLE_MARGIN: "BINANCE"}
+_DEFAULT_EXCHANGE = {ACCOUNT_MEME: "OKX", ACCOUNT_STABLE_MARGIN: "BYBIT"}
 _EXCHANGE_SETTING = {ACCOUNT_MEME: "ACCOUNT_EXCHANGE_MEME", ACCOUNT_STABLE_MARGIN: "ACCOUNT_EXCHANGE_STABLE_MARGIN"}
 
 # (maker setting, default %), (taker setting, default %)
 _FEE_SETTINGS = {
     "BINANCE": (("BINANCE_MAKER_FEE_PCT", 0.10), ("SPOT_TAKER_FEE_PCT", 0.10)),
     "OKX": (("OKX_MAKER_FEE_PCT", 0.08), ("OKX_TAKER_FEE_PCT", 0.10)),
+    "BYBIT": (("BYBIT_MAKER_FEE_PCT", 0.10), ("BYBIT_TAKER_FEE_PCT", 0.10)),
 }
-_MIN_NOTIONAL_SETTINGS = {"BINANCE": ("BINANCE_MIN_NOTIONAL_USD", 10.0), "OKX": ("OKX_MIN_NOTIONAL_USD", 5.0)}
+_MIN_NOTIONAL_SETTINGS = {"BINANCE": ("BINANCE_MIN_NOTIONAL_USD", 10.0), "OKX": ("OKX_MIN_NOTIONAL_USD", 5.0),
+                          "BYBIT": ("BYBIT_MIN_NOTIONAL_USD", 5.0)}
 
 
 def account_group_for_bucket(bucket: Optional[str]) -> str:

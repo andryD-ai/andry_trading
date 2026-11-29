@@ -9,13 +9,22 @@ echo "======================================================================"
 echo "🧪 Running Automated Tests: Single-Alert & In-Place Modification Per Coin"
 echo "======================================================================"
 
-uv run python - << 'EOF'
-import asyncio
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${PROJECT_ROOT}"
+PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"
+[ -f "$PYTHON_BIN" ] || PYTHON_BIN="python3"
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
+
+# Runs inside a rolled-back DB transaction (scripts/risk_test_harness.py): no real data is modified.
+"$PYTHON_BIN" - << 'EOF'
+import asyncio, logging
+logging.disable(logging.WARNING)
 from datetime import datetime, timezone
 from decimal import Decimal
 from sqlalchemy import select, func
 
-from src.database.session import async_session_factory
+from risk_test_harness import sandbox_session, make_portfolio, isolate_writes
 from src.database.models import TrackedTradingPlan
 from src.modules.plan_tracking.service import PlanTrackingService
 from src.modules.worker.autonomous_worker import autonomous_worker
@@ -78,10 +87,11 @@ async def run_tests():
     # -------------------------------------------------------------
     print("\n[2/3] Testing PlanTrackingService In-Place Plan Modification (WAITING_ENTRY) ...")
     test_sym = "DEDUP/USDT"
-    async with async_session_factory() as session:
-        service = PlanTrackingService(session=session)
+    async with sandbox_session() as session, isolate_writes(session):
+        port = await make_portfolio(session, 10000.0)
+        service = PlanTrackingService(session=session, portfolio_name=port.name)
 
-        # Clean existing test plans
+        # Remove leftovers for the test symbol (inside the rolled-back transaction only)
         stmt_del = select(TrackedTradingPlan).where(TrackedTradingPlan.symbol == test_sym)
         existing_rows = (await session.execute(stmt_del)).scalars().all()
         for r in existing_rows:
@@ -157,9 +167,7 @@ async def run_tests():
         assert count_after == 1, f"Expected 1 plan, got {count_after}"
         print("  ✓ Active Trade Protection OK: Position kept intact without duplicate plan insertion.")
 
-        # Cleanup
-        await session.delete(plan_v2)
-        await session.commit()
+        # No cleanup needed: the sandbox transaction is rolled back.
 
 if __name__ == "__main__":
     asyncio.run(run_tests())

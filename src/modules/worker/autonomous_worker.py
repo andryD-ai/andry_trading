@@ -45,6 +45,9 @@ class AutonomousTradingWorker:
         self._last_llm_allocation_date: Optional[str] = None
         # Track consecutive live-price fetch failures per symbol (auto-exit after 3 consecutive failures)
         self._price_fail_streaks: Dict[str, int] = {}
+        # Last evaluation time per symbol, for the traded range (1s candles) since the previous scan
+        self._last_scan_at: Dict[str, datetime] = {}
+        self._last_macro_scan_at: Dict[str, datetime] = {}
         # In-memory buffer storing recent broadcasted alerts for UI display and REST API
         self.recent_broadcasted_alerts: List[Dict[str, Any]] = []
 
@@ -100,6 +103,8 @@ class AutonomousTradingWorker:
         self._radar_task = asyncio.create_task(self._run_market_opportunity_radar_loop())
         self._report_task = asyncio.create_task(self._run_daily_report_evaluation_loop())
         self._macro_news_task = asyncio.create_task(self._run_macro_news_loop())
+        self._feeds_task = asyncio.create_task(self._run_market_feeds_loop())
+        self._reconcile_task = asyncio.create_task(self._run_live_reconciliation_loop())
 
     def stop(self):
         """Stop worker tasks."""
@@ -114,7 +119,101 @@ class AutonomousTradingWorker:
             self._report_task.cancel()
         if getattr(self, "_macro_news_task", None):
             self._macro_news_task.cancel()
+        if getattr(self, "_feeds_task", None):
+            self._feeds_task.cancel()
+        if getattr(self, "_reconcile_task", None):
+            self._reconcile_task.cancel()
         logger.info("autonomous_trading_worker_stopped")
+
+    async def _run_live_reconciliation_loop(self):
+        """Loop 7: live reconciliation every 30s (no-op unless CANARY / FULL_LIVE with a live-enabled account)."""
+        logger.info("worker_live_reconciliation_loop_active")
+        await asyncio.sleep(25)
+        while self._is_running:
+            try:
+                from src.modules.execution.reconciliation import reconcile_all
+                async with async_session_factory() as session:
+                    await reconcile_all(session)
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("worker_live_reconciliation_error", error=str(exc))
+                await asyncio.sleep(60)
+
+    async def _run_market_feeds_loop(self):
+        """Loop 6: real news (5 min), exchange wallet flows (10 min) and ETF flows (6 h)."""
+        logger.info("worker_market_feeds_loop_active")
+        await asyncio.sleep(30)
+        last = {"news": 0.0, "onchain": 0.0, "etf": 0.0}
+        every = {"news": 300, "onchain": 600, "etf": 6 * 3600}
+        while self._is_running:
+            try:
+                import time as _time
+                from src.modules.scraper.service import ScraperService
+
+                now_ts = _time.time()
+                due = {k: now_ts - last[k] >= every[k] for k in last}
+                if any(due.values()):
+                    async with async_session_factory() as session:
+                        await ScraperService(session=session).refresh_market_feeds(**due)
+                    for k, is_due in due.items():
+                        if is_due:
+                            last[k] = now_ts
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("worker_market_feeds_loop_error", error=str(exc))
+                await asyncio.sleep(120)
+
+    async def _traded_range_since(self, symbol: str, since: Optional[datetime], until: datetime) -> tuple:
+        """(low, high) traded between `since` and `until` from Binance 1s candles; (None, None) when unknown."""
+        if since is None or symbol.startswith("$"):
+            return None, None
+        seconds = int((until - since).total_seconds())
+        if seconds <= 0:
+            return None, None
+        seconds = min(seconds, 900)  # cap to 15 minutes of 1s candles (one request)
+        try:
+            candles = await self.advisory_service.market.fetch_historical_candles(
+                symbol, timeframe="1s", limit=seconds + 2, start_time=until - timedelta(seconds=seconds)
+            )
+        except Exception:
+            return None, None
+        if not candles:
+            return None, None
+        return min(c.low for c in candles), max(c.high for c in candles)
+
+    async def _evaluate_macro_news_plans(self, session) -> bool:
+        """Evaluate open MACRO_NEWS plans with live price + touched range. Returns True if any are open."""
+        from src.database.models import TrackedTradingPlan as _TTP
+        from sqlalchemy import select as _select
+
+        open_plans = (await session.execute(
+            _select(_TTP).where(_TTP.execution_strategy == "MACRO_NEWS",
+                                _TTP.status.in_(["WAITING_ENTRY", "ACTIVE", "TP1_PARTIAL"]))
+        )).scalars().all()
+        if not open_plans:
+            return False
+        service = PlanTrackingService(session=session)
+        for sym in sorted({pl.symbol for pl in open_plans}):
+            price = await self._fetch_live_price_with_retry(sym, max_retries=2)
+            if not price or price <= 0:
+                continue
+            scan_now = datetime.now(timezone.utc)
+            low, high = await self._traded_range_since(sym, self._last_macro_scan_at.get(sym), scan_now)
+            self._last_macro_scan_at[sym] = scan_now
+            updated = await service.update_plans_with_market_price(
+                sym, float(price), price_low=low, price_high=high, include_strategies=["MACRO_NEWS"]
+            )
+            for pl in updated or []:
+                if pl.status not in ("WAITING_ENTRY", "ACTIVE"):
+                    try:
+                        await self._notify_plan_outcome_telegram(pl)
+                    except Exception:
+                        pass
+        return True
 
     async def _run_macro_news_loop(self):
         """Loop 5: refresh the real macro calendar hourly and run the MACRO_NEWS strategy every 20s."""
@@ -144,8 +243,10 @@ class AutonomousTradingWorker:
                     now_utc = datetime.now(timezone.utc)
                     near_release = bool(await MacroVolatilitySensor.usd_high_impact_events(
                         session, now_utc - _td(minutes=25), now_utc + _td(minutes=6)))
-                # Faster cadence around releases so actual values and the 1m breakout are seen within ~10s
-                await asyncio.sleep(10 if near_release else 20)
+                    # Open MACRO_NEWS plans (entry retest, 1R partial, 60m time stop) are managed here every 5s
+                    macro_open = await self._evaluate_macro_news_plans(session)
+                # 5s while a news trade is open, 10s around releases, otherwise 20s
+                await asyncio.sleep(5 if macro_open else (10 if near_release else 20))
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -519,9 +620,11 @@ class AutonomousTradingWorker:
                     logger.warning("opportunity_radar_meme_failed", symbol=m.token_symbol, error=str(exc))
 
             # 2. Scan High-Impact On-chain CEX Whale Flows
+            from src.integrations.market_data.feeds import real_feed_filter
             stmt_flow = select(MarketIntelligenceArticle).where(
                 MarketIntelligenceArticle.category == "ONCHAIN_FLOW",
                 MarketIntelligenceArticle.impact_level == "HIGH",
+                real_feed_filter(),
             ).order_by(desc(MarketIntelligenceArticle.published_at)).limit(2)
             res_flow = await session.execute(stmt_flow)
             top_flows = res_flow.scalars().all()
@@ -626,11 +729,17 @@ class AutonomousTradingWorker:
                 if current_price and current_price > 0:
                     success_count += 1
                     self._price_fail_streaks[sym] = 0
+                    scan_now = datetime.now(timezone.utc)
+                    rng_low, rng_high = await self._traded_range_since(sym, self._last_scan_at.get(sym), scan_now)
+                    self._last_scan_at[sym] = scan_now
                     updated = await service.update_plans_with_market_price(
                         sym,
                         current_price,
                         trend_regime=trend_regime,
                         rsi_14=rsi_14,
+                        price_low=rng_low,
+                        price_high=rng_high,
+                        exclude_strategies=["MACRO_NEWS"],  # handled at 5s cadence by the macro-news loop
                     )
                     # Notify Telegram if any plan hit TP, SL, partial TP1, or exited/cancelled on trend reversal
                     for plan in updated:

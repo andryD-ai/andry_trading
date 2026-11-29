@@ -116,6 +116,13 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(lambda sync_conn: ExchangeOrder.__table__.create(sync_conn, checkfirst=True))
     except Exception as exc:
         logger.error("exchange_orders_table_create_failed", error=str(exc))
+    # trade_settings.value widened to TEXT (persisted lock state / JSON settings can exceed 512 chars)
+    try:
+        from sqlalchemy import text as _sql_text
+        async with engine.begin() as conn:
+            await conn.execute(_sql_text("ALTER TABLE trade_settings ALTER COLUMN value TYPE TEXT"))
+    except Exception as exc:
+        logger.warning("trade_settings_value_widen_skipped", error=str(exc))
 
     # Load risk parameters into the hot cache and restore persisted protective locks (all environments)
     try:

@@ -20,24 +20,28 @@ if [ ! -f "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"
 fi
 
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
+
 echo "================================================================="
 echo "  TEST SUITE: ANTI-RUG & HONEYPOT ON-CHAIN SECURITY SENSOR"
 echo "================================================================="
 
+# Runs inside a rolled-back DB transaction (scripts/risk_test_harness.py): no real data is modified.
 $PYTHON_BIN - << 'EOF'
-import asyncio
+import asyncio, logging
+logging.disable(logging.WARNING)
 from unittest.mock import patch
 from decimal import Decimal
-from src.database.session import AsyncSessionLocal
+from risk_test_harness import sandbox_session, isolate_writes
 from src.modules.security.anti_rug import AntiRugSecurityService
 from src.database.models import TokenSecurityAudit
 from sqlalchemy import select, delete
 
 async def test_anti_rug():
-    async with AsyncSessionLocal() as session:
+    async with sandbox_session() as session, isolate_writes(session):
         service = AntiRugSecurityService(session)
 
-        # Clean up any leftover test audits
+        # Hide leftover test audits (inside the rolled-back transaction only)
         await session.execute(delete(TokenSecurityAudit).where(TokenSecurityAudit.symbol.like("TEST_%")))
         await session.commit()
 
@@ -140,9 +144,7 @@ async def test_anti_rug():
         assert res_cached["is_safe"] is True
         print(f"✅ [5/5] Database 1-hour fast cache hit: PASS")
 
-        # Clean up test rows
-        await session.execute(delete(TokenSecurityAudit).where(TokenSecurityAudit.symbol.like("TEST_%")))
-        await session.commit()
+        # No cleanup needed: the sandbox transaction is rolled back.
 
 asyncio.run(test_anti_rug())
 EOF

@@ -661,8 +661,31 @@ class PaperTradingSimulator:
         # Margin borrow interest is charged together with the exit fee
         exit_fee = exit_notional * exit_fee_rate + Decimal(str(round(accrued_margin_interest_usd(pos), 8)))
 
+        # fees_paid_usd also holds exit fees of earlier partial closes, which were already deducted from the
+        # realized PnL of those partials: only the remaining entry fee + this exit fee belong to this close.
+        prior_partial_exit_fees = (await self.session.execute(
+            select(func.coalesce(func.sum(PaperOrder.fee_usd), 0)).where(
+                PaperOrder.position_id == pos.id,
+                PaperOrder.reason.like("%PCT"),
+            )
+        )).scalar() or Decimal("0")
+        remaining_entry_fees = max(Decimal("0"), (pos.fees_paid_usd or Decimal("0")) - Decimal(str(prior_partial_exit_fees)))
+        net_pnl = gross_pnl - remaining_entry_fees - exit_fee
+        # Reported total fees = every entry fill + every partial exit + this exit (from the order ledger)
         total_trade_fees = pos.fees_paid_usd + exit_fee
-        net_pnl = gross_pnl - total_trade_fees
+        if prior_partial_exit_fees and pos.plan_id is not None:
+            plan_code = (await self.session.execute(
+                select(TrackedTradingPlan.plan_code).where(TrackedTradingPlan.id == pos.plan_id)
+            )).scalar()
+            if plan_code:
+                entry_fees_total = (await self.session.execute(
+                    select(func.coalesce(func.sum(PaperOrder.fee_usd), 0)).where(
+                        PaperOrder.portfolio_id == pos.portfolio_id,
+                        PaperOrder.reason == f"ENTRY_PLAN_{plan_code}",
+                    )
+                )).scalar() or Decimal("0")
+                if entry_fees_total:
+                    total_trade_fees = Decimal(str(entry_fees_total)) + Decimal(str(prior_partial_exit_fees)) + exit_fee
 
         # Return capital + gross pnl - exit fee (incl. borrow interest) to cash balance
         returned_cash = pos.allocated_margin_usd + gross_pnl - exit_fee

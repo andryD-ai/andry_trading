@@ -18,6 +18,16 @@ STATE_KEY = "RISK_LOCK_STATE"
 
 # Kill switch lock stays active until an operator explicitly resets it (no auto-expiry).
 kill_switch_state: Dict[str, Any] = {"active": False, "reason": None, "activated_at": None}
+# Symbols paused by live reconciliation (exchange vs ledger mismatch) until an operator resets locks
+paused_symbols: Dict[str, str] = {}
+
+
+def symbol_paused(symbol: str) -> bool:
+    return symbol.upper() in paused_symbols
+
+
+def pause_symbol(symbol: str, reason: str) -> None:
+    paused_symbols[symbol.upper()] = reason[:200]
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -46,20 +56,21 @@ def snapshot() -> Dict[str, Any]:
     return {
         "kill_switch": {
             "active": bool(kill_switch_state.get("active")),
-            "reason": kill_switch_state.get("reason"),
+            "reason": (kill_switch_state.get("reason") or "")[:160] or None,
             "activated_at": kill_switch_state.get("activated_at"),
         },
         "circuit_breaker": {
             "manual": bool(circuit_breaker._is_manually_tripped),
             "tripped_at": _iso(circuit_breaker._tripped_at),
             "tripped_until": _iso(circuit_breaker._tripped_until),
-            "reason": circuit_breaker._trip_reason,
+            "reason": (circuit_breaker._trip_reason or "")[:160] or None,
             "baseline_after": _iso(circuit_breaker._baseline_after),
         },
         "storm": {
             "lockout_until": _iso(macro_sensor._storm_lockout_until),
-            "reason": macro_sensor._last_trip_reason,
+            "reason": (macro_sensor._last_trip_reason or "")[:160] or None,
         },
+        "paused_symbols": {k: v[:80] for k, v in paused_symbols.items()},
     }
 
 
@@ -79,6 +90,9 @@ def apply_snapshot(data: Dict[str, Any]) -> None:
     circuit_breaker._tripped_until = _parse(cb.get("tripped_until"))
     circuit_breaker._trip_reason = cb.get("reason")
     circuit_breaker._baseline_after = _parse(cb.get("baseline_after"))
+
+    paused_symbols.clear()
+    paused_symbols.update({str(k).upper(): str(v) for k, v in (data.get("paused_symbols") or {}).items()})
 
     st = data.get("storm") or {}
     macro_sensor._storm_lockout_until = _parse(st.get("lockout_until"))
@@ -114,7 +128,13 @@ async def persist_risk_state(session: Optional[AsyncSession] = None) -> None:
     try:
         await _with_session(session, _write)
     except Exception as exc:
-        logger.error("risk_state_persist_failed", error=str(exc))
+        logger.error("risk_state_persist_failed", error=str(exc)[:300])
+        if session is not None:
+            # Never leave the caller's session (e.g. the kill switch) in a failed transaction
+            try:
+                await session.rollback()
+            except Exception:
+                pass
 
 
 async def restore_risk_state(session: Optional[AsyncSession] = None) -> Dict[str, Any]:
@@ -167,6 +187,7 @@ async def clear_locks(
     if "MACRO" in targets:
         macro_sensor.reset_sensor()
     if "KILL" in targets:
+        paused_symbols.clear()
         kill_switch_state["active"] = False
         kill_switch_state["reason"] = None
         kill_switch_state["activated_at"] = None

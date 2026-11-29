@@ -20,8 +20,7 @@ from src.database.session import engine
 from src.modules.settings.service import RISK_PROFILE_OVERRIDES, TradeSettingsService
 
 TEST_SETTINGS: Dict[str, Any] = {
-    **{k: TradeSettingsService.cast_value(v, "float") if k not in ("MAX_OPEN_POSITIONS_NORMAL", "MAX_OPEN_EXTRA_ELITE", "MAX_OPEN_POSITIONS_NEWS_DAY", "MAX_SAME_DIRECTION_POSITIONS", "MAX_PENDING_PLANS") else int(v)
-       for k, v in RISK_PROFILE_OVERRIDES.items()},
+    **{k: TradeSettingsService.cast_value(v, TradeSettingsService.infer_data_type(v)) for k, v in RISK_PROFILE_OVERRIDES.items()},
     "CAPITAL_MEMECOIN_USD": 100000.0,
     "CAPITAL_STABLECOIN_USD": 100000.0,
     "CAPITAL_MARGIN_USD": 100000.0,
@@ -232,3 +231,73 @@ async def add_position(
     await session.commit()
     await session.refresh(pos)
     return pos
+
+
+class _SandboxSessionContext:
+    """Stand-in for `async with AsyncSessionLocal() as s:` that yields the sandbox session without closing it."""
+
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    async def __aenter__(self) -> AsyncSession:
+        return self._session
+
+    async def __aexit__(self, *exc) -> bool:
+        return False
+
+
+@asynccontextmanager
+async def isolate_writes(session: AsyncSession, app: Any = None):
+    """Route every stray database / file writer to the sandbox for the duration of the block.
+
+    - FastAPI `get_db` dependency (when `app` is given) yields the sandbox session, so in-process
+      route calls run inside the rolled-back transaction.
+    - Code that opens its own `AsyncSessionLocal()` / `async_session_factory()` (e.g. the risk-lock
+      persistence fallback) receives the sandbox session instead of a real connection.
+    - Trade setting writes do not dump the runtime env file (env/.env.trade.setting).
+    """
+    import sys
+
+    import src.database.session as db_session_mod
+    from src.database.session import get_db, get_db_session
+
+    orig_factory = db_session_mod.AsyncSessionLocal
+    orig_dump = TradeSettingsService.__dict__["dump_to_env_file"]
+
+    def fake_factory(*args, **kwargs):
+        return _SandboxSessionContext(session)
+
+    async def fake_get_db():
+        yield session
+
+    async def no_dump(cls, _session, target_path):
+        from pathlib import Path
+        return Path(target_path)
+
+    patched = []
+    for mod in list(sys.modules.values()):
+        if mod is None or not getattr(mod, "__name__", "").startswith("src"):
+            continue
+        for attr in ("AsyncSessionLocal", "async_session_factory"):
+            if getattr(mod, attr, None) is orig_factory:
+                setattr(mod, attr, fake_factory)
+                patched.append((mod, attr))
+    TradeSettingsService.dump_to_env_file = classmethod(no_dump)
+    prev_overrides = None
+    if app is not None:
+        prev_overrides = dict(app.dependency_overrides)
+        app.dependency_overrides[get_db] = fake_get_db
+        app.dependency_overrides[get_db_session] = fake_get_db
+    try:
+        yield session
+    finally:
+        for mod, attr in patched:
+            setattr(mod, attr, orig_factory)
+        for mod in list(sys.modules.values()):  # modules imported inside the block picked up the fake
+            for attr in ("AsyncSessionLocal", "async_session_factory"):
+                if mod is not None and getattr(mod, attr, None) is fake_factory:
+                    setattr(mod, attr, orig_factory)
+        TradeSettingsService.dump_to_env_file = orig_dump
+        if app is not None:
+            app.dependency_overrides.clear()
+            app.dependency_overrides.update(prev_overrides or {})

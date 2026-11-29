@@ -13,30 +13,31 @@ echo "================================================================="
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-export PYTHONPATH="$ROOT_DIR"
+export PYTHONPATH="$ROOT_DIR:$ROOT_DIR/scripts"
 PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
 if [ ! -f "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"
 fi
 
 "$PYTHON_BIN" - << 'EOF'
-import asyncio
+import asyncio, logging
+logging.disable(logging.WARNING)
 from sqlalchemy import select, text
-from src.database.session import async_session_factory
+from risk_test_harness import sandbox_session, make_portfolio, isolate_writes
 from src.database.models import PaperPosition
 from src.modules.plan_tracking.service import PlanTrackingService
 from src.modules.execution.paper_simulator import PaperTradingSimulator
 from src.modules.settings.service import TradeSettingsService
 
 async def run_tests():
-    async with async_session_factory() as session:
-        await TradeSettingsService.load_cache(session)
-        service = PlanTrackingService(session)
-        sim = PaperTradingSimulator(session)
-        await sim.reset_portfolio(initial_balance=1500.0)
+    # Rolled-back sandbox transaction with its own portfolio: DEFAULT_PAPER and real plans are never touched.
+    async with sandbox_session() as session, isolate_writes(session):
+        port = await make_portfolio(session, 1500.0)
+        service = PlanTrackingService(session=session, portfolio_name=port.name)
+        sim = PaperTradingSimulator(session, portfolio_name=port.name)
         created_ids = []
 
-        try:
+        if True:
             print("--- [1/4] Testing Strong Trend at TP1 -> Close 25%, Trail SL & Ride 75% to TP2 ---")
             p1 = await service.create_plan(
                 symbol="TESTTP1/USDT", title="Strong Trend Ride TP2", initial_price=100.0,
@@ -79,12 +80,15 @@ async def run_tests():
             )
             created_ids.append(p2.id)
             await service.update_plans_with_market_price("TESTTP2/USDT", 100.0, trend_regime="RANGING_ACCUMULATION", rsi_14=52.0)
+            pos2 = (await session.execute(select(PaperPosition).where(PaperPosition.plan_id == p2.id))).scalars().first()
+            margin_before = float(pos2.allocated_margin_usd)
             await service.update_plans_with_market_price("TESTTP2/USDT", 110.0, trend_regime="RANGING_ACCUMULATION", rsi_14=60.0)
             assert p2.status == "TP1_PARTIAL"
 
-            pos2 = (await session.execute(select(PaperPosition).where(PaperPosition.plan_id == p2.id))).scalars().first()
-            # Neutral closes 70%, leaves 30%
-            assert abs(float(pos2.allocated_margin_usd) - 30.0) < 1.0
+            await session.refresh(pos2)
+            # Neutral closes 70%, leaves 30%. Size is risk-based now (not allocation_pct), so compare
+            # against the opened margin instead of a fixed $30.
+            assert abs(float(pos2.allocated_margin_usd) - margin_before * 0.30) < 0.01 * margin_before, f"Expected 30% remaining margin, got {pos2.allocated_margin_usd} of {margin_before}"
 
             # Trend reverses at 107.0 while riding 30% -> exits remaining with profit (HIT_TP1_TRAILING)
             await service.update_plans_with_market_price("TESTTP2/USDT", 107.0, trend_regime="TRENDING_BEARISH", rsi_14=38.0)
@@ -118,13 +122,6 @@ async def run_tests():
             await service.update_plans_with_market_price("TESTTP4/USDT", 80.0, trend_regime="TRENDING_BEARISH", rsi_14=25.0)
             assert p4.status == "HIT_TP2"
             print("✅ [4/4] Bearish Short dynamic TP1 -> Trail SL -> TP2: PASS")
-        finally:
-            for pid in created_ids:
-                await session.execute(text("DELETE FROM paper_orders WHERE position_id IN (SELECT id FROM paper_positions WHERE plan_id = :pid)"), {"pid": pid})
-                await session.execute(text("DELETE FROM paper_positions WHERE plan_id = :pid"), {"pid": pid})
-                await session.execute(text("DELETE FROM tracked_trading_plans WHERE id = :pid"), {"pid": pid})
-            await session.commit()
-            await sim.reset_portfolio(initial_balance=1500.0)
 
 asyncio.run(run_tests())
 EOF

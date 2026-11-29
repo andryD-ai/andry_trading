@@ -20,20 +20,28 @@ if [ ! -f "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"
 fi
 
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
+
 echo "================================================================="
 echo "  TEST SUITE: MACRO VOLATILITY & MARKET SHOCK SENSOR"
 echo "================================================================="
 
+# Runs inside a rolled-back DB transaction (scripts/risk_test_harness.py): no real data is modified.
 $PYTHON_BIN - << 'EOF'
-import asyncio
+import asyncio, logging
+logging.disable(logging.WARNING)
 from datetime import datetime, timezone, timedelta
-from src.database.session import AsyncSessionLocal
+from risk_test_harness import sandbox_session, isolate_writes
 from src.modules.risk.macro_sensor import MacroVolatilitySensor
 from src.database.models import MarketIntelligenceArticle
 from sqlalchemy import delete
 
 async def test_macro_sensor():
-    async with AsyncSessionLocal() as session:
+    async with sandbox_session() as session, isolate_writes(session):
+        # Deterministic calendar: hide real calendar rows inside the rolled-back transaction so a real
+        # upcoming USD event cannot turn the "calm" baseline into a storm.
+        await session.execute(delete(MarketIntelligenceArticle).where(MarketIntelligenceArticle.category == "FOREX_FACTORY_CALENDAR"))
+        await session.commit()
         sensor = MacroVolatilitySensor()
         sensor.reset_sensor()
 
@@ -84,7 +92,7 @@ async def test_macro_sensor():
         assert "FOMC" in (res_news.get("macro_event_name") or "") or "HIGH_IMPACT" in (res_news.get("trip_reason") or "")
         print(f"✅ [4/5] High-Impact Macro Event lockout (Event: {res_news['macro_event_name']}): PASS")
 
-        # Clean up test article
+        # Remove the test article again (inside the sandbox) before the reset check
         await session.delete(test_article)
         await session.commit()
 

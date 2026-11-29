@@ -149,14 +149,20 @@ class PaperExecutionBackend:
                     tranches=[(float(o.price), float(o.notional_usd)) for o in orders])
         return orders
 
-    async def sync_entry_orders(self, plan: TrackedTradingPlan, market_price: float) -> Optional[PaperPosition]:
-        """Fill resting entry orders the market traded through. Returns the open position (if any)."""
+    async def sync_entry_orders(self, plan: TrackedTradingPlan, market_price: float,
+                                low: Optional[float] = None, high: Optional[float] = None) -> Optional[PaperPosition]:
+        """
+        Fill resting entry orders the market traded through. low / high = traded range since the last check
+        (a resting order fills on a touch even if price bounced back before this check). Returns the open position.
+        """
         portfolio = await self.sim.get_or_create_portfolio()
         is_bullish = plan.direction.upper() == "BULLISH"
+        lo = min(market_price, low) if low else market_price
+        hi = max(market_price, high) if high else market_price
         filled_any = False
         for order in await self.open_entry_orders(plan.id):
             px = float(order.price)
-            crossed = market_price <= px if is_bullish else market_price >= px
+            crossed = lo <= px if is_bullish else hi >= px
             if not crossed:
                 continue
             pos = await self.sim.fill_entry(plan, px, order.notional_usd, "MAKER", order.capital_bucket, portfolio)
@@ -264,17 +270,95 @@ class PaperExecutionBackend:
                                                              new_stop_loss=new_stop, reason=reason)
 
 
-_live_warning_logged = False
+class RoutingExecutionBackend:
+    """
+    Per-plan dispatch: a plan goes to the live backend of its account (Bybit / OKX) only when
+    DEFAULT_EXECUTION_MODE is CANARY / FULL_LIVE and that exchange_accounts row has live execution enabled.
+    A plan whose orders were already placed in one mode always stays in that mode (a paper position is
+    never sold on the exchange, a live position is never forgotten when the mode is switched back).
+    """
+
+    mode = "ROUTED"
+
+    def __init__(self, session: AsyncSession, portfolio_name: str = "DEFAULT_PAPER"):
+        self.session = session
+        self.portfolio_name = portfolio_name
+        self.paper = PaperExecutionBackend(session, portfolio_name)
+        self._live: dict = {}
+
+    async def _live_backend(self, account_group: str, require_live_mode: bool = True):
+        mode = TradeSettingsService.get_cached_str("DEFAULT_EXECUTION_MODE", "DRY_RUN").upper()
+        if require_live_mode and mode not in LIVE_MODES:
+            return None
+        if account_group not in self._live:
+            from src.database.models import ExchangeAccount
+            from src.modules.execution.live_backend import SUPPORTED_LIVE_EXCHANGES, LiveExecutionBackend
+
+            acct = (await self.session.execute(
+                select(ExchangeAccount).where(ExchangeAccount.account_group == account_group)
+            )).scalars().first()
+            backend = None
+            if acct and acct.is_live_execution_enabled and (acct.exchange_name or "").upper() in SUPPORTED_LIVE_EXCHANGES:
+                try:
+                    backend = LiveExecutionBackend(self.session, acct, canary=(mode != "FULL_LIVE"))
+                except Exception as exc:
+                    logger.error("live_backend_init_failed", account_group=account_group, error=str(exc))
+            self._live[account_group] = backend
+        return self._live[account_group]
+
+    async def _for_plan(self, plan: TrackedTradingPlan):
+        last = (await self.session.execute(
+            select(ExchangeOrder).where(ExchangeOrder.plan_id == plan.id).order_by(ExchangeOrder.id.desc()).limit(1)
+        )).scalars().first()
+        t_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        group = account_group_for_bucket(resolve_capital_bucket(plan.symbol, plan.asset_class, plan.execution_strategy,
+                                                                plan.direction, t_mode))
+        if last is not None:
+            if last.execution_mode == "LIVE":
+                return await self._live_backend(last.account_group, require_live_mode=False) or self.paper
+            return self.paper
+        if await self.paper.sim.get_open_position_for_plan(plan.id):
+            return self.paper
+        return await self._live_backend(group) or self.paper
+
+    async def _plan(self, plan_id: int) -> Optional[TrackedTradingPlan]:
+        return await self.session.get(TrackedTradingPlan, plan_id)
+
+    async def open_entry_orders(self, plan_id: int):
+        plan = await self._plan(plan_id)
+        return await (await self._for_plan(plan)).open_entry_orders(plan_id) if plan else []
+
+    async def entries_allowed(self, plan):
+        return await (await self._for_plan(plan)).entries_allowed(plan)
+
+    async def place_entry_orders(self, plan, market_price, **caps):
+        return await (await self._for_plan(plan)).place_entry_orders(plan, market_price, **caps)
+
+    async def sync_entry_orders(self, plan, market_price, low=None, high=None):
+        return await (await self._for_plan(plan)).sync_entry_orders(plan, market_price, low, high)
+
+    async def cancel_entry_orders(self, plan, reason):
+        return await (await self._for_plan(plan)).cancel_entry_orders(plan, reason)
+
+    async def update_stop(self, plan, new_stop):
+        return await (await self._for_plan(plan)).update_stop(plan, new_stop)
+
+    async def close_position(self, plan, exit_price, reason):
+        return await (await self._for_plan(plan)).close_position(plan, exit_price, reason)
+
+    async def partial_close(self, plan, exit_price, ratio, new_stop, reason):
+        return await (await self._for_plan(plan)).partial_close(plan, exit_price, ratio, new_stop, reason)
+
+    async def cancel_all_entry_orders(self, reason: str) -> int:
+        total = await self.paper.cancel_all_entry_orders(reason)
+        from src.modules.execution.accounts import ACCOUNT_MEME, ACCOUNT_STABLE_MARGIN
+        for group in (ACCOUNT_STABLE_MARGIN, ACCOUNT_MEME):
+            live = await self._live_backend(group, require_live_mode=False)
+            if live is not None:
+                total += await live.cancel_all_entry_orders(reason)
+        return total
 
 
-def get_execution_backend(session: AsyncSession, portfolio_name: str = "DEFAULT_PAPER") -> PaperExecutionBackend:
-    """
-    Backend for the configured DEFAULT_EXECUTION_MODE. Live backends (Binance spot/margin, OKX) arrive in
-    phase B; until then CANARY / FULL_LIVE fall back to paper with an explicit warning (never silently live).
-    """
-    global _live_warning_logged
-    mode = TradeSettingsService.get_cached_str("DEFAULT_EXECUTION_MODE", "DRY_RUN").upper()
-    if mode in LIVE_MODES and not _live_warning_logged:
-        logger.warning("live_execution_backend_not_available_using_paper", configured_mode=mode)
-        _live_warning_logged = True
-    return PaperExecutionBackend(session, portfolio_name=portfolio_name)
+def get_execution_backend(session: AsyncSession, portfolio_name: str = "DEFAULT_PAPER") -> RoutingExecutionBackend:
+    """Execution backend for plan tracking / worker / kill switch (routes each plan to paper or live)."""
+    return RoutingExecutionBackend(session, portfolio_name=portfolio_name)

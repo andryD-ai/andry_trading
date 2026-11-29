@@ -474,13 +474,13 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             bearish_oversold = is_bearish and rsi < rsi_oversold
 
             # Onchain context
-            flow_ctx = "Không phát hiện áp lực nạp sàn lớn từ ví cá voi; nguồn cung trên sàn CEX duy trì ở mức thấp."
+            flow_ctx = "Chưa có dữ liệu dòng tiền on-chain đáng chú ý (Etherscan / mempool)."
             if onchain_flows:
                 top_flow = onchain_flows[0]
                 flow_ctx = f"Cảnh báo On-chain: {top_flow.get('title', '')} | Tác động: {top_flow.get('impact_level', 'HIGH')}"
 
             # ETF & Macro context
-            etf_macro_ctx = "Dòng tiền tổ chức Spot ETF duy trì mua ròng tích cực; Lịch vĩ mô ổn định không có tin thiên nga đen."
+            etf_macro_ctx = "Chưa có dữ liệu dòng tiền Spot ETF (SoSoValue)."
             if etf_items:
                 top_etf = etf_items[0]
                 etf_macro_ctx = f"Dòng tiền Spot ETF: {top_etf.get('title', '')}"
@@ -606,5 +606,5 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 news_catalyst_reason=news_reason,
                 onchain_flow_context=flow_ctx,
                 etf_macro_context=etf_macro_ctx,
-                sources_cited=["Farside Investors", "ForexFactory", "Whale Alert", "CoinDesk", "CoinTelegraph"],
+                sources_cited=["SoSoValue", "ForexFactory", "Etherscan", "CoinDesk", "CoinTelegraph"],
             )

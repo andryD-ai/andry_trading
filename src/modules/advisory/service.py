@@ -210,16 +210,19 @@ Tín hiệu kích hoạt: {trigger}
                             "raw_content": sig.raw_content,
                         }
                 else:
+                    from src.integrations.market_data.feeds import real_feed_filter
                     # Query ONCHAIN_FLOW
                     stmt_f = select(MarketIntelligenceArticle).where(
-                        MarketIntelligenceArticle.category == "ONCHAIN_FLOW"
+                        MarketIntelligenceArticle.category == "ONCHAIN_FLOW",
+                        real_feed_filter(),
                     ).order_by(desc(MarketIntelligenceArticle.published_at)).limit(2)
                     res_f = await session.execute(stmt_f)
                     onchain_flows = [{"title": a.title, "impact_level": a.impact_level, "flow_volume_usd": float(a.flow_volume_usd or 0)} for a in res_f.scalars().all()]
 
                     # Query ETF_FLOW
                     stmt_e = select(MarketIntelligenceArticle).where(
-                        MarketIntelligenceArticle.category == "ETF_FLOW"
+                        MarketIntelligenceArticle.category == "ETF_FLOW",
+                        real_feed_filter(),
                     ).order_by(desc(MarketIntelligenceArticle.published_at)).limit(2)
                     res_e = await session.execute(stmt_e)
                     etf_items = [{"title": a.title, "etf_net_inflow_usd": float(a.etf_net_inflow_usd or 0)} for a in res_e.scalars().all()]

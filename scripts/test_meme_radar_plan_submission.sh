@@ -1,24 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${PROJECT_ROOT}"
+PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"
+[ -f "$PYTHON_BIN" ] || PYTHON_BIN="python3"
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
+
 echo "=== Test: Meme Radar Submits TrackedTradingPlan Like Watchlist ==="
 
-.venv/bin/python3 - <<'PY'
-import asyncio
+# Runs inside a rolled-back DB transaction; the worker's own AsyncSessionLocal() sessions are routed
+# to the sandbox session by isolate_writes (scripts/risk_test_harness.py). No real data is modified.
+"$PYTHON_BIN" - <<'PY'
+import asyncio, logging
+logging.disable(logging.WARNING)
 from datetime import datetime, timezone, timedelta
 from unittest.mock import AsyncMock, patch
 from sqlalchemy import select, delete
 
-from src.database.session import AsyncSessionLocal
+from risk_test_harness import sandbox_session, isolate_writes
 from src.database.models import MemeSocialSignal, TrackedTradingPlan
 from src.modules.worker.autonomous_worker import AutonomousTradingWorker
 from src.modules.settings.service import TradeSettingsService
 from src.modules.risk.macro_sensor import macro_sensor
 
 async def main():
-    async with AsyncSessionLocal() as session:
-        await TradeSettingsService.load_cache(session)
-        macro_sensor.reset_sensor()
+    async with sandbox_session() as session, isolate_writes(session):
 
         sig = MemeSocialSignal(
             token_symbol="$TESTMEME",
@@ -69,10 +77,7 @@ async def main():
         assert float(created.entry_low) == 0.0119
         print(f"Created TrackedTradingPlan from Meme Radar: {created.plan_code} ({created.symbol}, {created.execution_strategy})")
 
-        # Cleanup test records
-        await session.execute(delete(TrackedTradingPlan).where(TrackedTradingPlan.symbol == "$TESTMEME"))
-        await session.execute(delete(MemeSocialSignal).where(MemeSocialSignal.id == sig.id))
-        await session.commit()
+        # No cleanup needed: the sandbox transaction is rolled back.
 
 asyncio.run(main())
 PY

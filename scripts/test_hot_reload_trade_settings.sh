@@ -9,23 +9,36 @@ echo "======================================================================"
 echo "🧪 Running Automated Tests: Dynamic Hot-Reload Trade Settings"
 echo "======================================================================"
 
-uv run python - << 'EOF'
-import asyncio
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${PROJECT_ROOT}"
+PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"
+[ -f "$PYTHON_BIN" ] || PYTHON_BIN="python3"
+export PYTHONPATH="${PROJECT_ROOT}:${PROJECT_ROOT}/scripts:${PYTHONPATH:-}"
+
+# Runs inside a rolled-back DB transaction (scripts/risk_test_harness.py): the settings PUT / reset
+# never reach the real trade_settings table, and the runtime env export is written to a temp file
+# instead of env/.env.trade.setting.
+"$PYTHON_BIN" - << 'EOF'
+import asyncio, logging, tempfile
+logging.disable(logging.WARNING)
 import os
 import sys
 from pathlib import Path
 import httpx
 
 from src.main import app
-from src.database.session import async_session_factory
+from risk_test_harness import sandbox_session, isolate_writes
 from src.modules.settings.service import TradeSettingsService
 from src.modules.ai.scenario_synthesizer import ScenarioSynthesizer
 
 async def run_tests():
+  real_dump = TradeSettingsService.dump_to_env_file  # captured before isolate_writes disables it
+  async with sandbox_session() as session, isolate_writes(session, app):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        # Preload cache and sync categories
-        async with async_session_factory() as session:
+        # Preload cache and sync categories (sandbox transaction only)
+        if True:
             await TradeSettingsService.seed_default_settings(session, force_reload=True)
             await TradeSettingsService.load_cache(session)
 
@@ -106,12 +119,15 @@ async def run_tests():
             meme_signal={"hype_score": 90, "velocity_pct": 200, "network": "SOLANA", "contract_address": "SoL11111111111111111111111111111111111111112"},
             quote_info={"exchange": "Raydium", "liquidity_usd": 150000.0}
         )
-        # With 35% SL on 0.00001000: Stop loss should be 0.00000650
-        expected_sl = round(0.00001000 * 0.65, 8)
+        # Current design: meme SL/TP are anchored to the dip-entry midpoint (zone 90%-98% of price),
+        # not to the current price. Entry mid = 0.0000094.
+        entry_mid = (round(0.00001000 * 0.90, 8) + round(0.00001000 * 0.98, 8)) / 2.0
+        # With 35% SL: SL = entry_mid * 0.65
+        expected_sl = round(entry_mid * 0.65, 8)
         assert meme_plan.stop_loss == expected_sl, f"Expected SL {expected_sl}, got {meme_plan.stop_loss}"
 
-        # With 60% recovery: TP1 should be 0.00001600
-        expected_tp1 = round(0.00001000 * 1.60, 8)
+        # With 60% recovery: TP1 = entry_mid * 1.60
+        expected_tp1 = round(entry_mid * 1.60, 8)
         assert meme_plan.take_profit_1 == expected_tp1, f"Expected TP1 {expected_tp1}, got {meme_plan.take_profit_1}"
         print(f"  ✓ AI Integration OK: Meme Plan SL adjusted to -35% (${meme_plan.stop_loss}), TP1 to +60% (${meme_plan.take_profit_1}).")
 
@@ -141,12 +157,15 @@ async def run_tests():
         restored_sl = TradeSettingsService.get_cached_float("MEME_HARD_STOP_LOSS_PCT")
         assert restored_sl == 25.0, f"Expected reset to 25.0, got {restored_sl}"
         
-        # Verify runtime .env file synced
-        runtime_file = Path("env/.env.trade.setting")
+        # Verify the runtime .env export (written to a temp file so env/.env.trade.setting is untouched)
+        runtime_file = Path(tempfile.mkdtemp()) / ".env.trade.setting"
+        await real_dump(session, runtime_file)
         assert runtime_file.exists(), "Runtime env file does not exist"
         file_content = runtime_file.read_text(encoding="utf-8")
         assert "MEME_HARD_STOP_LOSS_PCT=25.00" in file_content or "MEME_HARD_STOP_LOSS_PCT=25" in file_content, "Runtime file missing reset setting"
-        print(f"  ✓ Reset & File Sync OK: Default values restored ({restored_sl}%) and synced to {runtime_file}.")
+        print(f"  ✓ Reset & File Sync OK: Default values restored ({restored_sl}%) and exported to a temp env file.")
+        import shutil
+        shutil.rmtree(runtime_file.parent, ignore_errors=True)
 
 if __name__ == "__main__":
     asyncio.run(run_tests())
