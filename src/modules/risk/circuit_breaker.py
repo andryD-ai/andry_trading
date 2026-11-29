@@ -154,6 +154,8 @@ class MarketHealthCircuitBreaker:
 
             if should_trip and not self.is_currently_paused:
                 self.trip(reason=breach_reason, cooldown_hours=cooldown_hours)
+                from src.modules.risk.risk_state import persist_risk_state
+                await persist_risk_state(session)
 
         remaining_cooldown_min = 0
         if self._tripped_until and now < self._tripped_until:

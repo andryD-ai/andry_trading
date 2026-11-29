@@ -20,12 +20,19 @@ async def get_risk_status(
     - Circuit Breaker (Consecutive SLs, win rate health, cooldown)
     - Macro Volatility Storm Sensor (BTC 1h drop %, Forex Calendar lockout)
     """
+    from src.modules.risk.risk_state import kill_switch_state
+
     health = await circuit_breaker.evaluate_market_health(db)
     macro_status = await macro_sensor.check_macro_market_condition(db)
 
-    is_overall_paused = health.get("is_paused", False) or macro_status.get("is_storm_active", False)
+    is_overall_paused = (
+        health.get("is_paused", False)
+        or macro_status.get("is_storm_active", False)
+        or bool(kill_switch_state.get("active"))
+    )
     return {
         "is_trading_paused": is_overall_paused,
+        "kill_switch": dict(kill_switch_state),
         "circuit_breaker": health,
         "macro_storm_sensor": macro_status,
     }
@@ -39,11 +46,11 @@ async def reset_risk_locks(
     """
     Reset protective locks and restore normal trading operation.
     """
+    from src.modules.risk.risk_state import clear_locks
+
     target = target.upper()
-    if target in ["CB", "ALL"]:
-        circuit_breaker.reset()
-    if target in ["MACRO", "ALL"]:
-        macro_sensor.reset_sensor()
+    targets = {"CB": ["CB"], "MACRO": ["MACRO"], "KILL": ["KILL"]}.get(target, ["CB", "MACRO", "KILL"])
+    await clear_locks(db, targets)
 
     return {
         "status": "RESET_SUCCESS",

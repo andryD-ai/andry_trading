@@ -161,13 +161,17 @@ Tín hiệu kích hoạt: {trigger}
         """Produce a comprehensive investment plan tailored for either Meme or Mainstream coins."""
         logger.info("generating_investment_plan_started", symbol=symbol, asset_class=asset_class)
 
-        # 1. Fetch live quote via multi-exchange meme aggregator
+        # 1. Fetch live quote via multi-exchange meme aggregator (no synthetic fallback)
         query = contract_address or symbol
-        quote = await self.price_aggregator.fetch_token_quote(query)
-        current_price = float(quote.get("price_usd", 1.0)) if quote else 1.0
+        quote = await self.price_aggregator.fetch_token_quote(query, allow_fallback=False)
+        current_price = float(quote.get("price_usd", 0.0)) if quote and not quote.get("is_fallback") else 0.0
         token_name = (quote or {}).get("name", symbol)
         network = (quote or {}).get("network", "SOLANA")
         ca = (quote or {}).get("contract_address") or contract_address
+
+        if current_price <= 0 and (contract_address or symbol.startswith("$") or (asset_class or "").upper() == "MEME_COIN"):
+            logger.warning("advisory_plan_skipped_no_live_quote", symbol=symbol, query=query)
+            return {"symbol": symbol, "current_price": 0.0, "data_unavailable": True}
 
         # 2. Determine Asset Class if AUTO
         if not asset_class or asset_class.upper() == "AUTO":

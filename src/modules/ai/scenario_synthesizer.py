@@ -384,24 +384,30 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             liquidity = (quote_info or {}).get("liquidity_usd", 45000.0)
 
             # Execution parameters: Dynamic Hot-Reload settings with proper dip entry
-            meme_hard_sl_pct = TradeSettingsService.get_cached_float("MEME_HARD_STOP_LOSS_PCT", default=25.0)
-            meme_recovery_pct = TradeSettingsService.get_cached_float("MEME_CAPITAL_RECOVERY_PROFIT_PCT", default=50.0)
+            meme_hard_sl_pct = TradeSettingsService.get_cached_float("MEME_HARD_STOP_LOSS_PCT", default=12.0)
+            meme_recovery_pct = TradeSettingsService.get_cached_float("MEME_CAPITAL_RECOVERY_PROFIT_PCT", default=35.0)
 
-            entry_low = round(p * 0.88, n)
+            entry_low = round(p * 0.90, n)
             entry_high = round(p * 0.98, n)
-            tp1 = round(p * (1.0 + meme_recovery_pct / 100.0), n)  # Free-roll: Recover 100% principal
-            tp2 = round(p * (1.0 + (meme_recovery_pct * 2.2) / 100.0), n)  # 2.2x: Take profit
-            tp3 = round(p * (1.0 + (meme_recovery_pct * 4.5) / 100.0), n)  # 4.5x: Moonbag runners
-            stop_loss = round(p * (1.0 - meme_hard_sl_pct / 100.0), n)  # Dynamic safe stop allowing meme volatility
-            inval_price = round(p * (1.0 - (meme_hard_sl_pct + 5.0) / 100.0), n)
+            entry_mid = (entry_low + entry_high) / 2.0
+            tp1 = round(entry_mid * (1.0 + meme_recovery_pct / 100.0), n)  # Recover principal earlier
+            tp2 = round(entry_mid * (1.0 + (meme_recovery_pct * 2.0) / 100.0), n)
+            tp3 = round(entry_mid * (1.0 + (meme_recovery_pct * 4.0) / 100.0), n)
+            stop_loss = round(entry_mid * (1.0 - meme_hard_sl_pct / 100.0), n)  # Tighter SL anchored to entry
+            inval_price = round(entry_mid * (1.0 - (meme_hard_sl_pct + 3.0) / 100.0), n)
+            actual_meme_rr = round(abs(tp1 - entry_mid) / max(abs(entry_mid - stop_loss), 1e-12), 2)
 
             inval_cond = "Thanh khoản pool bị rút đột ngột > 25% hoặc phát hiện top 10 holders xả hàng liên tiếp."
             meme_context = f"Độ lan truyền Hype: {hype_score}/100 | Tốc độ bàn tán: +{velocity}% | Mạng: {network} | Sàn DEX: {dex} | Thanh khoản: ${liquidity:,.0f}"
 
-            tech_reason = (
-                f"Độ sâu thanh khoản pool đạt ngưỡng an toàn (${liquidity:,.0f}), volume 24h tăng trưởng đột biến. "
-                f"Kiểm tra Contract Address (CA: {ca}) đạt chuẩn an toàn, thuế mua/bán 0% và không có cơ chế đóng băng ví."
-            )
+            audit = (meme_signal or {}).get("anti_rug_audit") or (quote_info or {}).get("anti_rug_audit")
+            if isinstance(audit, dict) and audit.get("is_safe") is True:
+                audit_txt = f"Anti-Rug đã kiểm tra CA {ca}: đạt (điểm {audit.get('safety_score', 'N/A')})."
+            elif isinstance(audit, dict) and audit:
+                audit_txt = f"Anti-Rug cảnh báo CA {ca}: {audit.get('status') or 'KHÔNG ĐẠT'}."
+            else:
+                audit_txt = f"CA {ca}: CHƯA kiểm tra an toàn hợp đồng (thuế, honeypot, đóng băng ví) ở bước lập kế hoạch."
+            tech_reason = f"Thanh khoản pool ~${liquidity:,.0f}. {audit_txt}"
             sentiment_reason = (
                 f"Điểm động lượng xã hội (Hype Score) đạt {hype_score}/100 từ các nhóm alpha GMGN, Birdeye và Twitter. "
                 f"Dòng tiền các ví smart money săn meme đang đổ về tạo hiệu ứng FOMO ban đầu."
@@ -420,7 +426,7 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 current_price=p,
                 timeframe=timeframe,
                 suggested_allocation_pct=2.0,  # 1-3% high-risk allocation rule
-                risk_reward_ratio=2.5,
+                risk_reward_ratio=actual_meme_rr,
                 entry_low=entry_low,
                 entry_high=entry_high,
                 take_profit_1=tp1,
@@ -459,17 +465,13 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
             regime = str(quant_features.get("market_regime", "BULLISH_TRENDING"))
             rsi = float(quant_features.get("rsi_14", 53.0))
 
-            # Determine regime & direction dynamically
-            is_bearish = (
-                "BEARISH" in regime
-                or rsi < 45
-                or (onchain_flows and any(
-                    "nạp" in (f.get("title", "") + f.get("summary", "")).lower()
-                    or "cảnh báo" in (f.get("title", "")).lower()
-                    or f.get("flow_direction") == "INFLOW"
-                    for f in onchain_flows
-                ))
-            )
+            # Determine direction: a short needs a confirmed bearish trend AND RSI that is weak but not oversold.
+            # On-chain exchange inflows alone no longer flip the plan; RSI < oversold in a downtrend = stand aside.
+            rsi_oversold = TradeSettingsService.get_cached_float("ADVISORY_RSI_OVERSOLD", default=30.0)
+            is_bearish_trend = "BEARISH" in regime.upper()
+            is_bearish = is_bearish_trend  # never plan a long against a confirmed downtrend
+            short_rsi_ok = rsi_oversold <= rsi <= 45.0
+            bearish_oversold = is_bearish and rsi < rsi_oversold
 
             # Onchain context
             flow_ctx = "Không phát hiện áp lực nạp sàn lớn từ ví cá voi; nguồn cung trên sàn CEX duy trì ở mức thấp."
@@ -485,8 +487,9 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
 
             # Dynamic risk & advisory parameters from in-memory cache
             atr_mult = TradeSettingsService.get_cached_float("ADVISORY_ATR_MULTIPLIER", default=2.0)
-            sl_buffer_mult = max(atr_mult, 2.5)
-            max_asset_weight = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", default=15.0)
+            sl_atr_from_entry = max(1.0, min(atr_mult, 4.0))  # SL = ATR multiplier x ATR from entry (default 2.0)
+            tp1_atr_from_entry = sl_atr_from_entry * 2.0  # TP1 = 2x SL distance -> 2.0 R:R
+            max_asset_weight = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", default=10.0)
             trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", default="HYBRID_BOTH").upper()
             allow_short = TradeSettingsService.get_cached_bool("ALLOW_SHORT", default=True)
             if trading_mode == "SPOT_STABLECOIN":
@@ -494,17 +497,17 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
 
             if is_bearish:
                 direction = "BEARISH"
-                if allow_short:
+                entry_low = round(p + atr * 0.3, n)
+                entry_high = round(p + atr * 0.8, n)
+                entry_mid = (entry_low + entry_high) / 2.0
+                tp1 = round(entry_mid - atr * tp1_atr_from_entry, n)
+                tp2 = round(entry_mid - atr * (tp1_atr_from_entry * 1.7), n)
+                tp3 = round(entry_mid - atr * (tp1_atr_from_entry * 2.6), n)
+                stop_loss = round(entry_mid + atr * sl_atr_from_entry, n)
+                inval_price = round(stop_loss + atr * 0.4, n)
+                if allow_short and short_rsi_ok:
                     action = "SELL"
                     strategy = "SWING_SHORT"
-                    # For SHORT (1x Margin): Wait for pullback up to resistance to enter
-                    entry_low = round(p + atr * 0.4, n)
-                    entry_high = round(p + atr * 1.2, n)
-                    tp1 = round(p - atr * 2.2, n)
-                    tp2 = round(p - atr * 4.0, n)
-                    tp3 = round(p - atr * 6.5, n)
-                    stop_loss = round(p + atr * sl_buffer_mult, n)  # Safe buffer above resistance
-                    inval_price = round(p + atr * (sl_buffer_mult + 0.5), n)
                     inval_cond = "Giá breakout mạnh vượt EMA50/EMA200 kèm khối lượng mua hấp thụ lớn hoặc cá mập dừng nạp xả sàn CEX."
                     thesis = (
                         f"Cấu trúc thị trường suy yếu rõ rệt ({regime}, RSI {round(rsi, 1)}). "
@@ -515,18 +518,22 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 else:
                     action = "STAND_ASIDE"
                     strategy = "CASH_PRESERVATION"
-                    entry_low = round(p + atr * 0.4, n)
-                    entry_high = round(p + atr * 1.2, n)
-                    tp1 = round(p - atr * 2.2, n)
-                    tp2 = round(p - atr * 4.0, n)
-                    tp3 = round(p - atr * 6.5, n)
-                    stop_loss = round(p + atr * sl_buffer_mult, n)
-                    inval_price = round(p + atr * (sl_buffer_mult + 0.5), n)
                     inval_cond = "Giá đảo chiều phá vỡ kháng cự EMA50 kèm volume mua mạnh."
-                    thesis = (
-                        f"Cảnh báo Trend đang DOWN ({regime}, RSI {round(rsi, 1)}). "
-                        f"Chế độ hiện tại ({trading_mode}) đang TẮT Short — TUYỆT ĐỐI KHÔNG ÉP MUA BẮT ĐÁY! Ưu tiên giữ Stablecoin (USDT) bảo toàn vốn."
-                    )
+                    if allow_short and rsi > 45.0:
+                        thesis = (
+                            f"Trend DOWN ({regime}) nhưng RSI {round(rsi, 1)} > 45: chưa có điểm Short chất lượng, "
+                            f"không Long ngược xu hướng. Đứng ngoài giữ Stablecoin (USDT)."
+                        )
+                    elif bearish_oversold:
+                        thesis = (
+                            f"Trend DOWN nhưng RSI {round(rsi, 1)} đã quá bán (< {rsi_oversold:.0f}): "
+                            f"KHÔNG bán khống đuổi đáy, cũng không bắt dao rơi. Đứng ngoài giữ Stablecoin (USDT)."
+                        )
+                    else:
+                        thesis = (
+                            f"Cảnh báo Trend đang DOWN ({regime}, RSI {round(rsi, 1)}). "
+                            f"Chế độ hiện tại ({trading_mode}) đang TẮT Short — TUYỆT ĐỐI KHÔNG ÉP MUA BẮT ĐÁY! Ưu tiên giữ Stablecoin (USDT) bảo toàn vốn."
+                        )
                     advice_unpos = "Giữ 100% Stablecoin (USDT), đứng ngoài quan sát. Nếu muốn đánh Short theo chiều giảm, hãy bật chế độ Margin x1 + Cho phép Short trên Dashboard."
                     advice_pos = f"Đang giữ Spot: Cân nhắc hạ tỷ trọng hoặc chốt bảo toàn vốn khi giá hồi kỹ thuật lên vùng ${entry_low} - ${entry_high}."
                 bear_risks = [
@@ -538,17 +545,18 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 action = "BUY"
                 strategy = "SWING_TRADE"
                 # For LONG: Wait for pullback down to support to enter
-                entry_low = round(p - atr * 1.2, n)
+                entry_low = round(p - atr * 0.8, n)
                 entry_high = round(p - atr * 0.3, n)
-                tp1 = round(p + atr * 2.2, n)
-                tp2 = round(p + atr * 4.0, n)
-                tp3 = round(p + atr * 6.5, n)
-                stop_loss = round(p - atr * sl_buffer_mult, n)  # Safe buffer >= 2.5 ATR
-                inval_price = round(p - atr * (sl_buffer_mult + 0.5), n)
+                entry_mid = (entry_low + entry_high) / 2.0
+                tp1 = round(entry_mid + atr * tp1_atr_from_entry, n)
+                tp2 = round(entry_mid + atr * (tp1_atr_from_entry * 1.7), n)
+                tp3 = round(entry_mid + atr * (tp1_atr_from_entry * 2.6), n)
+                stop_loss = round(entry_mid - atr * sl_atr_from_entry, n)
+                inval_price = round(stop_loss - atr * 0.4, n)
                 inval_cond = "Thủng sâu qua ngưỡng hỗ trợ động khung 1H hoặc xuất hiện dòng tiền xả lớn bất ngờ."
                 thesis = (
                     f"Cấu trúc tích lũy hướng lên (Bullish Accumulation) được bảo trợ bởi dòng vốn tổ chức và sự sụt giảm nguồn cung trên sàn CEX. "
-                    f"Kế hoạch giao dịch Swing Trade tận dụng nhịp pullback về dải EMA để tối ưu tỷ lệ Lợi nhuận/Rủi ro (R:R > 1:2.4)."
+                    f"Kế hoạch giao dịch Swing Trade tận dụng nhịp pullback về dải EMA để tối ưu tỷ lệ Lợi nhuận/Rủi ro (R:R >= 1:2.0)."
                 )
                 advice_unpos = f"Giải ngân từ 10% đến 20% NAV. Chia vốn vào 2 nhịp gom quanh ${entry_low} - ${entry_high}; tuyệt đối không fomo đu đỉnh nến xanh."
                 advice_pos = f"Đang nắm giữ: Tiếp tục gồng theo xu hướng, dời Stop Loss lên vùng ${stop_loss}. Chốt 50% tại TP1 (${tp1}) để bảo toàn lợi nhuận."
@@ -556,6 +564,8 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                     "Biến động bất ngờ từ lịch kinh tế Forex (chỉ số CPI, báo cáo việc làm NFP)",
                     "Áp lực chốt lời ngắn hạn của các quỹ phái sinh tại vùng kháng cự kỹ thuật lớn",
                 ]
+
+            actual_rr = round(abs(tp1 - entry_mid) / max(abs(entry_mid - stop_loss), 1e-12), 2)
 
             tech_reason = (
                 f"Chỉ số RSI(14) ghi nhận mức {round(rsi, 1)} ({'áp lực phe Bán áp đảo' if is_bearish else 'phe Mua kiểm soát xu hướng'}). "
@@ -578,7 +588,7 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 current_price=p,
                 timeframe=timeframe,
                 suggested_allocation_pct=max_asset_weight,  # Dynamic allocation from trade_settings
-                risk_reward_ratio=2.4,
+                risk_reward_ratio=actual_rr,
                 entry_low=entry_low,
                 entry_high=entry_high,
                 take_profit_1=tp1,

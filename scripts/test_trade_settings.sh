@@ -67,7 +67,7 @@ async def test_seeding():
         all_settings = await TradeSettingService.get_all_settings(session)
         assert 'MAX_DAILY_LOSS_PCT' in all_settings, 'MAX_DAILY_LOSS_PCT missing'
         assert isinstance(all_settings['MAX_DAILY_LOSS_PCT'], float), 'Expected float type'
-        assert all_settings['MAX_DAILY_LOSS_PCT'] == 3.00
+        assert all_settings['MAX_DAILY_LOSS_PCT'] == 2.00  # risk profile v2
         
         assert 'MANDATORY_STOP_LOSS' in all_settings
         assert all_settings['MANDATORY_STOP_LOSS'] is True
@@ -117,7 +117,7 @@ async def test_update():
         
         # Verify template ./env/.env.trade.setting.example is UNTOUCHED
         example_path = Path('env/.env.trade.setting.example')
-        assert 'MAX_DAILY_LOSS_PCT=3.00' in example_path.read_text(), 'Example template must remain clean'
+        assert 'MAX_DAILY_LOSS_PCT=2.00' in example_path.read_text(), 'Example template must remain clean'
         
         # Restore to default in runtime file
         await TradeSettingService.set_setting(session, 'MAX_DAILY_LOSS_PCT', 3.00, auto_dump_runtime=True)
@@ -151,7 +151,7 @@ async def test_dump():
         assert dumped.exists(), 'Dumped file does not exist'
         
         content = dumped.read_text()
-        assert 'MAX_DAILY_LOSS_PCT=3.00' in content
+        assert 'MAX_DAILY_LOSS_PCT=2.00' in content
         assert 'MEME_PORTFOLIO_TOTAL_CAP=500.00' in content
         assert 'MANDATORY_STOP_LOSS=true' in content
         assert '# Global Pre-Trade Risk Defaults' in content
@@ -175,8 +175,8 @@ from src.core.config import Settings, resolve_active_profile
 assert resolve_active_profile() == 'dev', f'Expected dev, got {resolve_active_profile()}'
 settings = Settings()
 assert settings.environment == 'dev'
-assert settings.max_daily_loss_pct == 3.0
-assert settings.max_drawdown_pct == 7.0
+assert settings.max_daily_loss_pct == 2.0
+assert settings.max_drawdown_pct == 10.0
 assert settings.meme_portfolio_total_cap == 500.0
 assert settings.mandatory_stop_loss is True
 
@@ -185,7 +185,7 @@ os.environ['ENVIRONMENT'] = 'pro'
 assert resolve_active_profile() == 'pro'
 pro_settings = Settings()
 assert pro_settings.environment == 'pro'
-assert pro_settings.max_daily_loss_pct == 3.0
+assert pro_settings.max_daily_loss_pct == 2.0
 
 print('Pydantic Settings resolution and profile switcher: OK')
 "

@@ -15,6 +15,48 @@ from src.modules.scraper.contract_extractor import extract_contract_address
 
 logger = get_logger("multi_source_scraper")
 
+FOREX_FACTORY_WEEKLY_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+MACRO_CALENDAR_CATEGORY = "FOREX_FACTORY_CALENDAR"
+_FF_IMPACT_MAP = {"high": "HIGH", "medium": "MEDIUM"}
+
+
+def parse_forex_factory_events(raw_events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Map ForexFactory feed rows to MarketIntelligenceArticle dicts (High/Medium impact only)."""
+    events: List[Dict[str, Any]] = []
+    for ev in raw_events or []:
+        impact = _FF_IMPACT_MAP.get(str(ev.get("impact", "")).strip().lower())
+        if not impact:
+            continue
+        try:
+            event_time = datetime.fromisoformat(str(ev["date"])).astimezone(timezone.utc)
+        except (KeyError, ValueError, TypeError):
+            continue
+        country = str(ev.get("country") or "").upper().strip()
+        name = str(ev.get("title") or "").strip()
+        if not country or not name:
+            continue
+        forecast = (ev.get("forecast") or None) or None
+        previous = (ev.get("previous") or None) or None
+        actual = (ev.get("actual") or None) or None
+        is_high = impact == "HIGH"
+        retention_d = 7 if is_high else 3
+        events.append({
+            "category": MACRO_CALENDAR_CATEGORY,
+            "impact_level": impact,
+            "source_name": "ForexFactory",
+            "source_url": "https://www.forexfactory.com/calendar",
+            "title": f"{country} {name}",
+            "summary": f"{country} {name} | Dự báo: {forecast or '-'} | Kỳ trước: {previous or '-'}",
+            "forex_actual": actual,
+            "forex_forecast": forecast,
+            "forex_previous": previous,
+            "is_high_value": is_high,
+            "retention_days": retention_d,
+            "published_at": event_time,
+            "expires_at": event_time + timedelta(days=retention_d),
+        })
+    return events
+
 
 class MultiSourceScraper:
     """Scrapes financial, macro, ETF, and on-chain meme signals."""
@@ -24,124 +66,22 @@ class MultiSourceScraper:
         self.headers = {"User-Agent": "TradingWarningIntelligence/2.0"}
 
     async def fetch_macro_economic_calendar(self) -> List[Dict[str, Any]]:
-        """Scrape or synthesize upcoming high-impact economic calendar events (ForexFactory)."""
-        events = []
-        now = datetime.now(timezone.utc)
-
-        # In production, parses ForexFactory JSON / XML feed or investing calendar
-        # Fallback/simulation providing realistic high-impact economic indicators
-        macro_feed = [
-            {
-                "event": "US Core CPI m/m (Chỉ số giá tiêu dùng cốt lõi)",
-                "impact": "HIGH",
-                "forecast": "0.3%",
-                "previous": "0.3%",
-                "actual": "0.2%",
-                "date_offset_hours": -2,
-                "url": "https://www.forexfactory.com/calendar#cpi-usd",
-                "summary": "Lạm phát cốt lõi hạ nhiệt xuống 0.2%, củng cố khả năng Fed tiếp tục nới lỏng lãi suất.",
-                "full_content": (
-                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY]\n"
-                    "Sự kiện: US Core Consumer Price Index (CPI) m/m\n"
-                    "Thời gian công bố: Hôm nay | Đơn vị: Cục Thống kê Lao động Hoa Kỳ (BLS)\n"
-                    "- Số liệu thực tế: 0.2% (Thấp hơn kỳ vọng 0.3%)\n"
-                    "- Dự báo thị trường: 0.3%\n"
-                    "- Kỳ trước: 0.3%\n\n"
-                    "Chi tiết & Phân tích tác động:\n"
-                    "Chỉ số giá tiêu dùng cốt lõi (loại trừ thực phẩm và năng lượng biến động) tháng này tăng 0.2%, "
-                    "đánh dấu tháng thứ 3 liên tiếp lạm phát hạ nhiệt ổn định. "
-                    "Thị trường tài chính phản ứng tức thì: Lợi suất trái phiếu kho bạc Mỹ 10 năm giảm 8 điểm cơ bản xuống 4.12%, "
-                    "chỉ số Dollar Index (DXY) suy yếu về ngưỡng 103.8. Dòng tiền đầu cơ có dấu hiệu chuyển hướng mạnh vào các tài sản "
-                    "rủi ro cao như Bitcoin, Ethereum và các Altcoin vốn hóa lớn. Các chuyên gia dự báo xác suất Fed cắt giảm lãi suất 25 bps "
-                    "trong cuộc họp FOMC sắp tới đã tăng từ 65% lên 88%."
-                ),
-            },
-            {
-                "event": "Fed Interest Rate Decision (Quyết định lãi suất FOMC)",
-                "impact": "HIGH",
-                "forecast": "4.50%",
-                "previous": "4.75%",
-                "actual": "4.50%",
-                "date_offset_hours": 14,
-                "url": "https://www.forexfactory.com/calendar#fomc-rate",
-                "summary": "Kỳ vọng Fed hạ thêm 25 điểm cơ bản trong phiên họp FOMC sắp tới.",
-                "full_content": (
-                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY & FOMC STATEMENT]\n"
-                    "Sự kiện: Federal Open Market Committee (FOMC) Federal Funds Rate\n"
-                    "Nguồn phát hành: Cục Dự trữ Liên bang Hoa Kỳ (Federal Reserve)\n"
-                    "- Lãi suất mục tiêu: 4.50%\n"
-                    "- Kỳ trước: 4.75%\n\n"
-                    "Tóm tắt tuyên bố chính sách tiền tệ:\n"
-                    "Ủy ban thị trường mở liên bang nhận định rủi ro giữa mục tiêu kiềm chế lạm phát và duy trì thị trường việc làm "
-                    "đang cân bằng tốt hơn. Động thái nới lỏng chính sách tiền tệ tạo điều kiện thuận lợi cho thanh khoản toàn cầu (Global M2) "
-                    "tăng trưởng trở lại. Thị trường tiền mã hóa thường có tương quan thuận chiều cực mạnh với các chu kỳ nới lỏng của Fed, "
-                    "kích hoạt dòng vốn chảy từ các tài sản phòng hộ sang Bitcoin ETF và hệ sinh thái tài chính phi tập trung (DeFi)."
-                ),
-            },
-            {
-                "event": "Non-Farm Employment Change (Báo cáo việc làm phi nông nghiệp NFP)",
-                "impact": "HIGH",
-                "forecast": "180K",
-                "previous": "142K",
-                "actual": "210K",
-                "date_offset_hours": 36,
-                "url": "https://www.forexfactory.com/calendar#nfp-usd",
-                "summary": "Thị trường lao động duy trì độ dẻo dai vững chắc, giảm nguy cơ suy thoái kinh tế Mỹ.",
-                "full_content": (
-                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY / BLS NFP REPORT]\n"
-                    "Sự kiện: US Non-Farm Employment Change\n"
-                    "- Số việc làm phi nông nghiệp tạo mới: 210,000 (Vượt dự báo 180,000)\n"
-                    "- Tỷ lệ thất nghiệp duy trì ở mức 4.1%\n\n"
-                    "Phân tích chuyên sâu:\n"
-                    "Kinh tế Mỹ tiếp tục chứng minh khả năng 'hạ cánh mềm' (soft landing) mà không rơi vào suy thoái kỹ thuật. "
-                    "Mặc dù số liệu việc làm mạnh thường khiến Fed thận trọng hơn trong việc cắt giảm lãi suất ồ ạt, "
-                    "nhưng đồng thời cũng xóa tan lo ngại về khủng hoảng sức mua tiêu dùng, giữ vững nền tảng tăng trưởng cho thị trường chứng khoán và tài sản số."
-                ),
-            },
-            {
-                "event": "US Retail Sales m/m (Doanh số bán lẻ Mỹ)",
-                "impact": "MEDIUM",
-                "forecast": "0.4%",
-                "previous": "0.1%",
-                "actual": "0.5%",
-                "date_offset_hours": 4,
-                "url": "https://www.forexfactory.com/calendar#retail-sales-usd",
-                "summary": "Chi tiêu tiêu dùng của người dân Mỹ tăng trưởng vượt kỳ vọng.",
-                "full_content": (
-                    "[BẢN TIN LƯU TRỮ TỪ FOREXFACTORY / US CENSUS BUREAU]\n"
-                    "Sự kiện: Advance Retail Sales m/m\n"
-                    "- Thực tế: +0.5%\n"
-                    "- Dự báo: +0.4%\n"
-                    "- Kỳ trước: +0.1%\n\n"
-                    "Đánh giá tác động:\n"
-                    "Doanh số bán lẻ cốt lõi cho thấy tâm lý tiêu dùng vẫn lạc quan. Nền kinh tế duy trì động lực vững chắc, "
-                    "tạo dòng tiền thặng dư đầu tư vào các kênh tài chính cá nhân."
-                ),
-            }
-        ]
-
-        for item in macro_feed:
-            pub_time = now + timedelta(hours=item["date_offset_hours"])
-            is_high_impact = item["impact"] == "HIGH"
-            # High-impact macro events have long potential value (30 days); minor events expire in 3 days
-            retention_d = 30 if is_high_impact else 3
-            events.append({
-                "category": "MACRO_ECONOMIC",
-                "impact_level": item["impact"],
-                "source_name": "ForexFactory Economic Calendar",
-                "source_url": item.get("url", "https://www.forexfactory.com/calendar"),
-                "title": f"Lịch Vĩ Mô: {item['event']}",
-                "summary": item["summary"],
-                "full_content": item.get("full_content"),
-                "forex_actual": item["actual"],
-                "forex_forecast": item["forecast"],
-                "forex_previous": item["previous"],
-                "is_high_value": is_high_impact,
-                "retention_days": retention_d,
-                "published_at": pub_time,
-                "expires_at": pub_time + timedelta(days=retention_d),
-            })
-        return events
+        """
+        Real economic calendar from the ForexFactory weekly JSON feed (schedule, impact, forecast, previous).
+        The free feed carries no 'actual' value. On any failure this returns [] - synthetic events are never
+        produced, because the risk engine (news-day regime, +/-2h lockout) and macro-news trades depend on it.
+        """
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, headers={"User-Agent": "Mozilla/5.0"}) as client:
+                resp = await client.get(FOREX_FACTORY_WEEKLY_URL)
+                if resp.status_code != 200:
+                    logger.warning("macro_calendar_fetch_failed", status=resp.status_code)
+                    return []
+                raw_events = resp.json()
+        except Exception as exc:
+            logger.warning("macro_calendar_fetch_error", error=str(exc))
+            return []
+        return parse_forex_factory_events(raw_events)
 
     async def fetch_etf_flows(self) -> List[Dict[str, Any]]:
         """Scrape institutional Bitcoin & Ethereum Spot ETF daily flows."""

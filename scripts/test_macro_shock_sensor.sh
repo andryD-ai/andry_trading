@@ -66,7 +66,7 @@ async def test_macro_sensor():
         sensor.reset_sensor()
         # Insert high impact event
         test_article = MarketIntelligenceArticle(
-            title="FOMC Rate Decision & Powell Press Conference",
+            title="USD FOMC Statement",
             summary="HIGH IMPACT RED FOLDER: Federal Reserve Interest Rate Decision Expected Today.",
             full_content="The Federal Open Market Committee rate decision release.",
             source_name="FOREX_FACTORY",

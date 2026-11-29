@@ -43,6 +43,8 @@ class AutonomousTradingWorker:
         self._last_announced_report_date: Optional[str] = None
         # Track last daily LLM bucket allocation date
         self._last_llm_allocation_date: Optional[str] = None
+        # Track consecutive live-price fetch failures per symbol (auto-exit after 3 consecutive failures)
+        self._price_fail_streaks: Dict[str, int] = {}
         # In-memory buffer storing recent broadcasted alerts for UI display and REST API
         self.recent_broadcasted_alerts: List[Dict[str, Any]] = []
 
@@ -97,6 +99,7 @@ class AutonomousTradingWorker:
         self._predict_task = asyncio.create_task(self._run_periodic_prediction_loop())
         self._radar_task = asyncio.create_task(self._run_market_opportunity_radar_loop())
         self._report_task = asyncio.create_task(self._run_daily_report_evaluation_loop())
+        self._macro_news_task = asyncio.create_task(self._run_macro_news_loop())
 
     def stop(self):
         """Stop worker tasks."""
@@ -109,7 +112,45 @@ class AutonomousTradingWorker:
             self._radar_task.cancel()
         if self._report_task:
             self._report_task.cancel()
+        if getattr(self, "_macro_news_task", None):
+            self._macro_news_task.cancel()
         logger.info("autonomous_trading_worker_stopped")
+
+    async def _run_macro_news_loop(self):
+        """Loop 5: refresh the real macro calendar hourly and run the MACRO_NEWS strategy every 20s."""
+        logger.info("worker_macro_news_loop_active")
+        await asyncio.sleep(20)
+        last_calendar_refresh = 0.0
+        while self._is_running:
+            try:
+                import time as _time
+                from src.modules.scraper.service import ScraperService
+                from src.modules.strategies.macro_news import MacroNewsStrategy
+
+                from datetime import timedelta as _td
+                from src.modules.risk.macro_sensor import MacroVolatilitySensor
+                from src.modules.strategies.macro_actuals import poll_actual_values
+
+                near_release = False
+                async with async_session_factory() as session:
+                    if _time.time() - last_calendar_refresh >= 3600:
+                        await ScraperService(session=session).refresh_macro_calendar()
+                        last_calendar_refresh = _time.time()
+                    # Official actual values (BLS / BEA / Fed) around release time, then the strategy decides
+                    await poll_actual_values(session)
+                    plan = await MacroNewsStrategy(session).run_once()
+                    if plan is not None:
+                        logger.info("worker_macro_news_plan_submitted", plan_code=plan.plan_code, direction=plan.direction)
+                    now_utc = datetime.now(timezone.utc)
+                    near_release = bool(await MacroVolatilitySensor.usd_high_impact_events(
+                        session, now_utc - _td(minutes=25), now_utc + _td(minutes=6)))
+                # Faster cadence around releases so actual values and the 1m breakout are seen within ~10s
+                await asyncio.sleep(10 if near_release else 20)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("worker_macro_news_loop_error", error=str(exc))
+                await asyncio.sleep(30)
 
     async def _run_daily_report_evaluation_loop(self):
         """Loop 4: Periodically evaluate yesterday's trades (1-day post-mortem), write report & notify."""
@@ -287,6 +328,19 @@ class AutonomousTradingWorker:
                         )
                         continue
 
+                    live_meme_px = await self._fetch_live_price_with_retry(
+                        m.token_symbol,
+                        contract_address=m.contract_address,
+                        max_retries=3,
+                    )
+                    if not live_meme_px or live_meme_px <= 0:
+                        logger.warning(
+                            "meme_radar_skipped_no_live_data_after_retries",
+                            symbol=m.token_symbol,
+                            contract_address=m.contract_address,
+                        )
+                        continue
+
                     plan = await self.advisory_service.generate_investment_plan(
                         symbol=m.token_symbol,
                         asset_class="MEME_COIN",
@@ -310,8 +364,13 @@ class AutonomousTradingWorker:
                             continue
 
                     # Submit hunted meme signal as a TrackedTradingPlan (same pipeline as Watchlist)
+                    from src.modules.execution.paper_simulator import MAINSTREAM_BASE_TICKERS
                     plan_service = PlanTrackingService(session=session)
                     meme_sym = str(plan.get("symbol") or m.token_symbol).upper()
+                    meme_base = meme_sym.replace("$", "").split("/")[0].strip().upper()
+                    if meme_base in MAINSTREAM_BASE_TICKERS:
+                        logger.info("meme_radar_skipped_mainstream_coin", signal=m.token_symbol, resolved_symbol=meme_sym)
+                        continue
                     meme_dir = str(plan.get("direction") or "BULLISH").upper()
                     meme_alloc = float(plan.get("suggested_allocation_pct", 5.0))
                     meme_rr = float(plan.get("risk_reward_ratio", 2.0))
@@ -357,22 +416,38 @@ class AutonomousTradingWorker:
                         )
 
                         # Vào lệnh luôn nếu meme có dự báo có khả năng sinh lời (BULLISH, R:R >= 2.0, an toàn On-chain)
+                        # CHỈ đánh dấu ACTIVE nếu PaperTradingSimulator thực sự mở được vị thế (không vượt trần vị thế / rủi ro)
                         if meme_dir == "BULLISH" and meme_rr >= 2.0 and audit.get("is_safe", False):
-                            from src.modules.execution.paper_simulator import PaperTradingSimulator
-                            created_plan.status = "ACTIVE"
-                            created_plan.activated_at = datetime.now(timezone.utc)
-                            created_plan.entry_executed_price = Decimal(str(round(curr_price, 8)))
-                            sim = PaperTradingSimulator(session)
-                            paper_pos = await sim.execute_plan_entry(created_plan, curr_price)
-                            await session.commit()
+                            # Resting post-only entry right away (maker, never chases); fills when price touches it
+                            from src.modules.execution.backend import get_execution_backend
+                            backend = get_execution_backend(session)
+                            paper_pos = None
+                            allowed, _gate_reason = await backend.entries_allowed(created_plan)
+                            if allowed:
+                                await backend.place_entry_orders(created_plan, curr_price)
+                                paper_pos = await backend.sync_entry_orders(created_plan, curr_price)
                             if paper_pos:
+                                created_plan.status = "ACTIVE"
+                                created_plan.activated_at = datetime.now(timezone.utc)
+                                created_plan.entry_executed_price = Decimal(str(round(float(paper_pos.entry_price or curr_price), 8)))
+                                await session.commit()
                                 entered_immediately = True
                                 logger.info(
                                     "opportunity_radar_meme_auto_entered_immediately",
                                     symbol=meme_sym,
-                                    price=curr_price,
+                                    price=float(created_plan.entry_executed_price),
                                     pos_id=paper_pos.id,
                                     allocated_usd=float(paper_pos.allocated_margin_usd),
+                                )
+                            else:
+                                created_plan.status = "CANCELLED_RISK_CAP"
+                                created_plan.prediction_result = "BLOCKED_BY_RISK_OR_SLOT_CAP"
+                                created_plan.closed_at = datetime.now(timezone.utc)
+                                await session.commit()
+                                logger.info(
+                                    "opportunity_radar_meme_blocked_by_risk_cap",
+                                    symbol=meme_sym,
+                                    plan_code=created_plan.plan_code,
                                 )
 
                         logger.info("opportunity_radar_meme_plan_submitted", symbol=meme_sym, hype=m.hype_score, entered_immediately=entered_immediately)
@@ -529,6 +604,8 @@ class AutonomousTradingWorker:
             from src.modules.quant.features import QuantFeatureEngine
 
             has_hit_sl = False
+            failed_evals: List[tuple[str, int]] = []
+            success_count = 0
             for sym in symbols:
                 current_price = None
                 trend_regime = None
@@ -544,9 +621,11 @@ class AutonomousTradingWorker:
                     pass
 
                 if not current_price or current_price <= 0:
-                    current_price = await self._fetch_live_price(sym)
+                    current_price = await self._fetch_live_price_with_retry(sym, max_retries=3)
 
                 if current_price and current_price > 0:
+                    success_count += 1
+                    self._price_fail_streaks[sym] = 0
                     updated = await service.update_plans_with_market_price(
                         sym,
                         current_price,
@@ -559,6 +638,59 @@ class AutonomousTradingWorker:
                             await self._notify_plan_outcome_telegram(plan)
                             if plan.status == "HIT_STOP_LOSS":
                                 has_hit_sl = True
+                else:
+                    streak = self._price_fail_streaks.get(sym, 0) + 1
+                    self._price_fail_streaks[sym] = streak
+                    failed_evals.append((sym, streak))
+                    logger.warning(
+                        "plan_price_fetch_failed_after_3_retries",
+                        symbol=sym,
+                        consecutive_failures=streak,
+                    )
+
+            # Broad API congestion guard (e.g. during high-impact news):
+            # If >=2 symbols failed AND >=50% of symbols failed (or BTC/USDT failed), do NOT panic-close ACTIVE positions.
+            if failed_evals:
+                btc_failed = any("BTC" in s for s, _ in failed_evals)
+                is_broad_congestion = len(failed_evals) >= 2 and (btc_failed or len(failed_evals) >= max(2, len(symbols) * 0.5))
+                if is_broad_congestion:
+                    logger.warning(
+                        "broad_api_congestion_detected_preserving_active_positions",
+                        failed_count=len(failed_evals),
+                        total_symbols=len(symbols),
+                        success_count=success_count,
+                    )
+                    # Cap streaks below 3 so congestion doesn't accumulate into a mass false-exit
+                    for sym, _ in failed_evals:
+                        self._price_fail_streaks[sym] = min(self._price_fail_streaks.get(sym, 1), 2)
+                else:
+                    for sym, streak in failed_evals:
+                        if streak >= 3:
+                            sym_plans = [p for p in (all_open + waiting) if p.get("symbol") == sym]
+                            closed_codes = []
+                            for p in sym_plans:
+                                try:
+                                    safe_exit = float(p.get("entry_executed_price") or p.get("initial_price") or 0.0)
+                                    res = await service.manual_close_plan(
+                                        plan_id=int(p["id"]),
+                                        exit_price=safe_exit if safe_exit > 0 else None,
+                                        reason="DATA_FEED_UNAVAILABLE_3X",
+                                    )
+                                    if res.get("success"):
+                                        closed_codes.append(p.get("plan_code") or str(p["id"]))
+                                except Exception as close_exc:
+                                    logger.error("auto_exit_no_data_failed", symbol=sym, plan_id=p.get("id"), error=str(close_exc))
+                            self._price_fail_streaks[sym] = 0
+                            if closed_codes:
+                                logger.warning("auto_exited_plans_no_data_3x", symbol=sym, plans=closed_codes)
+                                try:
+                                    await telegram_service.broadcast_alert(
+                                        f"⚠️ <b>[BẢO VỆ VỐN - MẤT DỮ LIỆU GIÁ 3 LẦN LIÊN TIẾP]</b>\n"
+                                        f"• Coin: <b>{sym}</b>\n"
+                                        f"• Hành động: Đã tự động thoát/hủy an toàn {len(closed_codes)} lệnh ({', '.join(closed_codes)}) do mất feed giá cục bộ 3 chu kỳ liên tiếp (các coin khác vẫn bình thường)."
+                                    )
+                                except Exception:
+                                    pass
 
             # If any plan hit Stop Loss, evaluate market health & trigger circuit breaker alert if tripped
             if has_hit_sl:
@@ -749,6 +881,10 @@ class AutonomousTradingWorker:
                     curr_p = float(plan_data.get("current_price", 0.0))
                     if curr_p <= 0:
                         continue
+                    # Stand-aside plans (downtrend without a valid short, oversold, shorts disabled) are never traded
+                    if str(plan_data.get("action", "")).upper() == "STAND_ASIDE":
+                        logger.info("worker_plan_skipped_stand_aside", symbol=sym, direction=plan_data.get("direction"))
+                        continue
 
                     # Capital-constrained opportunity ranking: compare vs existing WAITING_ENTRY plans
                     allowed, replaced_plan = await service.evaluate_capital_and_replace_if_needed(
@@ -803,14 +939,20 @@ class AutonomousTradingWorker:
                         and float(plan.risk_reward_ratio or 0) >= 2.0
                         and curr_p <= float(plan.entry_high) * 1.05
                     ):
-                        from src.modules.execution.paper_simulator import PaperTradingSimulator
-                        plan.status = "ACTIVE"
-                        plan.activated_at = datetime.now(timezone.utc)
-                        plan.entry_executed_price = Decimal(str(round(curr_p, 8)))
-                        sim = PaperTradingSimulator(session)
-                        paper_pos = await sim.execute_plan_entry(plan, curr_p)
-                        await session.commit()
+                        # Resting post-only entry right away (maker, never chases); fills when price touches it
+                        from src.modules.execution.backend import get_execution_backend
+                        backend = get_execution_backend(session)
+                        paper_pos = None
+                        allowed, _gate_reason = await backend.entries_allowed(plan)
+                        if allowed:
+                            await backend.place_entry_orders(plan, curr_p)
+                            paper_pos = await backend.sync_entry_orders(plan, curr_p)
+                        # Only mark ACTIVE when a position was actually opened (risk gate / capital may refuse)
                         if paper_pos:
+                            plan.status = "ACTIVE"
+                            plan.activated_at = datetime.now(timezone.utc)
+                            plan.entry_executed_price = Decimal(str(round(float(paper_pos.entry_price or curr_p), 8)))
+                            await session.commit()
                             logger.info(
                                 "periodic_meme_plan_auto_entered_immediately",
                                 plan_code=plan.plan_code,
@@ -826,29 +968,67 @@ class AutonomousTradingWorker:
                 except Exception as exc:
                     logger.warning("worker_coin_predict_failed", symbol=sym, error=str(exc))
 
-    async def _fetch_live_price(self, symbol: str) -> Optional[float]:
-        """Fetch live ticker price from Binance or MemePriceAggregator fallback."""
-        clean_sym = symbol.replace("/", "").upper()
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+    async def _fetch_live_price_with_retry(
+        self,
+        symbol: str,
+        contract_address: Optional[str] = None,
+        max_retries: int = 3,
+    ) -> Optional[float]:
+        """Retry fetching verified live market price up to max_retries times with backoff; never return fake fallback prices."""
+        backoffs = (0.5, 1.5, 3.0)
+        for attempt in range(max_retries):
+            px = await self._fetch_live_price(symbol, contract_address=contract_address)
+            if px and px > 0:
+                return px
+            if attempt < max_retries - 1:
+                await asyncio.sleep(backoffs[min(attempt, len(backoffs) - 1)])
+        return None
+
+    async def _fetch_live_price(self, symbol: str, contract_address: Optional[str] = None) -> Optional[float]:
+        """Fetch verified live ticker price across Binance -> Bybit -> MemePriceAggregator (OKX/DexScreener), no synthetic fallback."""
+        clean_sym = symbol.replace("/", "").replace("$", "").upper()
+        binance_sym = clean_sym if clean_sym.endswith("USDT") else f"{clean_sym}USDT"
+        async with httpx.AsyncClient(timeout=3.5) as client:
+            # 1. Binance Spot
+            try:
                 resp = await client.get(
                     "https://api.binance.com/api/v3/ticker/price",
-                    params={"symbol": clean_sym}
+                    params={"symbol": binance_sym}
                 )
                 if resp.status_code == 200:
-                    return float(resp.json().get("price", 0.0))
-        except Exception:
-            pass
+                    val = float(resp.json().get("price", 0.0))
+                    if val > 0:
+                        return val
+            except Exception:
+                pass
 
-        # Fallback to multi-exchange MemePriceAggregator (DexScreener/OKX/CoinGecko)
+            # 2. Bybit Spot fallback (when Binance is congested during news)
+            try:
+                b_resp = await client.get(
+                    "https://api.bybit.com/v5/market/tickers",
+                    params={"category": "spot", "symbol": binance_sym}
+                )
+                if b_resp.status_code == 200:
+                    rows = (b_resp.json().get("result") or {}).get("list") or []
+                    if rows:
+                        val = float(rows[0].get("lastPrice", 0.0))
+                        if val > 0:
+                            return val
+            except Exception:
+                pass
+
+        # 3. Multi-exchange MemePriceAggregator (OKX/DexScreener) WITHOUT synthetic 0.085 fallback
         try:
-            q = await self.advisory_service.price_aggregator.fetch_token_quote(symbol)
-            if q and q.get("price_usd"):
-                return float(q["price_usd"])
+            query = contract_address or symbol
+            q = await self.advisory_service.price_aggregator.fetch_token_quote(query, allow_fallback=False)
+            if q and not q.get("is_fallback") and q.get("price_usd"):
+                val = float(q["price_usd"])
+                if val > 0:
+                    return val
         except Exception:
             pass
 
-        return 68500.0 if "BTC" in symbol else (3450.0 if "ETH" in symbol else (165.0 if "SOL" in symbol else None))
+        return None
 
     async def _notify_plan_outcome_telegram(self, plan):
         """Send immediate notification to Telegram Admin when a plan hits TP, SL, or reverses trend (deduplicated)."""

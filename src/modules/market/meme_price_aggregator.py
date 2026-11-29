@@ -30,7 +30,7 @@ class MemePriceAggregator:
             "Accept": "application/json",
         }
 
-    async def fetch_token_quote(self, query: str) -> Optional[Dict[str, Any]]:
+    async def fetch_token_quote(self, query: str, allow_fallback: bool = True) -> Optional[Dict[str, Any]]:
         """Fetch real-time quote for a token by Contract Address (CA) or Symbol (e.g. WIF, PEPE, DOGE)."""
         clean_query = query.strip()
         if not clean_query:
@@ -42,7 +42,8 @@ class MemePriceAggregator:
         if clean_query in _quote_cache:
             ts, cached_quote = _quote_cache[clean_query]
             if (now - ts) < _QUOTE_CACHE_TTL:
-                return cached_quote
+                if allow_fallback or not cached_quote.get("is_fallback"):
+                    return cached_quote
 
         quote: Optional[Dict[str, Any]] = None
 
@@ -69,8 +70,8 @@ class MemePriceAggregator:
                 dex_search_quote = await self._fetch_dexscreener_search(norm_sym)
                 if dex_search_quote:
                     quote = dex_search_quote
-                else:
-                    # 3. Fallback synthesized realistic quote
+                elif allow_fallback:
+                    # 3. Fallback synthesized realistic quote (only for UI/preview when explicitly allowed)
                     quote = self._generate_fallback_quote(norm_sym)
 
         if quote:
@@ -227,4 +228,5 @@ class MemePriceAggregator:
             "market_cap_usd": base_px * 1000000000.0,
             "dex_url": f"https://dexscreener.com/search?q={symbol}",
             "updated_at": datetime.now(timezone.utc).isoformat(),
+            "is_fallback": True,
         }

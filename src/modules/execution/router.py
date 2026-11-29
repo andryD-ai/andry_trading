@@ -12,22 +12,25 @@ router = APIRouter(prefix="/api/v1/paper-trading", tags=["Paper Trading"])
 
 STRATEGY_PRESETS: Dict[str, Dict[str, float]] = {
     "CONSERVATIVE": {
-        "max_weight_per_asset_pct": 5.0,
-        "max_daily_loss_pct": 2.0,
+        "max_weight_per_asset_pct": 10.0,
+        "max_daily_loss_pct": 1.5,
         "meme_cap_ratio": 0.03,
         "advisory_atr_multiplier": 2.5,
+        "risk_per_trade_pct": 0.35,
     },
     "BALANCED": {
-        "max_weight_per_asset_pct": 10.0,
-        "max_daily_loss_pct": 3.0,
+        "max_weight_per_asset_pct": 15.0,
+        "max_daily_loss_pct": 2.0,
         "meme_cap_ratio": 0.05,
         "advisory_atr_multiplier": 2.0,
+        "risk_per_trade_pct": 0.50,
     },
     "AGGRESSIVE": {
         "max_weight_per_asset_pct": 20.0,
-        "max_daily_loss_pct": 5.0,
-        "meme_cap_ratio": 0.10,
-        "advisory_atr_multiplier": 1.8,
+        "max_daily_loss_pct": 3.0,
+        "meme_cap_ratio": 0.08,
+        "advisory_atr_multiplier": 2.0,
+        "risk_per_trade_pct": 0.75,
     },
 }
 
@@ -156,6 +159,9 @@ async def update_strategy_config(
         ("MEME_PORTFOLIO_TOTAL_CAP", f"{meme_cap:.2f}"),
         ("ADVISORY_ATR_MULTIPLIER", f"{atr_mult:.2f}"),
     ]
+    if "risk_per_trade_pct" in preset:
+        updates.append(("RISK_PER_TRADE_PCT_NORMAL", f"{preset['risk_per_trade_pct']:.2f}"))
+        updates.append(("RISK_PER_TRADE_PCT_VOLATILE", f"{preset['risk_per_trade_pct'] / 2.0:.2f}"))
 
     for key, val in updates:
         await TradeSettingsService.set_setting(db, key=key, value=val)

@@ -213,7 +213,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span>🎯 Lập Plan Đầu Tư (AI Planner)</span>
       </button>
 
-      <button id="mainTabAccuracy" onclick="switchMainTab('ACCURACY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
+      <button id="mainTabAccuracy" onclick="switchMainTab('ACCURACY')" style="display: none;" class="hidden main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
         <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-400"></i>
         <span>📈 Theo Dõi Lệnh & Hiệu Suất</span>
       </button>
@@ -246,6 +246,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button id="mainTabCapitalStrategy" onclick="switchMainTab('CAPITAL_STRATEGY')" class="main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700">
         <i data-lucide="sliders" class="w-3.5 h-3.5 text-emerald-400"></i>
         <span>⚙️ Vốn, Mode & AI Agent</span>
+      </button>
+
+      <button id="mainTabAssets" onclick="switchMainTab('ASSETS')" style="display: none;" class="hidden main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-amber-950/80 text-amber-300 hover:bg-amber-900 border border-amber-700/60">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-amber-400"></i>
+        <span>🔐 Quản Lý Tài Sản (Admin)</span>
       </button>
     </div>
 
@@ -684,6 +689,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <!-- ACCURACY REPORT & TRACKED PLANS DASHBOARD SECTION -->
   <section id="accuracyReportSection" class="px-3 pb-4 space-y-3" style="display: none;">
+    <div id="accuracyLockedBanner" class="hidden bg-rose-950/60 border border-rose-700 rounded-lg p-5 text-center space-y-2">
+      <div class="text-sm font-bold text-rose-300">🔒 TRANG THEO DÕI LỆNH &amp; HIỆU SUẤT YÊU CẦU ĐĂNG NHẬP</div>
+      <p class="text-xs text-slate-300">Vui lòng đăng nhập bằng tài khoản <b>USER</b> hoặc <b>ADMIN</b> để xem chi tiết các lệnh đang chạy, lịch sử thắng/thua và báo cáo hiệu suất.</p>
+      <button onclick="openLoginModal()" class="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">🔑 Đăng Nhập</button>
+    </div>
+
+    <div id="accuracyContent" class="hidden space-y-3">
     <!-- Bucket Tick Filter & Per-Bucket + Combined Summary -->
     <div class="bg-panelDark border border-borderDark rounded-lg p-3 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderDark pb-2">
@@ -836,6 +848,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </tbody>
         </table>
       </div>
+    </div>
     </div>
   </section>
 
@@ -1015,14 +1028,40 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <span class="text-cyan-400">Tự động cập nhật 24/7</span>
         </div>
 
-        <!-- Filter Bar by Category -->
-        <div class="flex items-center space-x-1.5 py-1 text-xs overflow-x-auto">
-          <span class="text-[11px] text-slate-400">Phân loại:</span>
-          <button id="btnMacroAll" onclick="filterMacroCategory('ALL')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-cyan-600 text-white font-semibold">Tất Cả</button>
-          <button id="btnMacroOnchain" onclick="filterMacroCategory('ONCHAIN_FLOW')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🚨 Dòng Tiền Nạp/Rút Sàn (CEX & Whales)</button>
-          <button id="btnMacroETF" onclick="filterMacroCategory('ETF_FLOW')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🏛️ Dòng Tiền Spot ETF</button>
-          <button id="btnMacroCalendar" onclick="filterMacroCategory('MACRO_ECONOMIC')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📅 Lịch Kinh Tế Forex</button>
-          <button id="btnMacroNews" onclick="filterMacroCategory('CRYPTO_NEWS')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📰 Báo Chí Crypto</button>
+        <!-- Upcoming Important Macro Events & Forward Forecast -->
+        <div id="upcomingMacroForecastBox" class="p-3 rounded-lg bg-slate-900/90 border border-indigo-800/60 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+              <span>🔮 DỰ BÁO VĨ MÔ SẮP TỚI &amp; SỰ KIỆN QUAN TRỌNG</span>
+            </div>
+            <button onclick="switchMainTab('PLANNER')" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition">
+              🎯 Lên Plan Đầu Tư Phù Hợp
+            </button>
+          </div>
+          <div id="upcomingMacroForecastSummary" class="text-[11px] text-slate-300 bg-bgDark/80 p-2.5 rounded border border-slate-800">
+            Đang tổng hợp dự báo xu hướng vĩ mô...
+          </div>
+          <div id="upcomingMacroEventsList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px]">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Filter Bar by Category & Date (Top Hot by Date) -->
+        <div class="flex flex-wrap items-center justify-between gap-2 py-1 text-xs">
+          <div class="flex items-center space-x-1.5 overflow-x-auto">
+            <span class="text-[11px] text-slate-400">Phân loại:</span>
+            <button id="btnMacroAll" onclick="filterMacroCategory('ALL')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-cyan-600 text-white font-semibold">Tất Cả</button>
+            <button id="btnMacroOnchain" onclick="filterMacroCategory('ONCHAIN_FLOW')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🚨 Dòng Tiền Nạp/Rút Sàn (CEX &amp; Whales)</button>
+            <button id="btnMacroETF" onclick="filterMacroCategory('ETF_FLOW')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">🏛️ Dòng Tiền Spot ETF</button>
+            <button id="btnMacroCalendar" onclick="filterMacroCategory('MACRO_ECONOMIC')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📅 Lịch Kinh Tế Forex</button>
+            <button id="btnMacroNews" onclick="filterMacroCategory('CRYPTO_NEWS')" class="macro-cat-btn px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">📰 Báo Chí Crypto</button>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11px]">
+            <span class="text-amber-300 font-semibold">🔥 Top theo ngày:</span>
+            <input id="macroDateFilter" type="date" onchange="loadMacroNews()" class="bg-bgDark border border-borderDark rounded px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500" />
+            <button onclick="setMacroDateToday()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">Hôm nay</button>
+            <button onclick="clearMacroDateFilter()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">Tất cả</button>
+          </div>
         </div>
 
         <div id="macroNewsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
@@ -1098,10 +1137,27 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <button onclick="filterCommunityCategory('GROUP_D_DISCORD_RESEARCH')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm D: Discord Research</button>
             <button onclick="filterCommunityCategory('GROUP_E_ONCHAIN_FLOWS')" class="comm-cat-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px]">Nhóm E: Telegram Nạp/Rút Sàn CEX</button>
           </div>
-          <span class="text-indigo-400 font-semibold text-[11px] flex items-center gap-1">
-            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            23 Kênh Trọng Điểm Đang Quét 24/7
-          </span>
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="text-amber-300 font-semibold">🔥 Top theo ngày:</span>
+            <input id="communityDateFilter" type="date" onchange="loadCommunityDirectory()" class="bg-bgDark border border-borderDark rounded px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-500" />
+            <button onclick="setCommunityDateToday()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">Hôm nay</button>
+            <button onclick="clearCommunityDateFilter()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300">Tất cả</button>
+            <span class="text-indigo-400 font-semibold flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              Hot nhất → Ít hot
+            </span>
+          </div>
+        </div>
+
+        <!-- Top Hot Forum / Alpha Signals by Date -->
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+          <div class="text-[11px] font-bold text-amber-300 flex items-center justify-between">
+            <span>🔥 TOP TIN DIỄN ĐÀN &amp; TÍN HIỆU ALPHA HOT NHẤT THEO NGÀY</span>
+            <span id="communityHotPostsCount" class="text-slate-400 font-mono text-[10px]">0 tin</span>
+          </div>
+          <div id="communityHotPostsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+            <div class="text-slate-500 py-2 col-span-3 text-center">Đang tải top tin diễn đàn...</div>
+          </div>
         </div>
 
         <div id="communityDirectoryContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
@@ -1347,6 +1403,127 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
       <div id="bucketProfitCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div class="text-slate-400 col-span-full text-center py-4">Đang tải dữ liệu lợi nhuận từng quỹ...</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ADMIN-ONLY REAL EXCHANGE & ASSET MANAGEMENT SECTION (/dashboard/assets) -->
+  <section id="assetsAdminSection" class="px-3 pb-4 space-y-3" style="display: none;">
+    <div id="assetsAdminLockedBanner" class="hidden bg-rose-950/60 border border-rose-700 rounded-lg p-5 text-center space-y-2">
+      <div class="text-sm font-bold text-rose-300">🔒 TRANG QUẢN LÝ TÀI SẢN THẬT CHỈ DÀNH RIÊNG CHO ADMIN</div>
+      <p class="text-xs text-slate-300">Vui lòng đăng nhập bằng tài khoản <b>ADMIN</b> để xem số dư thực tế, quản lý API Key và kết nối sàn giao dịch.</p>
+      <button onclick="openLoginModal()" class="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">🔑 Đăng Nhập Admin</button>
+    </div>
+
+    <div id="assetsAdminContent" class="hidden space-y-3">
+      <div class="bg-panelDark border border-amber-700/50 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-amber-300 flex items-center gap-2">
+            <span>🔐 QUẢN LÝ TÀI SẢN &amp; KẾT NỐI TÀI KHOẢN SÀN THẬT (ADMIN ONLY)</span>
+          </h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">
+            Tách biệt hoàn toàn 2 tài khoản: <b>Margin + Spot Stablecoin</b> và <b>Memecoin</b>. Toàn bộ API Secret được mã hóa AES (Fernet) trong DB và mặc định ở chế độ <b>Read-Only (Chỉ xem số dư)</b>.
+          </p>
+        </div>
+        <button onclick="loadAdminExchangeAccounts()" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold">🔄 Làm Mới Số Dư</button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <!-- Account 1: STABLE_MARGIN -->
+        <div class="bg-panelDark border border-cyan-800/60 rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between border-b border-borderDark pb-2">
+            <div>
+              <h3 class="text-sm font-bold text-cyan-300">🏦 Tài Khoản 1: Margin &amp; Spot Stablecoin</h3>
+              <p class="text-[11px] text-slate-400">Dùng chung cho chiến lược Spot Stablecoin &amp; Margin x1 (BTC, ETH, SOL, Altcoin...)</p>
+            </div>
+            <span id="accStatusBadge_STABLE_MARGIN" class="badge-pill bg-slate-800 text-slate-400 border border-slate-700">Chưa kết nối</span>
+          </div>
+          <div id="accSnapshot_STABLE_MARGIN" class="p-2.5 rounded bg-bgDark border border-slate-800 text-xs text-slate-400">
+            Chưa có dữ liệu số dư. Nhập API Key bên dưới và bấm Test Kết Nối.
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Sàn Giao Dịch</label>
+              <select id="accEx_STABLE_MARGIN" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-white">
+                <option value="BINANCE">Binance (Spot &amp; Margin)</option>
+                <option value="BYBIT">Bybit (Unified Account)</option>
+                <option value="OKX">OKX (v5 Account)</option>
+                <option value="GATE">Gate.io</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Môi Trường</label>
+              <select id="accTestnet_STABLE_MARGIN" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-white">
+                <option value="true">Testnet (Thử nghiệm an toàn)</option>
+                <option value="false">Mainnet (Tài khoản thật)</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="text-[10px] text-slate-400 block mb-1">API Key</label>
+              <input id="accKey_STABLE_MARGIN" type="text" placeholder="Nhập API Key..." class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">API Secret</label>
+              <input id="accSecret_STABLE_MARGIN" type="password" placeholder="Nhập API Secret..." class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Passphrase (nếu OKX)</label>
+              <input id="accPass_STABLE_MARGIN" type="password" placeholder="Không bắt buộc với Binance/Bybit" class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-[11px]" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button onclick="saveExchangeAccount('STABLE_MARGIN')" class="px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">💾 Lưu &amp; Mã Hóa</button>
+            <div id="accActions_STABLE_MARGIN" class="flex flex-wrap items-center gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Account 2: MEME -->
+        <div class="bg-panelDark border border-amber-800/60 rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between border-b border-borderDark pb-2">
+            <div>
+              <h3 class="text-sm font-bold text-amber-300">🐶 Tài Khoản 2: Memecoin (Tách Riêng Rủi Ro)</h3>
+              <p class="text-[11px] text-slate-400">Tài khoản/Sub-account riêng chỉ dành cho Memecoin (PEPE, SHIB, WIF, BONK, ACT...)</p>
+            </div>
+            <span id="accStatusBadge_MEME" class="badge-pill bg-slate-800 text-slate-400 border border-slate-700">Chưa kết nối</span>
+          </div>
+          <div id="accSnapshot_MEME" class="p-2.5 rounded bg-bgDark border border-slate-800 text-xs text-slate-400">
+            Chưa có dữ liệu số dư. Nhập API Key bên dưới và bấm Test Kết Nối.
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Sàn Giao Dịch</label>
+              <select id="accEx_MEME" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-white">
+                <option value="BINANCE">Binance (Sub-account Meme)</option>
+                <option value="BYBIT">Bybit (Sub-account Meme)</option>
+                <option value="OKX">OKX (v5 Account)</option>
+                <option value="GATE">Gate.io (Meme CEX)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Môi Trường</label>
+              <select id="accTestnet_MEME" class="w-full bg-bgDark border border-borderDark rounded px-2 py-1.5 text-white">
+                <option value="true">Testnet (Thử nghiệm an toàn)</option>
+                <option value="false">Mainnet (Tài khoản thật)</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="text-[10px] text-slate-400 block mb-1">API Key</label>
+              <input id="accKey_MEME" type="text" placeholder="Nhập API Key..." class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">API Secret</label>
+              <input id="accSecret_MEME" type="password" placeholder="Nhập API Secret..." class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Passphrase (nếu OKX)</label>
+              <input id="accPass_MEME" type="password" placeholder="Không bắt buộc với Binance/Bybit" class="w-full bg-bgDark border border-borderDark rounded px-2.5 py-1.5 text-white font-mono text-[11px]" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button onclick="saveExchangeAccount('MEME')" class="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">💾 Lưu &amp; Mã Hóa</button>
+            <div id="accActions_MEME" class="flex flex-wrap items-center gap-2"></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -1741,6 +1918,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       'COMMUNITY': 'community',
       'RETENTION': 'retention',
       'CAPITAL_STRATEGY': 'capital-strategy',
+      'ASSETS': 'assets',
     };
     const SLUG_TO_TAB = Object.fromEntries(Object.entries(TAB_TO_SLUG).map(([k, v]) => [v, k]));
 
@@ -2403,8 +2581,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'COMMUNITY': { id: 'mainTabCommunity', activeColor: 'bg-purple-600 text-white font-bold shadow' },
         'RETENTION': { id: 'mainTabRetention', activeColor: 'bg-rose-600 text-white font-bold shadow' },
         'CAPITAL_STRATEGY': { id: 'mainTabCapitalStrategy', activeColor: 'bg-emerald-600 text-white font-bold shadow' },
+        'ASSETS': { id: 'mainTabAssets', activeColor: 'bg-amber-600 text-white font-bold shadow' },
       };
 
+      const isAdminLoggedIn = Boolean(currentUser && currentAuthToken && currentUser.role && currentUser.role.toUpperCase() === 'ADMIN');
+      const isLoggedIn = Boolean(currentUser && currentAuthToken);
       Object.keys(tabConfig).forEach(k => {
         const btn = document.getElementById(tabConfig[k].id);
         if (btn) {
@@ -2412,6 +2593,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             btn.className = `main-tab-pill px-3 py-1.5 rounded-md text-xs transition flex items-center gap-1.5 ${tabConfig[k].activeColor}`;
           } else {
             btn.className = 'main-tab-pill px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 bg-slate-800 text-slate-300 hover:bg-slate-700';
+          }
+          if (k === 'ASSETS') {
+            btn.style.display = isAdminLoggedIn ? 'flex' : 'none';
+            if (isAdminLoggedIn) btn.classList.remove('hidden');
+            else btn.classList.add('hidden');
+          }
+          if (k === 'ACCURACY') {
+            btn.style.display = isLoggedIn ? 'flex' : 'none';
+            if (isLoggedIn) btn.classList.remove('hidden');
+            else btn.classList.add('hidden');
           }
         }
       });
@@ -2424,6 +2615,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const dailyReportEl = document.getElementById('dailyReportSection');
       const scraperEl = document.getElementById('scraperCenterSection');
       const capitalStrategyEl = document.getElementById('capitalStrategySection');
+      const assetsEl = document.getElementById('assetsAdminSection');
+      if (assetsEl && tab !== 'ASSETS') assetsEl.style.display = 'none';
 
       if (tab === 'TERMINAL') {
         if (terminalEl) terminalEl.style.display = 'flex';
@@ -2488,7 +2681,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (dailyReportEl) dailyReportEl.style.display = 'none';
         if (scraperEl) scraperEl.style.display = 'none';
         if (capitalStrategyEl) capitalStrategyEl.style.display = 'block';
+        if (assetsEl) assetsEl.style.display = 'none';
         loadStrategyConfig();
+      } else if (tab === 'ASSETS') {
+        if (terminalEl) terminalEl.style.display = 'none';
+        if (layersToolbarEl) layersToolbarEl.style.display = 'none';
+        if (watchlistEl) watchlistEl.style.display = 'none';
+        if (plannerEl) plannerEl.style.display = 'none';
+        if (accuracyEl) accuracyEl.style.display = 'none';
+        if (dailyReportEl) dailyReportEl.style.display = 'none';
+        if (scraperEl) scraperEl.style.display = 'none';
+        if (capitalStrategyEl) capitalStrategyEl.style.display = 'none';
+        if (assetsEl) assetsEl.style.display = 'block';
+        loadAdminExchangeAccounts();
       } else {
         // Scraper Sub-sections: MACRO | MEME | COMMUNITY | RETENTION
         if (terminalEl) terminalEl.style.display = 'none';
@@ -3182,6 +3387,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     let cachedAccuracyPlans = [];
+    let cachedAllAccuracyPlans = [];
+    let cachedTimeframePlans = [];
+    let accuracyDateInitialized = false;
     let cachedPortfolioSummary = null;
     let isAccuracyBucketLoading = false;
     let accuracyBucketsLoaded = false;
@@ -3267,7 +3475,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       try {
         const resp = await fetch('/api/v1/plan_tracking/close_plan', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(currentAuthToken ? { 'Authorization': `Bearer ${currentAuthToken}` } : {})
+          },
           body: JSON.stringify({ plan_id: planId, reason: 'MANUAL_CLOSE' })
         });
         const res = await resp.json();
@@ -3301,7 +3512,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
 
       // Include TrackedTradingPlans that don't have a PaperPosition (is_actual_position === false) so PnL & open count always stay 100% synced
-      (cachedAccuracyPlans || []).forEach(p => {
+      const kpiSource = (cachedAllAccuracyPlans && cachedAllAccuracyPlans.length > 0) ? cachedAllAccuracyPlans : (cachedAccuracyPlans || []);
+      kpiSource.forEach(p => {
         if (p.is_actual_position) return;
         const bkt = (p.capital_bucket || 'STABLECOIN').toUpperCase();
         const target = stats[bkt] || stats.STABLECOIN;
@@ -3412,7 +3624,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const openPaperPos = (cachedPortfolioSummary.open_positions || []).filter(p =>
           selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase())
         );
-        const openPlanFallback = (cachedAccuracyPlans || [])
+        const kpiSource = (cachedAllAccuracyPlans && cachedAllAccuracyPlans.length > 0) ? cachedAllAccuracyPlans : (cachedAccuracyPlans || []);
+        const openPlanFallback = kpiSource
           .filter(p => !p.is_actual_position && (p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL') && selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()))
           .map(p => ({
             symbol: p.symbol,
@@ -3485,10 +3698,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     function renderAccuracyKpisFromFiltered() {
       const selected = getSelectedAccuracyBuckets();
-      const filtered = cachedAccuracyPlans.filter(p => selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()));
+      const sourcePlans = (cachedTimeframePlans && cachedTimeframePlans.length > 0)
+        ? cachedTimeframePlans
+        : ((document.getElementById('planDateFrom')?.value || document.getElementById('planDateTo')?.value) ? cachedTimeframePlans : cachedAllAccuracyPlans);
+      const filtered = (sourcePlans || []).filter(p => selected.includes((p.capital_bucket || 'STABLECOIN').toUpperCase()));
       const total = filtered.length;
-      const wins = filtered.filter(p => p.prediction_result === 'ACCURATE_WIN').length;
-      const losses = filtered.filter(p => p.prediction_result === 'INACCURATE_LOSS').length;
+      const isTrueNetWin = (p) => p.prediction_result === 'ACCURATE_WIN' && Number(p.pnl_usd ?? 1) >= 0;
+      const isTrueNetLoss = (p) => p.prediction_result === 'INACCURATE_LOSS' || (p.prediction_result === 'ACCURATE_WIN' && Number(p.pnl_usd || 0) < 0);
+      const wins = filtered.filter(isTrueNetWin).length;
+      const losses = filtered.filter(isTrueNetLoss).length;
       const active = filtered.filter(p => p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL').length;
       const waiting = filtered.filter(p => p.status === 'WAITING_ENTRY').length;
       const expired = filtered.filter(p => p.status === 'EXPIRED').length;
@@ -3514,31 +3732,41 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const netPnLEl = document.getElementById('statNetPnL');
       const investedStatEl = document.getElementById('statInvestedCapital');
-      if (cachedPortfolioSummary) {
-        const m = getSelectedPortfolioMetrics();
-        const isPos = m.selNet >= 0;
-        const sign = isPos ? '+' : '-';
-        netPnLEl.innerText = `${isPos ? '+' : ''}${m.selRoi.toFixed(2)}% (${sign}$${Math.abs(m.selNet).toFixed(2)})`;
-        netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
-        if (investedStatEl) {
-          investedStatEl.innerText = `$${m.selUsed.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} / $${m.selCap.toLocaleString()}`;
-        }
-      } else {
-        const netPct = filtered.reduce((acc, p) => acc + Number(p.realized_pnl_pct || 0), 0);
-        const isPos = netPct >= 0;
-        netPnLEl.innerText = `${isPos ? '+' : ''}${netPct.toFixed(2)}%`;
-        netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
+      const m = getSelectedPortfolioMetrics();
+      const tfNetUsd = filtered.reduce((acc, p) => acc + Number(p.pnl_usd || 0), 0);
+      const tfActiveUsd = filtered
+        .filter(p => p.status === 'ACTIVE' || p.status === 'TP1_PARTIAL')
+        .reduce((acc, p) => acc + Number(p.order_volume_usd || 0), 0);
+      const tfRoi = m.selCap > 0 ? (tfNetUsd / m.selCap * 100) : 0;
+      const isPos = tfNetUsd >= 0;
+      const sign = isPos ? '+' : '-';
+      netPnLEl.innerText = `${isPos ? '+' : ''}${tfRoi.toFixed(2)}% (${sign}$${Math.abs(tfNetUsd).toFixed(2)})`;
+      netPnLEl.className = isPos ? 'text-bullGreen' : 'text-bearRed';
+      if (investedStatEl) {
+        investedStatEl.innerText = `$${tfActiveUsd.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} / $${m.selCap.toLocaleString()}`;
       }
       document.getElementById('statTotalPlans').innerText = total;
     }
 
     async function loadAccuracyReport() {
       try {
+        const lockedEl = document.getElementById('accuracyLockedBanner');
+        const contentEl = document.getElementById('accuracyContent');
+        const isLoggedIn = Boolean(currentUser && currentAuthToken);
+        if (!isLoggedIn) {
+          if (lockedEl) lockedEl.classList.remove('hidden');
+          if (contentEl) contentEl.classList.add('hidden');
+          return;
+        }
+        if (lockedEl) lockedEl.classList.add('hidden');
+        if (contentEl) contentEl.classList.remove('hidden');
+
         if (!accuracyBucketsLoaded) {
           await loadAccuracyBucketPreferences();
           accuracyBucketsLoaded = true;
         }
-        const resp = await fetch('/api/v1/plan_tracking/accuracy_report');
+        const authHeaders = { 'Authorization': `Bearer ${currentAuthToken}` };
+        const resp = await fetch('/api/v1/plan_tracking/accuracy_report', { headers: authHeaders });
         const d = await resp.json();
         
         document.getElementById('statAccuracyRate').innerText = `${d.accuracy_rate_pct}%`;
@@ -3552,6 +3780,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         document.getElementById('statAvgHoldingTime').innerText = d.avg_holding_time_str || '--';
         document.getElementById('statExpiredCount').innerText = d.counts ? d.counts.expired : 0;
         document.getElementById('statTotalPlans').innerText = d.total_plans || 0;
+
+        // Fetch full plans list (status=ALL) for accurate top KPI cards independent of table filter
+        try {
+          const allResp = await fetch('/api/v1/plan_tracking/plans?status=ALL&limit=1000', { headers: authHeaders });
+          if (allResp.ok) {
+            const allData = await allResp.json();
+            cachedAllAccuracyPlans = allData.plans || [];
+          }
+        } catch (ae) {}
 
         // Fetch Paper Trading NAV & 3-bucket breakdown
         try {
@@ -3660,8 +3897,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       loadTrackedPlans();
     }
 
+    function ensureDefaultAccuracyDateToday() {
+      if (accuracyDateInitialized) return;
+      accuracyDateInitialized = true;
+      const fromEl = document.getElementById('planDateFrom');
+      const toEl = document.getElementById('planDateTo');
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      if (fromEl && !fromEl.value) fromEl.value = todayStr;
+      if (toEl && !toEl.value) toEl.value = todayStr;
+    }
+
     async function loadTrackedPlans() {
       try {
+        const lockedEl = document.getElementById('accuracyLockedBanner');
+        const contentEl = document.getElementById('accuracyContent');
+        const isLoggedIn = Boolean(currentUser && currentAuthToken);
+        if (!isLoggedIn) {
+          if (lockedEl) lockedEl.classList.remove('hidden');
+          if (contentEl) contentEl.classList.add('hidden');
+          return;
+        }
+        if (lockedEl) lockedEl.classList.add('hidden');
+        if (contentEl) contentEl.classList.remove('hidden');
+
+        ensureDefaultAccuracyDateToday();
         const params = new URLSearchParams();
         params.set('status', currentPlanStatusFilter);
         params.set('limit', '1000');
@@ -3672,9 +3932,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (dTo) params.set('date_to', dTo);
         if (qSearch) params.set('search', qSearch);
 
-        const resp = await fetch(`/api/v1/plan_tracking/plans?${params.toString()}`);
+        const tfParams = new URLSearchParams();
+        tfParams.set('status', 'ALL');
+        tfParams.set('limit', '1000');
+        if (dFrom) tfParams.set('date_from', dFrom);
+        if (dTo) tfParams.set('date_to', dTo);
+
+        const authHeaders = { 'Authorization': `Bearer ${currentAuthToken}` };
+        const [resp, tfResp] = await Promise.all([
+          fetch(`/api/v1/plan_tracking/plans?${params.toString()}`, { headers: authHeaders }),
+          (currentPlanStatusFilter === 'ALL' && !qSearch) ? Promise.resolve(null) : fetch(`/api/v1/plan_tracking/plans?${tfParams.toString()}`, { headers: authHeaders }),
+        ]);
         const data = await resp.json();
         cachedAccuracyPlans = data.plans || [];
+        if (tfResp && tfResp.ok) {
+          const tfData = await tfResp.json();
+          cachedTimeframePlans = tfData.plans || [];
+        } else {
+          cachedTimeframePlans = cachedAccuracyPlans;
+        }
+        if (currentPlanStatusFilter === 'ALL' && !dFrom && !dTo && !qSearch) {
+          cachedAllAccuracyPlans = cachedAccuracyPlans;
+        }
         renderAccuracyBucketCards();
         renderAccuracyKpisFromFiltered();
         renderTrackedPlansTable();
@@ -4387,14 +4666,77 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       alert('Đã sao chép toàn bộ nội dung bài lưu trữ vào clipboard!');
     }
 
+    function setMacroDateToday() {
+      const el = document.getElementById('macroDateFilter');
+      if (el) {
+        const now = new Date();
+        el.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      }
+      loadMacroNews();
+    }
+
+    function clearMacroDateFilter() {
+      const el = document.getElementById('macroDateFilter');
+      if (el) el.value = '';
+      loadMacroNews();
+    }
+
+    async function loadUpcomingMacroForecast() {
+      try {
+        const resp = await fetch('/api/v1/scraper/upcoming_macro');
+        if (!resp.ok) return;
+        const d = await resp.json();
+        const sumEl = document.getElementById('upcomingMacroForecastSummary');
+        const listEl = document.getElementById('upcomingMacroEventsList');
+        const fc = d.forecast || {};
+        if (sumEl) {
+          const biasCls = fc.bias === 'BULLISH' ? 'text-emerald-300 border-emerald-700/60 bg-emerald-950/20' : (fc.bias === 'BEARISH' ? 'text-rose-300 border-rose-700/60 bg-rose-950/20' : 'text-amber-300 border-amber-700/60 bg-amber-950/20');
+          sumEl.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <span class="px-2 py-0.5 rounded border font-bold text-[10px] ${biasCls}">DỰ BÁO: ${fc.bias || 'NEUTRAL'} (Tin cậy ${fc.confidence_pct || 65}%)</span>
+              <span class="text-[10px] text-slate-400 font-mono">Cập nhật: ${d.generated_at ? new Date(d.generated_at).toLocaleString('vi-VN', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : '--'}</span>
+            </div>
+            <div class="font-semibold text-white">${fc.headline || ''}</div>
+            <div class="text-cyan-300 mt-1">💡 Gợi ý Plan: <span class="text-slate-200 font-normal">${fc.actionable_plan_hint || ''}</span></div>
+          `;
+        }
+        if (listEl && Array.isArray(d.upcoming_events)) {
+          const ds = d.macro_data_sources || {};
+          const keyBadge = (ok, name) => `<span class="px-1.5 py-0.5 rounded border ${ok ? 'border-emerald-700 text-emerald-300' : 'border-rose-700 text-rose-300'}">${name}: ${ok ? 'có key' : 'chưa có key'}</span>`;
+          const dsHtml = `
+            <div class="p-2 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300 space-y-1">
+              <div class="flex flex-wrap gap-1 items-center"><span class="font-semibold text-white">Số liệu thực tế:</span>${keyBadge(ds.bls_key_configured, 'BLS')}${keyBadge(ds.bea_key_configured, 'BEA')}<span class="px-1.5 py-0.5 rounded border border-emerald-700 text-emerald-300">Fed: không cần key</span></div>
+              ${ds.last_actual_title ? `<div>Lần lấy gần nhất: <b class="text-white">${ds.last_actual_title}</b> = <b class="text-cyan-300">${ds.last_actual_value}</b> (${ds.last_actual_source})</div>` : ''}
+              ${(!ds.bls_key_configured || !ds.bea_key_configured) ? '<div class="text-amber-300">Thiếu key: tin của nguồn đó chỉ đánh theo giá với size nhỏ. Xem docs/14_macro_actual_data_api_keys.md</div>' : ''}
+            </div>`;
+          listEl.innerHTML = dsHtml + d.upcoming_events.map(ev => `
+            <div class="p-2.5 rounded bg-bgDark border border-slate-800 hover:border-indigo-700/60 transition space-y-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 font-bold">${ev.impact_level}</span>
+                <span class="text-[10px] text-amber-300 font-mono font-semibold">📅 ${ev.event_time_display}</span>
+              </div>
+              <div class="font-bold text-white line-clamp-2">${ev.event_name}</div>
+              <div class="text-[10px] text-slate-400 font-mono">${ev.actual ? `Thực tế: <b class="text-emerald-300">${ev.actual}</b> | ` : ''}Dự báo: <b class="text-cyan-300">${ev.forecast}</b> | Trước: <b>${ev.previous}</b></div>
+              <div class="text-[10px] text-slate-300 leading-snug">${ev.expected_impact}</div>
+            </div>
+          `).join('');
+        }
+      } catch (e) {
+        console.error('loadUpcomingMacroForecast error', e);
+      }
+    }
+
     async function loadMacroNews() {
       try {
+        loadUpcomingMacroForecast();
         const catParam = currentMacroCategory !== 'ALL' ? `&category=${encodeURIComponent(currentMacroCategory)}` : '';
-        const resp = await fetch(`/api/v1/scraper/macro_and_etf?limit=30${catParam}`);
+        const dateVal = document.getElementById('macroDateFilter')?.value;
+        const dateParam = dateVal ? `&date=${encodeURIComponent(dateVal)}` : '';
+        const resp = await fetch(`/api/v1/scraper/macro_and_etf?limit=30&sort=HOT${catParam}${dateParam}`);
         const d = await resp.json();
         const container = document.getElementById('macroNewsContainer');
         if (!d.articles || d.articles.length === 0) {
-          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-2">Chưa có bản tin nào trong danh mục này</div>';
+          container.innerHTML = '<div class="text-slate-500 py-3 text-center col-span-2">Chưa có bản tin nào khớp ngày / danh mục này</div>';
           return;
         }
 
@@ -4444,19 +4786,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
           const linkLabel = isOnchainFlow ? '✈️ Link Kênh Telegram On-chain' : '🔗 Dẫn Chứng Nguồn';
 
+          const pubDisplay = a.published_at
+            ? new Date(a.published_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
+            : '--';
+
           return `
             <div class="p-3 rounded-lg bg-slate-900 border ${isOnchainFlow ? 'border-cyan-800/60 shadow-sm' : 'border-slate-800'} hover:border-cyan-600/80 transition flex flex-col justify-between space-y-2">
               <div>
-                <div class="flex items-center justify-between mb-1.5">
+                <div class="flex items-center justify-between mb-1.5 gap-1">
                   <span class="text-[10px] text-cyan-400 font-semibold flex items-center gap-1">
                     <span>${isOnchainFlow ? '🚨' : '📡'}</span>
                     <span>${a.source_name}</span>
                   </span>
                   <div class="flex items-center space-x-1.5">
+                    <span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 text-[9px] font-bold">🔥 ${a.hot_score || 0}</span>
                     ${impactBadge}
-                    <span class="text-[9px] text-slate-500 font-mono">Lưu ${a.days_until_purge}d</span>
                   </div>
                 </div>
+                <div class="text-[10px] text-slate-400 font-mono mb-1">📅 Ngày ra tin: <span class="text-slate-200">${pubDisplay}</span></div>
                 <a href="${a.source_url || '#'}" target="_blank" class="font-bold text-white hover:text-cyan-300 block line-clamp-2 text-xs leading-snug">${a.title}</a>
                 <p class="text-[11px] text-slate-400 line-clamp-2 mt-1.5 leading-relaxed">${a.summary || ''}</p>
                 ${subDetails}
@@ -4607,6 +4954,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               
               <div class="text-[10px] text-slate-500 mt-1 flex items-center justify-between">
                 <span>Tốc độ: <span class="text-indigo-300">${c.speed}</span></span>
+                <span>🔥 Hot: <b class="text-amber-300">${c.hot_score || 0}</b></span>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-0.5 font-mono">
+                📅 Ngày lấy tin: <span class="text-slate-200">${c.scraped_at ? new Date(c.scraped_at).toLocaleString('vi-VN', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : '--'}</span>
               </div>
               <div class="flex flex-wrap gap-1 mt-2">${tagsHtml}</div>
             </div>
@@ -4624,11 +4975,64 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }).join('');
     }
 
+    let cachedHotCommunityPosts = [];
+
+    function setCommunityDateToday() {
+      const el = document.getElementById('communityDateFilter');
+      if (el) {
+        const now = new Date();
+        el.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      }
+      loadCommunityDirectory();
+    }
+
+    function clearCommunityDateFilter() {
+      const el = document.getElementById('communityDateFilter');
+      if (el) el.value = '';
+      loadCommunityDirectory();
+    }
+
+    function renderCommunityHotPosts() {
+      const box = document.getElementById('communityHotPostsContainer');
+      const cntEl = document.getElementById('communityHotPostsCount');
+      if (!box) return;
+      if (cntEl) cntEl.innerText = `${cachedHotCommunityPosts.length} tin hot`;
+      if (!cachedHotCommunityPosts || cachedHotCommunityPosts.length === 0) {
+        box.innerHTML = '<div class="text-slate-500 py-2 col-span-3 text-center">Chưa có tin diễn đàn nào trong ngày đã chọn</div>';
+        return;
+      }
+      box.innerHTML = cachedHotCommunityPosts.map((p, idx) => {
+        const scrapedDisplay = p.scraped_at
+          ? new Date(p.scraped_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
+          : '--';
+        return `
+          <div class="p-2.5 rounded bg-bgDark border border-slate-800 hover:border-amber-600/60 transition flex flex-col justify-between space-y-1.5">
+            <div>
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span class="text-[10px] font-bold text-amber-300">#${idx + 1} 🔥 Hot ${p.hot_score}</span>
+                <span class="text-[10px] text-cyan-300 font-mono">${p.source_platform || 'Forum'}</span>
+              </div>
+              <div class="font-bold text-white text-xs">${p.token_symbol} <span class="text-slate-400 font-normal text-[10px]">(${p.network || ''})</span></div>
+              <p class="text-[11px] text-slate-300 line-clamp-2 mt-1">${p.raw_content || ''}</p>
+            </div>
+            <div class="pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
+              <span>📅 Lấy tin: <b class="text-slate-200">${scrapedDisplay}</b></span>
+              <a href="${p.source_url || '#'}" target="_blank" class="text-indigo-400 hover:text-indigo-300 font-semibold">Nguồn ↗</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     async function loadCommunityDirectory() {
       try {
-        const resp = await fetch('/api/v1/scraper/community_directory');
+        const dateVal = document.getElementById('communityDateFilter')?.value;
+        const dateParam = dateVal ? `?date=${encodeURIComponent(dateVal)}` : '';
+        const resp = await fetch(`/api/v1/scraper/community_directory${dateParam}`);
         const d = await resp.json();
         cachedCommunities = d.communities || [];
+        cachedHotCommunityPosts = d.hot_posts || [];
+        renderCommunityHotPosts();
         renderCommunityDirectory();
       } catch (e) {
         console.error('loadCommunityDirectory error', e);
@@ -5079,8 +5483,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     function updateAuthUI() {
       const badge = document.getElementById('roleBadge');
       const authBtn = document.getElementById('authBtn');
+      const assetsTabBtn = document.getElementById('mainTabAssets');
+      const accuracyTabBtn = document.getElementById('mainTabAccuracy');
+      const isAdmin = Boolean(currentUser && currentAuthToken && currentUser.role && currentUser.role.toUpperCase() === 'ADMIN');
+      const isLoggedIn = Boolean(currentUser && currentAuthToken);
+      if (assetsTabBtn) {
+        assetsTabBtn.style.display = isAdmin ? 'flex' : 'none';
+        if (isAdmin) assetsTabBtn.classList.remove('hidden');
+        else assetsTabBtn.classList.add('hidden');
+      }
+      if (accuracyTabBtn) {
+        accuracyTabBtn.style.display = isLoggedIn ? 'flex' : 'none';
+        if (isLoggedIn) accuracyTabBtn.classList.remove('hidden');
+        else accuracyTabBtn.classList.add('hidden');
+      }
       if (currentUser && currentAuthToken) {
-        const isAdmin = currentUser.role.toUpperCase() === 'ADMIN';
         badge.innerText = `${currentUser.username.toUpperCase()} (${currentUser.role})`;
         badge.className = isAdmin ? 'badge-pill bg-amber-950 text-amber-300 border border-amber-700' : 'badge-pill bg-blue-950 text-blue-300 border border-blue-700';
         authBtn.innerText = 'Đăng Xuất';
@@ -5093,6 +5510,174 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         authBtn.className = 'bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1.5 rounded font-medium';
         authBtn.onclick = openLoginModal;
       }
+      if (currentMainTab === 'ASSETS') {
+        loadAdminExchangeAccounts();
+      }
+      if (currentMainTab === 'ACCURACY') {
+        loadAccuracyReport();
+        loadTrackedPlans();
+      }
+    }
+
+    async function loadAdminExchangeAccounts() {
+      const lockedEl = document.getElementById('assetsAdminLockedBanner');
+      const contentEl = document.getElementById('assetsAdminContent');
+      const isAdmin = Boolean(currentUser && currentAuthToken && currentUser.role && currentUser.role.toUpperCase() === 'ADMIN');
+      if (!isAdmin) {
+        if (lockedEl) lockedEl.classList.remove('hidden');
+        if (contentEl) contentEl.classList.add('hidden');
+        return;
+      }
+      if (lockedEl) lockedEl.classList.add('hidden');
+      if (contentEl) contentEl.classList.remove('hidden');
+
+      try {
+        const resp = await fetch('/api/v1/admin/exchange-accounts', {
+          headers: { 'Authorization': `Bearer ${currentAuthToken}` }
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const byGroup = {};
+        (data.accounts || []).forEach(a => { byGroup[a.account_group] = a; });
+        ['STABLE_MARGIN', 'MEME'].forEach(grp => renderExchangeAccountCard(grp, byGroup[grp] || null));
+      } catch (e) {
+        console.error('loadAdminExchangeAccounts error', e);
+      }
+    }
+
+    function renderExchangeAccountCard(grp, acc) {
+      const badgeEl = document.getElementById(`accStatusBadge_${grp}`);
+      const snapEl = document.getElementById(`accSnapshot_${grp}`);
+      const actEl = document.getElementById(`accActions_${grp}`);
+      if (!acc) {
+        if (badgeEl) {
+          badgeEl.className = 'badge-pill bg-slate-800 text-slate-400 border border-slate-700';
+          badgeEl.innerText = 'Chưa kết nối';
+        }
+        if (snapEl) snapEl.innerHTML = 'Chưa có dữ liệu số dư. Nhập API Key bên dưới và bấm Lưu & Test Kết Nối.';
+        if (actEl) actEl.innerHTML = '';
+        return;
+      }
+
+      const exSel = document.getElementById(`accEx_${grp}`);
+      const tnSel = document.getElementById(`accTestnet_${grp}`);
+      const keyInp = document.getElementById(`accKey_${grp}`);
+      if (exSel) exSel.value = acc.exchange_name;
+      if (tnSel) tnSel.value = acc.is_testnet ? 'true' : 'false';
+      if (keyInp && !keyInp.value) keyInp.placeholder = `Đã lưu: ${acc.api_key_masked} (nhập mới nếu muốn đổi)`;
+
+      if (badgeEl) {
+        if (acc.last_connection_status === 'CONNECTED') {
+          badgeEl.className = 'badge-pill bg-emerald-950 text-emerald-300 border border-emerald-700';
+          badgeEl.innerText = `🟢 CONNECTED (${acc.exchange_name}${acc.is_testnet ? ' Testnet' : ''})`;
+        } else if (acc.last_connection_status === 'ERROR') {
+          badgeEl.className = 'badge-pill bg-rose-950 text-rose-300 border border-rose-700';
+          badgeEl.innerText = '🔴 LỖI KẾT NỐI';
+        } else {
+          badgeEl.className = 'badge-pill bg-amber-950 text-amber-300 border border-amber-700';
+          badgeEl.innerText = '⏳ CHƯA TEST';
+        }
+      }
+
+      const caps = acc.capabilities || {};
+      const bal = acc.balance_snapshot || {};
+      const balList = (bal.balances || []).slice(0, 6).map(b => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[10px]">${b.asset}: <b>${Number(b.free || 0).toLocaleString(undefined, {maximumFractionDigits: 4})}</b></span>`).join(' ');
+      const capTag = (ok, label) => ok
+        ? `<span class="text-emerald-400">✅ ${label}</span>`
+        : `<span class="text-slate-500">❌ ${label}</span>`;
+
+      if (snapEl) {
+        snapEl.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <span class="text-slate-300">Số dư ước tính: <b class="text-emerald-400 text-sm font-mono">$${Number(bal.total_equity_usd || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</b></span>
+            <span class="text-[10px] font-mono text-slate-400">Key: ${acc.api_key_masked}</span>
+          </div>
+          ${balList ? `<div class="flex flex-wrap gap-1 mb-2">${balList}</div>` : ''}
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1.5 border-t border-slate-800 text-[10px]">
+            ${capTag(caps.check_balance, 'Check số dư')}
+            ${capTag(caps.place_order, 'Vào lệnh')}
+            ${capTag(caps.modify_sl_tp, 'Sửa SL/TP')}
+            ${capTag(caps.cancel_order, 'Hủy lệnh')}
+          </div>
+          ${caps.withdraw_enabled_warning ? '<div class="mt-1.5 text-[10px] text-rose-300 font-bold">⚠️ CẢNH BÁO: API Key này đang bật quyền RÚT TIỀN (Withdraw). Khuyên tắt quyền rút tiền trên sàn!</div>' : ''}
+          ${acc.last_error ? `<div class="mt-1.5 text-[10px] text-rose-400 font-mono">${acc.last_error}</div>` : ''}
+        `;
+      }
+
+      if (actEl) {
+        const liveCls = acc.is_live_execution_enabled
+          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+          : 'bg-slate-800 text-slate-300 border-slate-700';
+        const liveTxt = acc.is_live_execution_enabled ? '⚡ Đang BẬT Trade Thật' : '🛡️ Chỉ Xem (Read-Only)';
+        actEl.innerHTML = `
+          <button onclick="testExchangeAccount(${acc.id})" class="px-2.5 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">🔌 Test &amp; Check Số Dư</button>
+          <button onclick="toggleLiveExchangeAccount(${acc.id})" class="px-2.5 py-1.5 rounded border text-xs font-semibold ${liveCls}">${liveTxt}</button>
+          <button onclick="deleteExchangeAccount(${acc.id})" class="px-2.5 py-1.5 rounded bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-800 text-xs font-semibold">🗑️ Gỡ</button>
+        `;
+      }
+    }
+
+    async function saveExchangeAccount(grp) {
+      const apiKey = document.getElementById(`accKey_${grp}`)?.value?.trim();
+      const apiSecret = document.getElementById(`accSecret_${grp}`)?.value?.trim();
+      if (!apiKey || !apiSecret) {
+        alert('Vui lòng nhập đầy đủ API Key và API Secret!');
+        return;
+      }
+      const payload = {
+        account_group: grp,
+        exchange_name: document.getElementById(`accEx_${grp}`)?.value || 'BINANCE',
+        label: grp === 'STABLE_MARGIN' ? 'Margin & Spot Stablecoin' : 'Memecoin',
+        api_key: apiKey,
+        api_secret: apiSecret,
+        passphrase: document.getElementById(`accPass_${grp}`)?.value?.trim() || null,
+        is_testnet: document.getElementById(`accTestnet_${grp}`)?.value === 'true',
+      };
+      const resp = await fetch('/api/v1/admin/exchange-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${currentAuthToken}` },
+        body: JSON.stringify(payload),
+      });
+      const res = await resp.json();
+      if (resp.ok) {
+        alert(res.message || 'Đã lưu kết nối sàn!');
+        document.getElementById(`accKey_${grp}`).value = '';
+        document.getElementById(`accSecret_${grp}`).value = '';
+        loadAdminExchangeAccounts();
+      } else {
+        alert('Lỗi: ' + (res.detail || 'Không thể lưu'));
+      }
+    }
+
+    async function testExchangeAccount(accId) {
+      const resp = await fetch(`/api/v1/admin/exchange-accounts/${accId}/test`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${currentAuthToken}` },
+      });
+      const res = await resp.json();
+      if (res.status === 'success') {
+        alert(`✅ Kết nối thành công! Tổng số dư: $${res.test_result.total_equity_usd}`);
+      } else {
+        alert(`❌ Kết nối thất bại: ${res.test_result?.error || res.detail || 'Unknown error'}`);
+      }
+      loadAdminExchangeAccounts();
+    }
+
+    async function toggleLiveExchangeAccount(accId) {
+      const resp = await fetch(`/api/v1/admin/exchange-accounts/${accId}/toggle-live`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${currentAuthToken}` },
+      });
+      if (resp.ok) loadAdminExchangeAccounts();
+    }
+
+    async function deleteExchangeAccount(accId) {
+      if (!confirm('Bạn có chắc chắn muốn gỡ kết nối và xoá API Key khỏi hệ thống?')) return;
+      const resp = await fetch(`/api/v1/admin/exchange-accounts/${accId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${currentAuthToken}` },
+      });
+      if (resp.ok) loadAdminExchangeAccounts();
     }
 
     function openLoginModal() {
@@ -5264,6 +5849,50 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         'HIGH_VOLATILITY_1H_PCT': { title: 'Ngưỡng Biến Động BTC 1h Siết Lệnh', unit: '% 1h', step: '0.1' },
         'NEWS_DAY_MIN_SAFETY_SCORE': { title: 'Điểm An Toàn Tối Thiểu Ngày Có Tin', unit: 'Điểm', step: '1' },
         'CONSECUTIVE_LOSS_THROTTLE_COUNT': { title: 'Số Lệnh SL Liên Tiếp Để Giảm 50% Size', unit: 'Lệnh', step: '1' },
+        'RISK_PER_TRADE_PCT_NORMAL': { title: 'Rủi Ro Mỗi Lệnh (Ngày Thường)', unit: '% NAV', step: '0.05' },
+        'RISK_PER_TRADE_PCT_VOLATILE': { title: 'Rủi Ro Mỗi Lệnh (Ngày Tin Vĩ Mô)', unit: '% NAV', step: '0.05' },
+        'MAX_PORTFOLIO_SL_RISK_PCT_VOLATILE': { title: 'Trần Rủi Ro SL Danh Mục (Ngày Tin)', unit: '% NAV', step: '0.25' },
+        'MAX_WEEKLY_LOSS_PCT': { title: 'Tổn Thất Tối Đa 7 Ngày', unit: '% NAV', step: '0.5' },
+        'DRAWDOWN_HALF_SIZE_PCT': { title: 'Drawdown Bắt Đầu Giảm 50% Size', unit: '% Đỉnh', step: '0.5' },
+        'MAX_SAME_DIRECTION_POSITIONS': { title: 'Số Lệnh Cùng Chiều Tối Đa', unit: 'Lệnh', step: '1' },
+        'VOLATILITY_BREAKEVEN_PROGRESS': { title: 'Dời SL Hòa Vốn Khi Biến Động (Tiến Độ Tới TP1)', unit: 'Tỷ lệ', step: '0.05' },
+        'MEME_MAX_TICKET_PCT_NAV': { title: 'Lệnh Meme Tối Đa', unit: '% NAV', step: '0.05' },
+        'SPOT_TAKER_FEE_PCT': { title: 'Phí Taker Spot (Mô Phỏng)', unit: '% / chiều', step: '0.01' },
+        'MAINSTREAM_SLIPPAGE_PCT': { title: 'Trượt Giá Coin Lớn (Mô Phỏng)', unit: '% / chiều', step: '0.01' },
+        'KILL_SWITCH_PROTECTED_ASSETS': { title: 'Coin Giữ Riêng Kill Switch Không Bán', unit: 'VD: BTC,ETH' },
+        'MAX_PENDING_PLANS': { title: 'Số Lệnh Chờ Tối Đa (Hàng Chờ)', unit: 'Lệnh', step: '1' },
+        'MARGIN_BORROW_RATE_HOURLY_PCT': { title: 'Lãi Vay Margin (Mô Phỏng)', unit: '% / giờ', step: '0.0005' },
+        'MARGIN_MAX_INTEREST_PCT_OF_PROFIT': { title: 'Đóng Margin Khi Lãi Vay Ăn Lợi Nhuận', unit: '% Lợi Nhuận', step: '5' },
+        'MARGIN_MAX_HOLD_HOURS': { title: 'Thời Gian Giữ Lệnh Margin Tối Đa', unit: 'Giờ', step: '1' },
+        'MEME_WAITING_TTL_HOURS': { title: 'Thời Gian Chờ Khớp Tối Đa (Meme)', unit: 'Giờ', step: '0.5' },
+        'MEME_MAX_SLOTS': { title: 'Số Slot Tối Đa Cho Meme', unit: 'Lệnh', step: '1' },
+        'ENTRY_SPLIT_ENABLED': { title: 'Chia Lệnh Vào 50/50 (Mép Vùng + Giữa Vùng)', unit: 'Bool', is_bool: true },
+        'ACCOUNT_EXCHANGE_MEME': { title: 'Sàn Cho Tài Khoản Meme', unit: 'Sàn', options: [['OKX', 'OKX'], ['BINANCE', 'Binance']] },
+        'ACCOUNT_EXCHANGE_STABLE_MARGIN': { title: 'Sàn Cho Tài Khoản Spot + Margin', unit: 'Sàn', options: [['BINANCE', 'Binance'], ['OKX', 'OKX']] },
+        'BINANCE_MAKER_FEE_PCT': { title: 'Phí Maker Binance', unit: '% / chiều', step: '0.01' },
+        'OKX_MAKER_FEE_PCT': { title: 'Phí Maker OKX', unit: '% / chiều', step: '0.01' },
+        'OKX_TAKER_FEE_PCT': { title: 'Phí Taker OKX', unit: '% / chiều', step: '0.01' },
+        'BINANCE_MIN_NOTIONAL_USD': { title: 'Giá Trị Lệnh Tối Thiểu Binance', unit: 'USD', step: '1' },
+        'OKX_MIN_NOTIONAL_USD': { title: 'Giá Trị Lệnh Tối Thiểu OKX', unit: 'USD', step: '1' },
+        'MACRO_NEWS_ENABLED': { title: 'Bật Lệnh Theo Tin Vĩ Mô', unit: 'Bool', is_bool: true },
+        'MACRO_NEWS_SYMBOL': { title: 'Coin Đánh Tin Vĩ Mô', unit: 'Cặp' },
+        'MACRO_NEWS_MAX_NOTIONAL_USD': { title: 'Vốn Tối Đa Mỗi Lệnh Tin Vĩ Mô', unit: 'USD', step: '5' },
+        'MACRO_NEWS_RISK_PCT': { title: 'Rủi Ro Tối Đa Mỗi Lệnh Tin Vĩ Mô', unit: '% NAV', step: '0.05' },
+        'MACRO_NEWS_WAIT_MINUTES': { title: 'Đứng Ngoài Sau Tin (Quét 2 Đầu)', unit: 'Phút', step: '1' },
+        'MACRO_NEWS_WINDOW_MINUTES': { title: 'Cửa Sổ Được Vào Lệnh Sau Tin', unit: 'Phút', step: '1' },
+        'MACRO_NEWS_BREAK_PCT': { title: 'Mức Phá Vùng Tin Để Xác Nhận', unit: '%', step: '0.05' },
+        'MACRO_NEWS_ENTRY_TTL_MINUTES': { title: 'Thời Gian Treo Lệnh Chờ Test Lại', unit: 'Phút', step: '1' },
+        'MACRO_NEWS_TIME_STOP_MINUTES': { title: 'Giới Hạn Thời Gian Giữ Lệnh Tin', unit: 'Phút', step: '5' },
+        'MACRO_NEWS_TP_R': { title: 'Chốt Lời Cuối (Bội Số R)', unit: 'R', step: '0.1' },
+        'MACRO_NEWS_STRONG_WAIT_MINUTES': { title: 'Số Liệu Lệch Mạnh: Vùng Tin (Phút)', unit: 'Phút', step: '1' },
+        'MACRO_NEWS_STRONG_BREAK_PCT': { title: 'Số Liệu Lệch Mạnh: Mức Phá Vùng', unit: '%', step: '0.05' },
+        'MACRO_NEWS_WEAK_SIZE_FACTOR': { title: 'Số Liệu Sát Dự Báo / Chưa Có: Tỷ Lệ Size', unit: 'x Ngân sách', step: '0.1' },
+        'MACRO_SURPRISE_INFLATION_PP': { title: 'Ngưỡng Lệch Mạnh: CPI / PCE / Lương', unit: 'điểm %', step: '0.05' },
+        'MACRO_SURPRISE_PPI_PP': { title: 'Ngưỡng Lệch Mạnh: PPI', unit: 'điểm %', step: '0.05' },
+        'MACRO_SURPRISE_NFP_K': { title: 'Ngưỡng Lệch Mạnh: NFP', unit: 'nghìn việc làm', step: '5' },
+        'MACRO_SURPRISE_UNEMPLOYMENT_PP': { title: 'Ngưỡng Lệch Mạnh: Thất Nghiệp', unit: 'điểm %', step: '0.05' },
+        'MACRO_SURPRISE_GDP_PP': { title: 'Ngưỡng Lệch Mạnh: GDP', unit: 'điểm %', step: '0.1' },
+        'MACRO_SURPRISE_FED_PP': { title: 'Ngưỡng Lệch Mạnh: Lãi Suất Fed', unit: 'điểm %', step: '0.125' },
         'MEME_PORTFOLIO_TOTAL_CAP': { title: 'Hạn Mức Trần Quỹ Meme', unit: 'USD', step: '50' },
         'MEME_MAX_ORDER_TICKET_USD': { title: 'Giá Trị Lệnh Tối Đa / Token', unit: 'USD', step: '5' },
         'MEME_CAPITAL_RECOVERY_PROFIT_PCT': { title: 'Mục Tiêu Lãi Rút Gốc (TP1)', unit: '% Lãi', step: '5' },

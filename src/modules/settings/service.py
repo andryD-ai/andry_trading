@@ -14,17 +14,17 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
     # Global Pre-Trade Risk Defaults
     {
         "key": "MAX_DAILY_LOSS_PCT",
-        "value": "3.00",
+        "value": "2.00",
         "data_type": "float",
         "category": "risk",
-        "description": "Maximum allowed portfolio loss per rolling 24 hours (%)",
+        "description": "Daily loss limit (% of start-of-day equity, realized today + open unrealized); blocks new entries until next UTC day",
     },
     {
         "key": "MAX_DRAWDOWN_PCT",
-        "value": "7.00",
+        "value": "10.00",
         "data_type": "float",
         "category": "risk",
-        "description": "Maximum cumulative drawdown threshold before hard stop (%)",
+        "description": "Hard stop: drawdown from peak equity (%) at which all new entries are blocked",
     },
     {
         "key": "MAX_WEIGHT_PER_ASSET_PCT",
@@ -86,21 +86,21 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
     },
     {
         "key": "MEME_MAX_ORDER_TICKET_USD",
-        "value": "30.00",
+        "value": "20.00",
         "data_type": "float",
         "category": "meme",
         "description": "Hard dollar cap per individual meme coin entry order",
     },
     {
         "key": "MEME_CAPITAL_RECOVERY_PROFIT_PCT",
-        "value": "80.00",
+        "value": "35.00",
         "data_type": "float",
         "category": "meme",
         "description": "Profit threshold to trigger initial capital withdrawal (%)",
     },
     {
         "key": "MEME_HARD_STOP_LOSS_PCT",
-        "value": "25.00",
+        "value": "12.00",
         "data_type": "float",
         "category": "meme",
         "description": "Maximum loss percentage before liquidation on meme coins (%)",
@@ -114,7 +114,7 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
     },
     {
         "key": "MEME_MAX_SLIPPAGE_PCT",
-        "value": "5.00",
+        "value": "2.50",
         "data_type": "float",
         "category": "meme",
         "description": "Maximum slippage tolerance for DEX/on-chain meme swaps (%)",
@@ -209,49 +209,49 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
     },
     {
         "key": "MAX_PORTFOLIO_SL_RISK_PCT",
-        "value": "10.00",
+        "value": "3.00",
         "data_type": "float",
         "category": "risk",
-        "description": "Max worst-case portfolio loss (%) if all unhedged open positions hit Stop Loss simultaneously",
+        "description": "Max worst-case portfolio loss (%) if all open positions hit Stop Loss simultaneously (normal regime)",
     },
     {
         "key": "MAX_SINGLE_TRADE_SL_RISK_PCT",
         "value": "1.50",
         "data_type": "float",
         "category": "risk",
-        "description": "Max worst-case Stop Loss risk per single trade (% of total capital)",
+        "description": "Absolute ceiling for per-trade SL risk (% of equity); risk-based sizing uses RISK_PER_TRADE_PCT_*",
     },
     {
         "key": "BASE_ORDER_SIZE_PCT_OF_INVESTABLE",
         "value": "10.00",
         "data_type": "float",
         "category": "risk",
-        "description": "Equal-weight order size as % of investable bucket capital (conservatively scaled for large accounts)",
+        "description": "Deprecated: order size is now risk-based (RISK_PER_TRADE_PCT_*); kept for backward compatibility",
     },
     {
         "key": "MAX_OPEN_POSITIONS_NORMAL",
-        "value": "10",
+        "value": "5",
         "data_type": "int",
         "category": "risk",
         "description": "Max concurrent open positions in normal market conditions",
     },
     {
         "key": "MAX_OPEN_EXTRA_ELITE",
-        "value": "2",
+        "value": "1",
         "data_type": "int",
         "category": "risk",
         "description": "Extra slots unlocked for elite setups beating active average (normal market only)",
     },
     {
         "key": "MAX_OPEN_POSITIONS_NEWS_DAY",
-        "value": "4",
+        "value": "3",
         "data_type": "int",
         "category": "risk",
-        "description": "Strict max concurrent open positions on high-impact news days or high volatility",
+        "description": "Strict max concurrent open positions on high-impact macro news days",
     },
     {
         "key": "MAX_SAME_DIRECTION_RATIO",
-        "value": "0.70",
+        "value": "0.60",
         "data_type": "float",
         "category": "risk",
         "description": "Max ratio of open positions allowed in the same direction (anti-correlation cap)",
@@ -292,20 +292,330 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "description": "Consecutive SL hits before halving new order size (50%) until next win",
     },
 
+    # Risk-Based Sizing, Loss Limits & Regime Controls (risk profile v2)
+    {
+        "key": "RISK_PER_TRADE_PCT_NORMAL",
+        "value": "0.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Equity (%) lost if a trade hits its Stop Loss, in normal market regime (risk-based sizing)",
+    },
+    {
+        "key": "RISK_PER_TRADE_PCT_VOLATILE",
+        "value": "0.25",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Equity (%) risked per trade on high-impact macro news days",
+    },
+    {
+        "key": "MAX_PORTFOLIO_SL_RISK_PCT_VOLATILE",
+        "value": "1.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Max combined open Stop Loss risk (%) on high-impact macro news days",
+    },
+    {
+        "key": "MAX_WEEKLY_LOSS_PCT",
+        "value": "4.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Rolling 7-day loss limit (%) that blocks new entries",
+    },
+    {
+        "key": "DRAWDOWN_HALF_SIZE_PCT",
+        "value": "6.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Drawdown from peak (%) at which new position risk is halved",
+    },
+    {
+        "key": "MAX_SAME_DIRECTION_POSITIONS",
+        "value": "3",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Max open positions in the same direction (crypto assets are treated as BTC-correlated)",
+    },
+    {
+        "key": "VOLATILITY_BREAKEVEN_PROGRESS",
+        "value": "0.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "During high volatility, move SL to fee-covered breakeven once price covers this fraction of the way to TP1",
+    },
+    {
+        "key": "MEME_MAX_TICKET_PCT_NAV",
+        "value": "1.00",
+        "data_type": "float",
+        "category": "meme",
+        "description": "Max meme order notional as % of total equity (also capped by MEME_MAX_ORDER_TICKET_USD)",
+    },
+    {
+        "key": "MEME_WAITING_TTL_HOURS",
+        "value": "3.00",
+        "data_type": "float",
+        "category": "meme",
+        "description": "Max hours a meme plan may wait for entry (counted from creation, never extended by plan refresh)",
+    },
+    {
+        "key": "MEME_MAX_SLOTS",
+        "value": "2",
+        "data_type": "int",
+        "category": "meme",
+        "description": "Max meme plans occupying slots at once (WAITING_ENTRY + ACTIVE + TP1_PARTIAL)",
+    },
+    {
+        "key": "MAX_PENDING_PLANS",
+        "value": "8",
+        "data_type": "int",
+        "category": "risk",
+        "description": "Max WAITING_ENTRY plans in the queue (no capital is reserved; capital, slots and risk are checked at fill time)",
+    },
+    {
+        "key": "MARGIN_BORROW_RATE_HOURLY_PCT",
+        "value": "0.0025",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Margin borrow interest (% of position notional per hour) charged on MARGIN bucket positions in paper",
+    },
+    {
+        "key": "MARGIN_MAX_INTEREST_PCT_OF_PROFIT",
+        "value": "50.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Close a profitable margin position once accrued borrow interest reaches this % of its open profit",
+    },
+    {
+        "key": "MARGIN_MAX_HOLD_HOURS",
+        "value": "72.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Close a margin position after holding this many hours (borrow interest keeps accruing)",
+    },
+    {
+        "key": "ENTRY_SPLIT_ENABLED",
+        "value": "true",
+        "data_type": "bool",
+        "category": "execution",
+        "description": "Split each entry 50/50: tranche 1 at the near edge of the entry zone, tranche 2 at the zone middle",
+    },
+    {
+        "key": "ACCOUNT_EXCHANGE_MEME",
+        "value": "OKX",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Exchange used by the MEME account group (meme bucket)",
+    },
+    {
+        "key": "ACCOUNT_EXCHANGE_STABLE_MARGIN",
+        "value": "BINANCE",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Exchange used by the STABLE_MARGIN account group (spot + margin buckets)",
+    },
+    {
+        "key": "BINANCE_MAKER_FEE_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Binance spot maker fee (%) for resting limit fills",
+    },
+    {
+        "key": "OKX_MAKER_FEE_PCT",
+        "value": "0.08",
+        "data_type": "float",
+        "category": "execution",
+        "description": "OKX spot maker fee (%) for resting limit fills",
+    },
+    {
+        "key": "OKX_TAKER_FEE_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "execution",
+        "description": "OKX spot taker fee (%)",
+    },
+    {
+        "key": "BINANCE_MIN_NOTIONAL_USD",
+        "value": "10.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Binance minimum order value (USD); smaller tranches are merged",
+    },
+    {
+        "key": "OKX_MIN_NOTIONAL_USD",
+        "value": "5.00",
+        "data_type": "float",
+        "category": "execution",
+        "description": "OKX minimum order value (USD); smaller tranches are merged",
+    },
+    {
+        "key": "MACRO_NEWS_ENABLED",
+        "value": "true",
+        "data_type": "bool",
+        "category": "risk",
+        "description": "Enable the MACRO_NEWS strategy (one confirmed post-release trade per USD high-impact event)",
+    },
+    {
+        "key": "MACRO_NEWS_SYMBOL",
+        "value": "BTC/USDT",
+        "data_type": "str",
+        "category": "risk",
+        "description": "Symbol traded by the MACRO_NEWS strategy",
+    },
+    {
+        "key": "MACRO_NEWS_MAX_NOTIONAL_USD",
+        "value": "40.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Max notional per MACRO_NEWS test trade (USD)",
+    },
+    {
+        "key": "MACRO_NEWS_RISK_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Max equity risk per MACRO_NEWS trade (%)",
+    },
+    {
+        "key": "MACRO_NEWS_WAIT_MINUTES",
+        "value": "3.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minutes after the release to stay out while price sweeps both sides (defines the news range)",
+    },
+    {
+        "key": "MACRO_NEWS_WINDOW_MINUTES",
+        "value": "20.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Minutes after the release during which a confirmed breakout may be traded",
+    },
+    {
+        "key": "MACRO_NEWS_BREAK_PCT",
+        "value": "0.15",
+        "data_type": "float",
+        "category": "risk",
+        "description": "A 1m close must exceed the news range by this % to confirm direction",
+    },
+    {
+        "key": "MACRO_NEWS_ENTRY_TTL_MINUTES",
+        "value": "15.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Resting retest entry order lifetime (minutes)",
+    },
+    {
+        "key": "MACRO_NEWS_TIME_STOP_MINUTES",
+        "value": "60.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Close a MACRO_NEWS position after this many minutes",
+    },
+    {
+        "key": "MACRO_NEWS_TP_R",
+        "value": "1.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "MACRO_NEWS final take-profit in R (50% is taken at 1R, then stop to breakeven)",
+    },
+    {
+        "key": "MACRO_NEWS_STRONG_WAIT_MINUTES",
+        "value": "1.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Clear data surprise: news range uses only this many minutes after the release",
+    },
+    {
+        "key": "MACRO_NEWS_STRONG_BREAK_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Clear data surprise: break beyond the news range needed to confirm (%)",
+    },
+    {
+        "key": "MACRO_NEWS_WEAK_SIZE_FACTOR",
+        "value": "0.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "In-line data / no data: fraction of the MACRO_NEWS budget used (price-only trade)",
+    },
+    {
+        "key": "MACRO_SURPRISE_INFLATION_PP",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "risk",
+        "description": "CPI / PCE / hourly earnings: actual minus forecast (pp) counted as a clear surprise",
+    },
+    {
+        "key": "MACRO_SURPRISE_PPI_PP",
+        "value": "0.20",
+        "data_type": "float",
+        "category": "risk",
+        "description": "PPI: actual minus forecast (pp) counted as a clear surprise",
+    },
+    {
+        "key": "MACRO_SURPRISE_NFP_K",
+        "value": "50.00",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Non-Farm Payrolls: actual minus forecast (thousand jobs) counted as a clear surprise",
+    },
+    {
+        "key": "MACRO_SURPRISE_UNEMPLOYMENT_PP",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Unemployment rate: actual minus forecast (pp) counted as a clear surprise",
+    },
+    {
+        "key": "MACRO_SURPRISE_GDP_PP",
+        "value": "0.50",
+        "data_type": "float",
+        "category": "risk",
+        "description": "GDP q/q: actual minus forecast (pp) counted as a clear surprise",
+    },
+    {
+        "key": "MACRO_SURPRISE_FED_PP",
+        "value": "0.125",
+        "data_type": "float",
+        "category": "risk",
+        "description": "Fed funds upper bound: difference from forecast (pp) counted as a clear surprise",
+    },
+    {
+        "key": "SPOT_TAKER_FEE_PCT",
+        "value": "0.10",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Spot taker fee (%) applied per side in paper simulation",
+    },
+    {
+        "key": "MAINSTREAM_SLIPPAGE_PCT",
+        "value": "0.05",
+        "data_type": "float",
+        "category": "execution",
+        "description": "Expected slippage (%) per side for CEX mainstream pairs (meme uses MEME_MAX_SLIPPAGE_PCT)",
+    },
+    {
+        "key": "KILL_SWITCH_PROTECTED_ASSETS",
+        "value": "",
+        "data_type": "str",
+        "category": "execution",
+        "description": "Comma-separated assets the live kill switch must never sell (long-term holdings), e.g. BTC,ETH",
+    },
+
     # Advisory & Signal Trigger Defaults
     {
         "key": "ADVISORY_MIN_RR_RATIO",
-        "value": "1.50",
+        "value": "1.80",
         "data_type": "float",
         "category": "advisory",
-        "description": "Minimum Reward-to-Risk ratio required to recommend a bullish setup",
+        "description": "Minimum Reward-to-Risk ratio (computed from prices) required to accept a non-meme setup",
     },
     {
         "key": "ADVISORY_ATR_MULTIPLIER",
         "value": "2.00",
         "data_type": "float",
         "category": "advisory",
-        "description": "ATR multiplier used for baseline volatility stop-loss calculation",
+        "description": "ATR multiplier for stop-loss distance from entry (TP1 = 2x SL distance)",
     },
     {
         "key": "ADVISORY_RSI_OVERSOLD",
@@ -329,6 +639,47 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "description": "Volume ratio over 20-period moving average to trigger volume spike alert",
     },
 ]
+
+
+# Risk profile v2: risk-based sizing with tighter portfolio loss limits.
+# Applied once over existing DB values (see TradeSettingService.apply_risk_profile_migration).
+RISK_PROFILE_V2_OVERRIDES: Dict[str, str] = {
+    "MAX_DAILY_LOSS_PCT": "2.00",
+    "MAX_DRAWDOWN_PCT": "10.00",
+    "MAX_PORTFOLIO_SL_RISK_PCT": "3.00",
+    "MAX_OPEN_POSITIONS_NORMAL": "5",
+    "MAX_OPEN_EXTRA_ELITE": "1",
+    "MAX_OPEN_POSITIONS_NEWS_DAY": "3",
+    "MEME_MAX_ORDER_TICKET_USD": "20.00",
+    "ADVISORY_MIN_RR_RATIO": "1.80",
+    "ADVISORY_ATR_MULTIPLIER": "2.00",
+    "RISK_PER_TRADE_PCT_NORMAL": "0.50",
+    "RISK_PER_TRADE_PCT_VOLATILE": "0.25",
+    "MAX_PORTFOLIO_SL_RISK_PCT_VOLATILE": "1.50",
+    "MAX_WEEKLY_LOSS_PCT": "4.00",
+    "DRAWDOWN_HALF_SIZE_PCT": "6.00",
+    "MAX_SAME_DIRECTION_POSITIONS": "3",
+    "MEME_MAX_TICKET_PCT_NAV": "0.30",
+    "SPOT_TAKER_FEE_PCT": "0.10",
+}
+# v3: small-account ($1,500) meme ticket above the $10 exchange minimum, margin carry cost, pending queue
+RISK_PROFILE_V3_OVERRIDES: Dict[str, str] = {
+    "MEME_MAX_TICKET_PCT_NAV": "1.00",
+    "MARGIN_BORROW_RATE_HOURLY_PCT": "0.0025",
+    "MARGIN_MAX_INTEREST_PCT_OF_PROFIT": "50.00",
+    "MARGIN_MAX_HOLD_HOURS": "72.00",
+    "MAX_PENDING_PLANS": "8",
+}
+# Each version is applied once, in order; later manual edits are never overwritten again
+RISK_PROFILE_MIGRATIONS: Dict[int, Dict[str, str]] = {
+    2: RISK_PROFILE_V2_OVERRIDES,
+    3: RISK_PROFILE_V3_OVERRIDES,
+}
+RISK_PROFILE_VERSION = max(RISK_PROFILE_MIGRATIONS)
+# Current target value of every migrated key (latest version wins)
+RISK_PROFILE_OVERRIDES: Dict[str, str] = {}
+for _v in sorted(RISK_PROFILE_MIGRATIONS):
+    RISK_PROFILE_OVERRIDES.update(RISK_PROFILE_MIGRATIONS[_v])
 
 
 class TradeSettingService:
@@ -383,6 +734,8 @@ class TradeSettingService:
         default_keys = {item["key"] for item in DEFAULT_TRADE_SETTINGS}
         if not rows or not default_keys.issubset(existing_keys):
             await cls.seed_default_settings(session, auto_dump_runtime=False, force_reload=False)
+        migrated = await cls.apply_risk_profile_migration(session)
+        if migrated or not rows or not default_keys.issubset(existing_keys):
             stmt = select(TradeSetting)
             result = await session.execute(stmt)
             rows = result.scalars().all()
@@ -511,7 +864,77 @@ class TradeSettingService:
                 })
                 current_description = None
 
-        return items or DEFAULT_TRADE_SETTINGS
+        if not items:
+            return DEFAULT_TRADE_SETTINGS
+
+        # Append canonical defaults missing from the example file so new keys always get seeded
+        present = {it["key"] for it in items}
+        for canonical in DEFAULT_TRADE_SETTINGS:
+            if canonical["key"] not in present:
+                items.append(dict(canonical))
+        return items
+
+    @classmethod
+    async def apply_risk_profile_migration(cls, session: AsyncSession) -> bool:
+        """
+        One-time overwrite of stored risk parameters to the current risk profile.
+        Guarded by RISK_PROFILE_VERSION so later manual edits are never overwritten again.
+        Returns True when the migration ran.
+        """
+        stmt = select(TradeSetting).where(TradeSetting.key == "RISK_PROFILE_VERSION")
+        version_row = (await session.execute(stmt)).scalar_one_or_none()
+        try:
+            current_version = int(version_row.value) if version_row else 0
+        except (TypeError, ValueError):
+            current_version = 0
+        if current_version >= RISK_PROFILE_VERSION:
+            return False
+
+        canonical_map = {item["key"]: item for item in DEFAULT_TRADE_SETTINGS}
+        pending: Dict[str, str] = {}
+        for ver in sorted(RISK_PROFILE_MIGRATIONS):
+            if ver > current_version:
+                pending.update(RISK_PROFILE_MIGRATIONS[ver])
+        rows = {
+            r.key: r
+            for r in (
+                await session.execute(select(TradeSetting).where(TradeSetting.key.in_(list(pending.keys()))))
+            ).scalars().all()
+        }
+        for key, value in pending.items():
+            meta = canonical_map.get(key, {})
+            row = rows.get(key)
+            if row is None:
+                session.add(TradeSetting(
+                    key=key,
+                    value=value,
+                    data_type=meta.get("data_type", cls.infer_data_type(value)),
+                    category=meta.get("category", "risk"),
+                    description=meta.get("description"),
+                ))
+            else:
+                row.value = value
+                if meta.get("description"):
+                    row.description = meta["description"]
+
+        if version_row is None:
+            session.add(TradeSetting(
+                key="RISK_PROFILE_VERSION",
+                value=str(RISK_PROFILE_VERSION),
+                data_type="int",
+                category="general",
+                description="Applied risk profile migration version (internal)",
+            ))
+        else:
+            version_row.value = str(RISK_PROFILE_VERSION)
+        await session.commit()
+        logger.warning(
+            "risk_profile_migration_applied",
+            from_version=current_version,
+            to_version=RISK_PROFILE_VERSION,
+            keys=list(pending.keys()),
+        )
+        return True
 
     @classmethod
     async def seed_default_settings(

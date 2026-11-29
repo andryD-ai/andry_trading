@@ -26,6 +26,7 @@ from src.modules.reporting.router import router as reports_router
 from src.modules.execution.router import router as execution_router
 from src.modules.security.router import router as security_router
 from src.modules.risk.router import router as risk_router
+from src.modules.exchange_accounts.router import router as exchange_accounts_router
 from src.modules.worker.autonomous_worker import autonomous_worker
 from src.web.router import router as web_router
 
@@ -108,6 +109,24 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("database_schema_sync_failed", error=str(exc))
 
+    # Order ledger table (paper + live execution) must exist in every environment
+    try:
+        from src.database.models import ExchangeOrder
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda sync_conn: ExchangeOrder.__table__.create(sync_conn, checkfirst=True))
+    except Exception as exc:
+        logger.error("exchange_orders_table_create_failed", error=str(exc))
+
+    # Load risk parameters into the hot cache and restore persisted protective locks (all environments)
+    try:
+        from src.modules.risk.risk_state import restore_risk_state
+        async with async_session_factory() as risk_session:
+            await TradeSettingsService.load_cache(risk_session)
+            await restore_risk_state(risk_session)
+        logger.info("risk_settings_and_locks_restored")
+    except Exception as exc:
+        logger.error("risk_settings_restore_failed", error=str(exc))
+
     # Initialize redis
     try:
         await init_redis()
@@ -182,6 +201,7 @@ app.include_router(reports_router)
 app.include_router(execution_router)
 app.include_router(security_router)
 app.include_router(risk_router)
+app.include_router(exchange_accounts_router)
 
 @app.get("/health")
 async def health_check():

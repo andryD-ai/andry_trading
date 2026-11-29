@@ -368,6 +368,59 @@ class TokenSecurityAudit(Base, TimestampMixin):
     last_checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class ExchangeOrder(Base, TimestampMixin):
+    """
+    Order ledger shared by paper and live execution (one row per exchange order).
+    Paper mirrors exchange semantics: resting post-only entries lock capital until filled or canceled.
+    """
+    __tablename__ = "exchange_orders"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="PAPER", index=True)  # PAPER | LIVE
+    account_group: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # STABLE_MARGIN | MEME
+    exchange: Mapped[str] = mapped_column(String(32), nullable=False)  # BINANCE | OKX
+    portfolio_name: Mapped[str] = mapped_column(String(64), nullable=False, default="DEFAULT_PAPER", index=True)
+    plan_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    position_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    capital_bucket: Mapped[str] = mapped_column(String(32), nullable=False, default="STABLECOIN", index=True)
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False, default="ENTRY", index=True)  # ENTRY | TP | SL | EXIT
+    tranche: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    symbol: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)  # BUY | SELL
+    order_type: Mapped[str] = mapped_column(String(32), nullable=False, default="LIMIT_MAKER")
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(28, 10), nullable=False)
+    notional_usd: Mapped[Decimal] = mapped_column(Numeric(16, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="NEW", index=True)  # NEW | FILLED | CANCELED | REJECTED
+    filled_qty: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
+    avg_fill_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(24, 8), nullable=True)
+    fee_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0"))
+    client_order_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    exchange_order_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    cancel_reason: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    filled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ExchangeAccount(Base, TimestampMixin):
+    """Encrypted real exchange API credentials separated into STABLE_MARGIN and MEME accounts (Admin only)."""
+    __tablename__ = "exchange_accounts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    account_group: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)  # STABLE_MARGIN | MEME
+    exchange_name: Mapped[str] = mapped_column(String(32), nullable=False)  # BINANCE | BYBIT | OKX | GATE
+    label: Mapped[str] = mapped_column(String(128), default="Primary Account")
+    api_key_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    api_secret_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    passphrase_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_testnet: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_live_execution_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    capabilities_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_balance_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_connection_status: Mapped[str] = mapped_column(String(32), default="UNVERIFIED")
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_tested_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 
 
 

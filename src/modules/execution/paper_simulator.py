@@ -2,7 +2,8 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 import uuid
-from typing import Dict, Any, List, Optional
+from dataclasses import dataclass, field
+from typing import Dict, Any, List, Optional, Tuple
 from sqlalchemy import select, update, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,15 +13,109 @@ from src.modules.settings.service import TradeSettingsService
 
 logger = get_logger("paper_simulator")
 
-# Exchange fee & slippage constants
-MAKER_FEE_RATE = Decimal("0.0002")  # 0.02%
-TAKER_FEE_RATE = Decimal("0.0004")  # 0.04%
+# Exchange fee & slippage fallbacks (live values come from trade settings, see helpers below)
+MAKER_FEE_RATE = Decimal("0.0010")  # 0.10% Binance spot
+TAKER_FEE_RATE = Decimal("0.0010")  # 0.10% Binance spot
 DEFAULT_SLIPPAGE_RATE = Decimal("0.0005")  # 0.05%
+
+
+def taker_fee_rate() -> Decimal:
+    """Spot taker fee per side as a fraction (SPOT_TAKER_FEE_PCT, default 0.10%)."""
+    pct = TradeSettingsService.get_cached_float("SPOT_TAKER_FEE_PCT", 0.10)
+    return Decimal(str(max(0.0, pct) / 100.0))
+
+
+def slippage_rate(bucket: Optional[str]) -> Decimal:
+    """Expected slippage per side as a fraction: DEX meme tokens use MEME_MAX_SLIPPAGE_PCT."""
+    if (bucket or "").upper() == "MEMECOIN":
+        pct = TradeSettingsService.get_cached_float("MEME_MAX_SLIPPAGE_PCT", 2.5)
+    else:
+        pct = TradeSettingsService.get_cached_float("MAINSTREAM_SLIPPAGE_PCT", 0.05)
+    return Decimal(str(max(0.0, pct) / 100.0))
+
+
+def round_trip_cost_pct(bucket: Optional[str]) -> float:
+    """Total entry + exit cost (fees + slippage) in percent of notional."""
+    return float((taker_fee_rate() + slippage_rate(bucket)) * Decimal("2") * Decimal("100"))
+
+
+def margin_borrow_rate_hourly() -> float:
+    """Borrow interest per hour as a fraction of notional (MARGIN_BORROW_RATE_HOURLY_PCT)."""
+    return max(0.0, TradeSettingsService.get_cached_float("MARGIN_BORROW_RATE_HOURLY_PCT", 0.0025)) / 100.0
+
+
+def position_hours_held(pos: PaperPosition, now: Optional[datetime] = None) -> float:
+    now = now or datetime.now(timezone.utc)
+    opened = pos.opened_at or now
+    if opened.tzinfo is None:
+        opened = opened.replace(tzinfo=timezone.utc)
+    return max(0.0, (now - opened).total_seconds() / 3600.0)
+
+
+def accrued_margin_interest_usd(pos: PaperPosition, now: Optional[datetime] = None) -> float:
+    """Borrow interest accrued so far on a MARGIN bucket position (0 for spot buckets)."""
+    if (pos.capital_bucket or "").upper() != "MARGIN":
+        return 0.0
+    return float(pos.allocated_margin_usd or 0.0) * margin_borrow_rate_hourly() * position_hours_held(pos, now)
+
+
+def is_risk_free_position(pos: PaperPosition, now: Optional[datetime] = None) -> bool:
+    """
+    True when the stop loss already locks in breakeven after exit fee + slippage
+    (and, for margin positions, the borrow interest accrued so far).
+    Such positions no longer consume risk slots, the same-direction cap or the SL risk budget.
+    """
+    entry = float(pos.entry_price or 0.0)
+    sl = float(pos.stop_loss_price or 0.0)
+    if entry <= 0 or sl <= 0:
+        return False
+    from src.modules.execution.accounts import fee_rate_for_bucket
+    buffer = float(fee_rate_for_bucket(pos.capital_bucket, "TAKER") + slippage_rate(pos.capital_bucket))
+    if (pos.capital_bucket or "").upper() == "MARGIN":
+        buffer += margin_borrow_rate_hourly() * position_hours_held(pos, now)
+    if pos.direction == "LONG":
+        return sl >= entry * (1.0 + buffer)
+    return sl <= entry * (1.0 - buffer)
+
+
+def estimate_plan_ticket_usd(
+    bucket: str,
+    entry_price: float,
+    stop_loss: float,
+    equity_usd: float,
+    risk_pct: Optional[float] = None,
+) -> float:
+    """
+    Risk-based notional: the amount whose loss at Stop Loss (incl. round-trip costs)
+    equals risk_pct of equity, capped by the per-asset weight and meme ticket limits.
+    """
+    if risk_pct is None:
+        risk_pct = TradeSettingsService.get_cached_float("RISK_PER_TRADE_PCT_NORMAL", 0.5)
+    entry_f = float(entry_price or 0.0)
+    sl_f = float(stop_loss or 0.0)
+    if entry_f <= 0 or sl_f <= 0 or equity_usd <= 0 or risk_pct <= 0:
+        return 0.0
+    sl_dist = max(abs(entry_f - sl_f) / entry_f, 0.005)
+    per_unit_loss = sl_dist + round_trip_cost_pct(bucket) / 100.0
+    notional = (equity_usd * risk_pct / 100.0) / per_unit_loss
+
+    max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
+    notional = min(notional, equity_usd * max_weight_pct / 100.0)
+    if (bucket or "").upper() == "MEMECOIN":
+        meme_usd_cap = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 20.0)
+        meme_pct_cap = TradeSettingsService.get_cached_float("MEME_MAX_TICKET_PCT_NAV", 0.30)
+        notional = min(notional, meme_usd_cap, equity_usd * meme_pct_cap / 100.0)
+    return round(max(0.0, notional), 2)
 
 # Canonical Memecoin base tickers (any pair with these base tokens routes to MEMECOIN bucket, NOT STABLECOIN)
 MEMECOIN_BASE_TICKERS = {
     "PEPE", "DOGE", "SHIB", "WIF", "BONK", "FLOKI", "BOME", "MEME",
     "POPCAT", "BRETT", "MOG", "NEIRO", "TURBO", "PENGU", "PNUT", "ACT", "GOAT", "SPX",
+}
+
+MAINSTREAM_BASE_TICKERS = {
+    "BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "AVAX", "TON", "DOT", "LINK",
+    "LTC", "SUI", "APT", "ARB", "OP", "NEAR", "ATOM", "TRX", "BCH", "UNI", "AAVE", "MNT",
 }
 
 
@@ -38,12 +133,15 @@ def resolve_capital_bucket(
     - STABLECOIN: Large-cap / mainstream Spot USDT Long trades (excluding memecoins)
     """
     base_sym = symbol.replace("$", "").split("/")[0].strip().upper()
-    is_meme = (
-        "MEME" in (asset_class or "").upper()
-        or "SNIP" in (execution_strategy or "").upper()
-        or base_sym in MEMECOIN_BASE_TICKERS
-        or symbol.strip().startswith("$")
-    )
+    if base_sym in MAINSTREAM_BASE_TICKERS:
+        is_meme = False
+    else:
+        is_meme = (
+            "MEME" in (asset_class or "").upper()
+            or "SNIP" in (execution_strategy or "").upper()
+            or base_sym in MEMECOIN_BASE_TICKERS
+            or symbol.strip().startswith("$")
+        )
     if is_meme:
         return "MEMECOIN"
     if direction.upper() in ("BEARISH", "SHORT") or trading_mode.upper() == "MARGIN_1X":
@@ -59,6 +157,14 @@ def is_bucket_trading_enabled(bucket: str, raw_pref: Optional[str] = None) -> bo
         raw_pref = TradeSettingsService.get_cached_str("ACCURACY_FILTER_BUCKETS", "MEMECOIN,STABLECOIN,MARGIN")
     enabled = {b.strip().upper() for b in str(raw_pref).split(",") if b.strip()}
     return bucket.upper() in enabled
+
+
+@dataclass
+class EntrySizing:
+    allocated_usd: Decimal
+    bucket: str
+    is_bullish: bool
+    regime: Dict[str, Any] = field(default_factory=dict)
 
 
 class PaperTradingSimulator:
@@ -107,52 +213,105 @@ class PaperTradingSimulator:
         self,
         plan: TrackedTradingPlan,
         current_price: float,
-        portfolio_name: str = "DEFAULT_PAPER",
+        portfolio_name: Optional[str] = None,
     ) -> Optional[PaperPosition]:
-        """Simulate market entry fill with fee and slippage when a plan triggers entry."""
-        portfolio = await self.get_or_create_portfolio(portfolio_name)
-
-        # Check if an open position for this plan already exists
-        stmt_existing = select(PaperPosition).where(
-            PaperPosition.portfolio_id == portfolio.id,
-            PaperPosition.plan_id == plan.id,
-            PaperPosition.status == "OPEN",
-        )
-        existing_pos = (await self.session.execute(stmt_existing)).scalars().first()
+        """Immediate (taker) entry at current price: size with every risk check, then fill with fee + slippage."""
+        portfolio = await self.get_or_create_portfolio(portfolio_name or self.portfolio_name)
+        existing_pos = await self.get_open_position_for_plan(plan.id, portfolio)
         if existing_pos:
             return existing_pos
+        sizing, _reason = await self.size_new_entry(plan, float(current_price), portfolio=portfolio)
+        if sizing is None:
+            return None
+        return await self.fill_entry(plan, float(current_price), sizing.allocated_usd, "TAKER", sizing.bucket, portfolio)
 
-        curr_dec = Decimal(str(round(current_price, 8)))
+    async def get_open_position_for_plan(self, plan_id: int, portfolio: Optional[Portfolio] = None) -> Optional[PaperPosition]:
+        portfolio = portfolio or await self.get_or_create_portfolio()
+        return (await self.session.execute(
+            select(PaperPosition).where(
+                PaperPosition.portfolio_id == portfolio.id,
+                PaperPosition.plan_id == plan_id,
+                PaperPosition.status == "OPEN",
+            )
+        )).scalars().first()
 
+    async def size_new_entry(
+        self,
+        plan: TrackedTradingPlan,
+        ref_price: float,
+        portfolio: Optional[Portfolio] = None,
+        risk_pct_cap: Optional[float] = None,
+        notional_cap: Optional[float] = None,
+    ) -> Tuple[Optional[EntrySizing], str]:
+        """
+        Every pre-trade check + risk-based size for a new entry at ref_price.
+        Capital, slots, same-direction and SL-risk budgets also count resting (ON_BOOK) entry orders of
+        other plans, exactly like an exchange that has already locked their balance.
+        Returns (sizing, "OK") or (None, reason_code).
+        """
+        from src.database.models import ExchangeOrder
+
+        portfolio = portfolio or await self.get_or_create_portfolio()
         trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
         allow_short = TradeSettingsService.get_cached_bool("ALLOW_SHORT", True)
         if trading_mode == "SPOT_STABLECOIN":
             allow_short = False
 
-        # Direction and mode guardrails
         is_bullish = plan.direction.upper() == "BULLISH"
         if not is_bullish and not allow_short:
             logger.info("paper_entry_skipped_short_disabled", symbol=plan.symbol, trading_mode=trading_mode)
-            return None
+            return None, "SHORT_DISABLED"
 
-        bucket = resolve_capital_bucket(
-            symbol=plan.symbol,
-            asset_class=plan.asset_class,
-            execution_strategy=plan.execution_strategy,
-            direction=plan.direction,
-            trading_mode=trading_mode,
-        )
+        bucket = resolve_capital_bucket(plan.symbol, plan.asset_class, plan.execution_strategy, plan.direction, trading_mode)
         is_meme = bucket == "MEMECOIN"
-
         if not is_bucket_trading_enabled(bucket):
             logger.info("paper_entry_skipped_bucket_disabled_on_dashboard", symbol=plan.symbol, bucket=bucket)
-            return None
-
+            return None, "BUCKET_DISABLED"
         if is_meme and trading_mode == "MARGIN_1X":
             logger.info("paper_entry_skipped_meme_not_supported_in_margin_only", symbol=plan.symbol)
-            return None
+            return None, "MEME_NOT_IN_MARGIN_MODE"
 
-        # Resolve dedicated bucket capital & available bucket cash
+        # Mandatory Stop Loss on the correct side of the entry price
+        entry_f = float(ref_price or 0.0)
+        sl_price_f = float(plan.stop_loss or 0.0)
+        sl_valid = sl_price_f > 0 and entry_f > 0 and (
+            (is_bullish and sl_price_f < entry_f) or (not is_bullish and sl_price_f > entry_f)
+        )
+        if TradeSettingsService.get_cached_bool("MANDATORY_STOP_LOSS", True) and not sl_valid:
+            logger.warning("paper_entry_blocked_invalid_stop_loss", symbol=plan.symbol, direction=plan.direction,
+                           entry=entry_f, stop_loss=sl_price_f)
+            return None, "INVALID_STOP_LOSS"
+
+        # Unified risk gate: kill switch, circuit breaker, storm/high-volatility, daily/weekly loss, drawdown
+        from src.modules.risk.entry_gate import evaluate_entry_gate
+        gate = await evaluate_entry_gate(self.session, portfolio, is_meme=is_meme, symbol=plan.symbol,
+                                         strategy=plan.execution_strategy)
+        if not gate.allowed:
+            return None, f"GATE:{gate.reason}"
+        if not is_meme:
+            from src.modules.risk import entry_gate as _entry_gate
+            spread_ok, _spread = await _entry_gate.check_spread_allowed(plan.symbol)
+            if not spread_ok:
+                return None, "SPREAD_TOO_HIGH"
+        regime_info = gate.regime
+        equity_f = max(float(gate.equity_usd or 0.0), 1.0)
+
+        # Resting entry orders of other plans (capital already locked on the exchange)
+        on_book_orders = (await self.session.execute(
+            select(ExchangeOrder).where(
+                ExchangeOrder.portfolio_name == portfolio.name,
+                ExchangeOrder.purpose == "ENTRY",
+                ExchangeOrder.status == "NEW",
+                ExchangeOrder.plan_id != plan.id,
+            )
+        )).scalars().all()
+        on_book_by_plan: Dict[int, List[Any]] = {}
+        for o in on_book_orders:
+            on_book_by_plan.setdefault(o.plan_id, []).append(o)
+        reserved_bucket = sum((o.notional_usd for o in on_book_orders if o.capital_bucket == bucket), Decimal("0"))
+        reserved_total = sum((o.notional_usd for o in on_book_orders), Decimal("0"))
+
+        # Bucket capital & available cash
         bucket_cap_map = {
             "MEMECOIN": Decimal(str(TradeSettingsService.get_cached_float("CAPITAL_MEMECOIN_USD", 500.0))),
             "STABLECOIN": Decimal(str(TradeSettingsService.get_cached_float("CAPITAL_STABLECOIN_USD", 6500.0))),
@@ -160,49 +319,36 @@ class PaperTradingSimulator:
         }
         bucket_cap = bucket_cap_map[bucket]
         if bucket_cap <= Decimal("0.0"):
-            # Fallback to portfolio total if settings cache hasn't been populated yet
             bucket_cap = portfolio.total_equity_usd
 
-        stmt_bucket_pos = select(PaperPosition).where(
-            PaperPosition.portfolio_id == portfolio.id,
-            PaperPosition.capital_bucket == bucket,
-        )
-        bucket_positions = (await self.session.execute(stmt_bucket_pos)).scalars().all()
+        bucket_positions = (await self.session.execute(
+            select(PaperPosition).where(PaperPosition.portfolio_id == portfolio.id, PaperPosition.capital_bucket == bucket)
+        )).scalars().all()
         used_margin = sum((p.allocated_margin_usd for p in bucket_positions if p.status == "OPEN"), Decimal("0.0"))
         bucket_realized = sum((p.realized_pnl_usd for p in bucket_positions if p.status != "OPEN"), Decimal("0.0"))
-        bucket_available_cash = max(Decimal("0.0"), bucket_cap + bucket_realized - used_margin)
 
         # Reserve capital (25-50%, default 35%) stays untouched in cash
         reserve_pct = Decimal(str(TradeSettingsService.get_cached_float("RESERVE_CAPITAL_PCT", 35.0)))
         reserve_ratio = max(Decimal("0.0"), min(Decimal("0.80"), reserve_pct / Decimal("100.0")))
-        investable_ratio = Decimal("1.0") - reserve_ratio
-
         bucket_reserved = bucket_cap * reserve_ratio
-        bucket_investable_cap = bucket_cap * investable_ratio
-        bucket_deployable_cash = max(Decimal("0.0"), bucket_cap + bucket_realized - used_margin - bucket_reserved)
+        bucket_deployable_cash = max(Decimal("0.0"), bucket_cap + bucket_realized - used_margin - reserved_bucket - bucket_reserved)
+        portfolio_reserved = Decimal(str(equity_f)) * reserve_ratio
+        portfolio_deployable_cash = max(Decimal("0.0"), portfolio.cash_balance_usd - reserved_total - portfolio_reserved)
 
-        portfolio_reserved = portfolio.total_equity_usd * reserve_ratio
-        portfolio_deployable_cash = max(Decimal("0.0"), portfolio.cash_balance_usd - portfolio_reserved)
+        # Risk-based position size: loss at Stop Loss (incl. fees + slippage) = risk_pct of equity
+        risk_pct = gate.risk_per_trade_pct * gate.size_multiplier
+        if risk_pct_cap is not None:
+            risk_pct = min(risk_pct, risk_pct_cap)
 
-        # Conservative equal-weight ticket size (capital-agnostic across any account size)
-        base_order_pct = TradeSettingsService.get_cached_float("BASE_ORDER_SIZE_PCT_OF_INVESTABLE", 10.0)
-        inv_f = float(bucket_investable_cap)
-        # Sub-linear scaling when capital is large so extra dry powder remains for later setups
-        scale_factor = 1.0 if inv_f <= 2000.0 else max(0.5, (2000.0 / inv_f) ** 0.25)
-        target_usd = Decimal(str(round(inv_f * (base_order_pct / 100.0) * scale_factor, 2)))
-        if is_meme:
-            meme_ticket = Decimal(str(TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 30.0)))
-            target_usd = min(target_usd, meme_ticket) if target_usd > Decimal("0.0") else meme_ticket
-
-        # Soft Drawdown Throttle: halve order size after N consecutive SL losses until next win
+        # Soft Drawdown Throttle: halve risk after N consecutive losses until next win
         throttle_count = int(TradeSettingsService.get_cached_float("CONSECUTIVE_LOSS_THROTTLE_COUNT", 2))
-        stmt_recent_closed = (
+        recent_closed = (await self.session.execute(
             select(PaperPosition)
-            .where(PaperPosition.portfolio_id == portfolio.id, PaperPosition.status != "OPEN")
+            .where(PaperPosition.portfolio_id == portfolio.id,
+                   PaperPosition.status.in_(("CLOSED_TP", "CLOSED_SL", "CLOSED_MANUAL")))
             .order_by(desc(PaperPosition.closed_at))
             .limit(max(throttle_count, 1))
-        )
-        recent_closed = (await self.session.execute(stmt_recent_closed)).scalars().all()
+        )).scalars().all()
         consec_losses = 0
         for cp in recent_closed:
             if float(cp.realized_pnl_usd or 0.0) < 0.0:
@@ -210,172 +356,197 @@ class PaperTradingSimulator:
             else:
                 break
         if consec_losses >= throttle_count > 0:
-            target_usd = (target_usd * Decimal("0.5")).quantize(Decimal("0.01"))
+            risk_pct *= 0.5
 
-        # Single-trade SL risk cap (<= MAX_SINGLE_TRADE_SL_RISK_PCT of total equity)
-        total_eq_f = float(portfolio.total_equity_usd or 1500.0)
-        sl_price_f = float(plan.stop_loss or 0.0)
-        entry_f = float(current_price or 1.0)
-        sl_dist_pct = abs(entry_f - sl_price_f) / entry_f if (sl_price_f > 0 and entry_f > 0) else 0.04
-        sl_dist_pct = max(sl_dist_pct, 0.005)
+        target_usd = estimate_plan_ticket_usd(bucket, entry_f, sl_price_f, equity_f, risk_pct)
+        if notional_cap is not None:
+            target_usd = min(target_usd, notional_cap)
 
+        # Absolute single-trade SL risk ceiling
+        sl_dist_pct = max(abs(entry_f - sl_price_f) / entry_f, 0.005) if sl_valid else 0.04
         max_single_risk_pct = TradeSettingsService.get_cached_float("MAX_SINGLE_TRADE_SL_RISK_PCT", 1.5)
-        max_single_margin = Decimal(str(round((total_eq_f * (max_single_risk_pct / 100.0)) / sl_dist_pct, 2)))
-        allocated_usd = min(target_usd, max_single_margin)
+        max_single_margin = (equity_f * (max_single_risk_pct / 100.0)) / sl_dist_pct
 
-        # Must have enough deployable cash without touching the 25-50% reserve
-        if allocated_usd < Decimal("10.0000") or bucket_deployable_cash < allocated_usd or portfolio_deployable_cash < allocated_usd:
+        all_open = (await self.session.execute(
+            select(PaperPosition).where(PaperPosition.portfolio_id == portfolio.id, PaperPosition.status == "OPEN")
+        )).scalars().all()
+        open_plan_ids = {op.plan_id for op in all_open if op.plan_id is not None}
+        on_book_plans: Dict[int, TrackedTradingPlan] = {}
+        if on_book_by_plan:
+            for bp in (await self.session.execute(
+                select(TrackedTradingPlan).where(TrackedTradingPlan.id.in_(list(on_book_by_plan.keys())))
+            )).scalars().all():
+                on_book_plans[bp.id] = bp
+
+        # Per-asset weight cap including exposure already held or resting in the same symbol
+        symbol_exposure = sum(float(op.allocated_margin_usd or 0.0) for op in all_open if op.symbol == plan.symbol)
+        symbol_exposure += sum(float(o.notional_usd) for o in on_book_orders if o.symbol == plan.symbol)
+        max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
+        weight_room = equity_f * max_weight_pct / 100.0 - symbol_exposure
+
+        allocated_f = min(target_usd, max_single_margin, weight_room, float(bucket_deployable_cash), float(portfolio_deployable_cash))
+        allocated_usd = Decimal(str(round(max(0.0, allocated_f), 2)))
+
+        from src.modules.execution.accounts import exchange_for_bucket, min_notional_usd
+        min_order = max(10.0, min_notional_usd(exchange_for_bucket(bucket))) if not is_meme else min_notional_usd(exchange_for_bucket(bucket))
+        if allocated_usd < Decimal(str(min_order)):
             logger.warning(
                 "paper_entry_skipped_insufficient_deployable_cash",
-                symbol=plan.symbol,
-                bucket=bucket,
-                needed=float(allocated_usd),
-                bucket_deployable=float(bucket_deployable_cash),
-                portfolio_deployable=float(portfolio_deployable_cash),
+                symbol=plan.symbol, bucket=bucket, target=target_usd, weight_room=round(weight_room, 2),
+                bucket_deployable=float(bucket_deployable_cash), portfolio_deployable=float(portfolio_deployable_cash),
+                reserved_on_book=float(reserved_total),
             )
-            return None
+            return None, "INSUFFICIENT_CAPITAL"
 
-        # Portfolio-wide risk budget & dynamic concurrency check
-        stmt_all_open = select(PaperPosition).where(
-            PaperPosition.portfolio_id == portfolio.id,
-            PaperPosition.status == "OPEN",
-        )
-        all_open = (await self.session.execute(stmt_all_open)).scalars().all()
-
-        # Worst-case SL risk across all non-free-rolled open positions (TP1_PARTIAL / SL >= Entry is exempt!)
+        # Committed exposure = positions still at risk + resting entry orders of plans with no position yet
+        risk_open = [op for op in all_open if not is_risk_free_position(op)]
+        committed_dirs: List[str] = [op.direction for op in risk_open]
+        committed_buckets: List[str] = [(op.capital_bucket or "").upper() for op in all_open]
         open_sl_risk_usd = 0.0
-        for op in all_open:
+        for op in risk_open:
             op_entry = float(op.entry_price or 0.0)
             op_sl = float(op.stop_loss_price or 0.0)
-            is_free_rolled = False
-            if op_entry > 0 and op_sl > 0:
-                if op.direction == "LONG" and op_sl >= op_entry:
-                    is_free_rolled = True
-                elif op.direction == "SHORT" and op_sl <= op_entry:
-                    is_free_rolled = True
-            if not is_free_rolled:
-                op_sl_dist = abs(op_entry - op_sl) / op_entry if (op_entry > 0 and op_sl > 0) else 0.04
-                open_sl_risk_usd += float(op.allocated_margin_usd or 0.0) * op_sl_dist
+            op_sl_dist = abs(op_entry - op_sl) / op_entry if (op_entry > 0 and op_sl > 0) else 0.04
+            open_sl_risk_usd += float(op.allocated_margin_usd or 0.0) * op_sl_dist
+        for pid, orders in on_book_by_plan.items():
+            bp = on_book_plans.get(pid)
+            if bp is None:
+                continue
+            for o in orders:
+                o_price = float(o.price)
+                o_sl = float(bp.stop_loss or 0.0)
+                o_dist = abs(o_price - o_sl) / o_price if (o_price > 0 and o_sl > 0) else 0.04
+                open_sl_risk_usd += float(o.notional_usd) * o_dist
+            if pid not in open_plan_ids:
+                committed_dirs.append("LONG" if bp.direction.upper() == "BULLISH" else "SHORT")
+                committed_buckets.append((orders[0].capital_bucket or "").upper())
 
         new_trade_sl_risk_usd = float(allocated_usd) * sl_dist_pct
-        max_port_sl_risk_pct = TradeSettingsService.get_cached_float("MAX_PORTFOLIO_SL_RISK_PCT", 10.0)
-        max_port_sl_risk_usd = total_eq_f * (max_port_sl_risk_pct / 100.0)
+        max_port_sl_risk_pct = gate.max_portfolio_sl_risk_pct or TradeSettingsService.get_cached_float("MAX_PORTFOLIO_SL_RISK_PCT", 3.0)
+        max_port_sl_risk_usd = equity_f * (max_port_sl_risk_pct / 100.0)
         if (open_sl_risk_usd + new_trade_sl_risk_usd) > max_port_sl_risk_usd:
-            logger.warning(
-                "paper_entry_blocked_portfolio_sl_risk_cap",
-                symbol=plan.symbol,
-                open_risk_usd=round(open_sl_risk_usd, 2),
-                new_risk_usd=round(new_trade_sl_risk_usd, 2),
-                cap_usd=round(max_port_sl_risk_usd, 2),
-            )
-            return None
+            logger.warning("paper_entry_blocked_portfolio_sl_risk_cap", symbol=plan.symbol, open_risk_usd=round(open_sl_risk_usd, 2),
+                           new_risk_usd=round(new_trade_sl_risk_usd, 2), cap_usd=round(max_port_sl_risk_usd, 2))
+            return None, "PORTFOLIO_SL_RISK_CAP"
 
-        # Anti-correlation direction cap
+        # Correlation cap: crypto assets move with BTC, so cap same-direction positions in absolute terms
         direction_candidate = "LONG" if is_bullish else "SHORT"
-        max_dir_ratio = TradeSettingsService.get_cached_float("MAX_SAME_DIRECTION_RATIO", 0.70)
-        if len(all_open) >= 3:
-            same_dir = sum(1 for op in all_open if op.direction == direction_candidate)
-            if (same_dir + 1) / (len(all_open) + 1) > max_dir_ratio:
-                logger.warning(
-                    "paper_entry_blocked_direction_correlation_cap",
-                    symbol=plan.symbol,
-                    direction=direction_candidate,
-                    same_dir=same_dir,
-                    total_open=len(all_open),
-                )
-                return None
+        max_same_dir = int(TradeSettingsService.get_cached_float("MAX_SAME_DIRECTION_POSITIONS", 3))
+        same_dir = sum(1 for d in committed_dirs if d == direction_candidate)
+        if max_same_dir > 0 and same_dir >= max_same_dir:
+            logger.warning("paper_entry_blocked_direction_correlation_cap", symbol=plan.symbol, direction=direction_candidate,
+                           same_dir=same_dir, cap=max_same_dir)
+            return None, "DIRECTION_CAP"
 
-        # Market regime limits (news day / high volatility / elite override)
-        from src.modules.risk.macro_sensor import macro_sensor
-        regime_info = await macro_sensor.evaluate_market_regime_limits(self.session)
+        # Meme slot cap (safety net; plan admission enforces the same cap on pending plans)
+        if is_meme:
+            meme_max = int(TradeSettingsService.get_cached_float("MEME_MAX_SLOTS", 2))
+            open_meme = sum(1 for b in committed_buckets if b == "MEMECOIN")
+            if meme_max >= 0 and open_meme >= meme_max:
+                logger.warning("paper_entry_blocked_meme_slot_cap", symbol=plan.symbol, open_meme=open_meme, cap=meme_max)
+                return None, "MEME_SLOT_CAP"
+
+        # Market regime slot limits (news day / elite override). Breakeven-locked positions do not occupy slots.
         max_pos = regime_info["max_open_positions"]
         extra_elite = regime_info["max_extra_elite_slots"]
-        if len(all_open) >= (max_pos + extra_elite):
-            logger.warning("paper_entry_blocked_hard_position_cap", symbol=plan.symbol, open_count=len(all_open), cap=max_pos + extra_elite)
-            return None
-        if len(all_open) >= max_pos:
+        committed_slots = len(committed_dirs)
+        if committed_slots >= (max_pos + extra_elite):
+            logger.warning("paper_entry_blocked_hard_position_cap", symbol=plan.symbol, open_count=committed_slots, cap=max_pos + extra_elite)
+            return None, "SLOT_CAP"
+        if committed_slots >= max_pos:
             if extra_elite <= 0:
-                logger.warning("paper_entry_blocked_restricted_regime_cap", symbol=plan.symbol, regime=regime_info["regime"], open_count=len(all_open), cap=max_pos)
-                return None
-            # Only allow if this plan is an elite setup (> ELITE_OVERRIDE_MIN_SCORE and +delta over active avg)
+                logger.warning("paper_entry_blocked_restricted_regime_cap", symbol=plan.symbol, regime=regime_info["regime"],
+                               open_count=committed_slots, cap=max_pos)
+                return None, "SLOT_CAP"
             rr = float(plan.risk_reward_ratio or 2.0)
             est_score = min(100.0, 50.0 + rr * 12.0)
             elite_min = TradeSettingsService.get_cached_float("ELITE_OVERRIDE_MIN_SCORE", 78.0)
             elite_delta = TradeSettingsService.get_cached_float("ELITE_OVERRIDE_SCORE_DELTA", 12.0)
             if est_score < elite_min or est_score < (62.0 + elite_delta):
-                logger.warning("paper_entry_blocked_elite_threshold_not_met", symbol=plan.symbol, score=est_score, required=max(elite_min, 62.0 + elite_delta))
-                return None
+                logger.warning("paper_entry_blocked_elite_threshold_not_met", symbol=plan.symbol, score=est_score,
+                               required=max(elite_min, 62.0 + elite_delta))
+                return None, "SLOT_CAP"
 
-        direction = "LONG" if is_bullish else "SHORT"
+        return EntrySizing(allocated_usd=allocated_usd, bucket=bucket, is_bullish=is_bullish, regime=regime_info), "OK"
 
-        if is_bullish:
-            # Slippage makes buy price slightly higher
-            exec_price = curr_dec * (Decimal("1.0") + DEFAULT_SLIPPAGE_RATE)
-            side = "BUY"
-        else:
-            # Slippage makes short sell price slightly lower
-            exec_price = curr_dec * (Decimal("1.0") - DEFAULT_SLIPPAGE_RATE)
-            side = "SELL"
+    async def fill_entry(
+        self,
+        plan: TrackedTradingPlan,
+        fill_price: float,
+        notional_usd: Decimal,
+        liquidity: str,
+        bucket: str,
+        portfolio: Optional[Portfolio] = None,
+    ) -> PaperPosition:
+        """
+        Book an entry fill. MAKER fills (resting limit orders) execute exactly at the limit price;
+        TAKER fills pay slippage. A second tranche of the same plan scales into the open position.
+        """
+        from src.modules.execution.accounts import fee_rate_for_bucket
 
-        quantity = allocated_usd / exec_price
-        fee_usd = allocated_usd * TAKER_FEE_RATE
+        portfolio = portfolio or await self.get_or_create_portfolio()
+        is_bullish = plan.direction.upper() == "BULLISH"
+        px = Decimal(str(round(float(fill_price), 8)))
+        slip = slippage_rate(bucket) if liquidity.upper() == "TAKER" else Decimal("0")
+        exec_price = px * (Decimal("1.0") + slip) if is_bullish else px * (Decimal("1.0") - slip)
+        notional = Decimal(str(notional_usd))
+        quantity = notional / exec_price
+        fee_usd = notional * fee_rate_for_bucket(bucket, liquidity)
 
-        # Deduct cash
-        portfolio.cash_balance_usd -= (allocated_usd + fee_usd)
-        portfolio.total_trades += 1
-
-        # Record entry order
-        order_code = f"ORD-{plan.symbol.replace('/', '')[:4]}-{int(datetime.now(timezone.utc).timestamp())}-{uuid.uuid4().hex[:4].upper()}"
-        entry_order = PaperOrder(
+        portfolio.cash_balance_usd -= (notional + fee_usd)
+        side = "BUY" if is_bullish else "SELL"
+        order_code = f"ORD-{plan.symbol.replace('/', '').replace('$', '')[:4]}-{int(datetime.now(timezone.utc).timestamp())}-{uuid.uuid4().hex[:4].upper()}"
+        self.session.add(PaperOrder(
             portfolio_id=portfolio.id,
             symbol=plan.symbol,
             side=side,
-            order_type="MARKET",
-            price=curr_dec,
-            slippage_pct=DEFAULT_SLIPPAGE_RATE,
+            order_type="LIMIT_MAKER" if liquidity.upper() == "MAKER" else "MARKET",
+            price=px,
+            slippage_pct=slip,
             executed_price=exec_price,
             quantity=quantity,
-            notional_usd=allocated_usd,
+            notional_usd=notional,
             fee_usd=fee_usd,
             status="FILLED",
             client_order_id=order_code,
             reason=f"ENTRY_PLAN_{plan.plan_code}",
-        )
-        self.session.add(entry_order)
-        await self.session.flush()
+        ))
 
-        # Open Position
-        position = PaperPosition(
-            portfolio_id=portfolio.id,
-            plan_id=plan.id,
-            symbol=plan.symbol,
-            direction=direction,
-            quantity=quantity,
-            entry_price=exec_price,
-            current_price=curr_dec,
-            stop_loss_price=plan.stop_loss,
-            take_profit_price=plan.take_profit_1,
-            allocated_margin_usd=allocated_usd,
-            capital_bucket=bucket,
-            realized_pnl_usd=Decimal("0.0000"),
-            unrealized_pnl_usd=Decimal("0.0000"),
-            unrealized_pnl_pct=Decimal("0.0000"),
-            fees_paid_usd=fee_usd,
-            status="OPEN",
-            opened_at=datetime.now(timezone.utc),
-        )
-        self.session.add(position)
+        position = await self.get_open_position_for_plan(plan.id, portfolio)
+        if position is not None:
+            # Scale-in (second tranche): weighted average entry, same plan stop / target
+            total_qty = position.quantity + quantity
+            position.entry_price = ((position.entry_price * position.quantity) + (exec_price * quantity)) / total_qty
+            position.quantity = total_qty
+            position.allocated_margin_usd = position.allocated_margin_usd + notional
+            position.fees_paid_usd = (position.fees_paid_usd or Decimal("0")) + fee_usd
+            position.current_price = px
+        else:
+            portfolio.total_trades += 1
+            position = PaperPosition(
+                portfolio_id=portfolio.id,
+                plan_id=plan.id,
+                symbol=plan.symbol,
+                direction="LONG" if is_bullish else "SHORT",
+                quantity=quantity,
+                entry_price=exec_price,
+                current_price=px,
+                stop_loss_price=plan.stop_loss,
+                take_profit_price=plan.take_profit_1,
+                allocated_margin_usd=notional,
+                capital_bucket=bucket,
+                realized_pnl_usd=Decimal("0.0000"),
+                unrealized_pnl_usd=Decimal("0.0000"),
+                unrealized_pnl_pct=Decimal("0.0000"),
+                fees_paid_usd=fee_usd,
+                status="OPEN",
+                opened_at=datetime.now(timezone.utc),
+            )
+            self.session.add(position)
         await self.session.commit()
         await self.session.refresh(position)
-
-        logger.info(
-            "paper_position_opened",
-            symbol=plan.symbol,
-            direction=direction,
-            allocated_usd=float(allocated_usd),
-            exec_price=float(exec_price),
-            fee=float(fee_usd),
-        )
+        logger.info("paper_position_filled", symbol=plan.symbol, liquidity=liquidity, notional=float(notional),
+                    exec_price=float(exec_price), fee=float(fee_usd), position_margin=float(position.allocated_margin_usd))
         return position
 
     async def update_positions_market_price(self, symbol: str, current_price: float) -> List[PaperPosition]:
@@ -398,7 +569,7 @@ class PaperTradingSimulator:
                 gross_unpnl = (pos.entry_price - curr_dec) * pos.quantity
                 pct = ((pos.entry_price - curr_dec) / pos.entry_price) * Decimal("100")
 
-            pos.unrealized_pnl_usd = gross_unpnl
+            pos.unrealized_pnl_usd = gross_unpnl - Decimal(str(round(accrued_margin_interest_usd(pos), 8)))
             pos.unrealized_pnl_pct = pct
 
         # Recompute total equity and portfolio unrealized PnL
@@ -459,25 +630,41 @@ class PaperTradingSimulator:
             else:
                 return None
 
+        return await self.close_open_position(pos, exit_price, reason=reason, portfolio=portfolio)
+
+    async def close_open_position(
+        self,
+        pos: PaperPosition,
+        exit_price: float,
+        reason: str = "MANUAL_CLOSE",
+        portfolio: Optional[Portfolio] = None,
+    ) -> PaperPosition:
+        """Close a specific open position at exit_price, booking realized PnL, fees and slippage."""
+        portfolio = portfolio or await self.get_or_create_portfolio()
         exit_dec = Decimal(str(round(exit_price, 8)))
+        from src.modules.execution.accounts import fee_rate_for_bucket, liquidity_for_exit_reason
+        exit_liquidity = liquidity_for_exit_reason(reason)
+        exit_slip = slippage_rate(pos.capital_bucket) if exit_liquidity == "TAKER" else Decimal("0")
+        exit_fee_rate = fee_rate_for_bucket(pos.capital_bucket, exit_liquidity)
 
         # Slippage on exit
         if pos.direction == "LONG":
-            exec_exit = exit_dec * (Decimal("1.0") - DEFAULT_SLIPPAGE_RATE)
+            exec_exit = exit_dec * (Decimal("1.0") - exit_slip)
             exit_side = "SELL"
             gross_pnl = (exec_exit - pos.entry_price) * pos.quantity
         else:
-            exec_exit = exit_dec * (Decimal("1.0") + DEFAULT_SLIPPAGE_RATE)
+            exec_exit = exit_dec * (Decimal("1.0") + exit_slip)
             exit_side = "BUY"
             gross_pnl = (pos.entry_price - exec_exit) * pos.quantity
 
         exit_notional = exec_exit * pos.quantity
-        exit_fee = exit_notional * TAKER_FEE_RATE
+        # Margin borrow interest is charged together with the exit fee
+        exit_fee = exit_notional * exit_fee_rate + Decimal(str(round(accrued_margin_interest_usd(pos), 8)))
 
         total_trade_fees = pos.fees_paid_usd + exit_fee
         net_pnl = gross_pnl - total_trade_fees
 
-        # Return capital + gross pnl - exit fee to cash balance
+        # Return capital + gross pnl - exit fee (incl. borrow interest) to cash balance
         returned_cash = pos.allocated_margin_usd + gross_pnl - exit_fee
         portfolio.cash_balance_usd += max(Decimal("0.0"), returned_cash)
         portfolio.realized_pnl_usd += net_pnl
@@ -504,7 +691,7 @@ class PaperTradingSimulator:
             side=exit_side,
             order_type="MARKET",
             price=exit_dec,
-            slippage_pct=DEFAULT_SLIPPAGE_RATE,
+            slippage_pct=exit_slip,
             executed_price=exec_exit,
             quantity=pos.quantity,
             notional_usd=exit_notional,
@@ -565,21 +752,26 @@ class PaperTradingSimulator:
 
         ratio_dec = Decimal(str(round(close_ratio, 4)))
         exit_dec = Decimal(str(round(exit_price, 8)))
+        from src.modules.execution.accounts import fee_rate_for_bucket, liquidity_for_exit_reason
+        exit_liquidity = liquidity_for_exit_reason(reason)
+        exit_slip = slippage_rate(pos.capital_bucket) if exit_liquidity == "TAKER" else Decimal("0")
+        exit_fee_rate = fee_rate_for_bucket(pos.capital_bucket, exit_liquidity)
         close_qty = pos.quantity * ratio_dec
         close_margin = pos.allocated_margin_usd * ratio_dec
         entry_fee_portion = pos.fees_paid_usd * ratio_dec
 
         if pos.direction == "LONG":
-            exec_exit = exit_dec * (Decimal("1.0") - DEFAULT_SLIPPAGE_RATE)
+            exec_exit = exit_dec * (Decimal("1.0") - exit_slip)
             exit_side = "SELL"
             gross_pnl = (exec_exit - pos.entry_price) * close_qty
         else:
-            exec_exit = exit_dec * (Decimal("1.0") + DEFAULT_SLIPPAGE_RATE)
+            exec_exit = exit_dec * (Decimal("1.0") + exit_slip)
             exit_side = "BUY"
             gross_pnl = (pos.entry_price - exec_exit) * close_qty
 
         exit_notional = exec_exit * close_qty
-        exit_fee = exit_notional * TAKER_FEE_RATE
+        # Borrow interest accrued on the closed portion of a margin position
+        exit_fee = exit_notional * exit_fee_rate + Decimal(str(round(accrued_margin_interest_usd(pos) * float(ratio_dec), 8)))
         net_pnl = gross_pnl - entry_fee_portion - exit_fee
 
         returned_cash = close_margin + gross_pnl - exit_fee
@@ -609,7 +801,7 @@ class PaperTradingSimulator:
             side=exit_side,
             order_type="MARKET",
             price=exit_dec,
-            slippage_pct=DEFAULT_SLIPPAGE_RATE,
+            slippage_pct=exit_slip,
             executed_price=exec_exit,
             quantity=close_qty,
             notional_usd=exit_notional,
@@ -734,15 +926,40 @@ class PaperTradingSimulator:
             "MARGIN": cap_margin,
         }
 
+        trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        reserve_pct = TradeSettingsService.get_cached_float("RESERVE_CAPITAL_PCT", 35.0)
+        reserve_ratio = max(0.0, min(0.80, reserve_pct / 100.0))
+        est_equity = float(portfolio.total_equity_usd or portfolio.initial_balance_usd or 0.0)
+
+        waiting_plans_all = (await self.session.execute(
+            select(TrackedTradingPlan).where(TrackedTradingPlan.status == "WAITING_ENTRY")
+        )).scalars().all()
+
         buckets_summary: Dict[str, Dict[str, Any]] = {}
         for b_name, b_cap in bucket_caps.items():
             b_open = [p for p in open_positions if (p.capital_bucket or "STABLECOIN").upper() == b_name]
             b_closed = [p for p in all_positions if p.status in ("CLOSED_TP", "CLOSED_SL", "CLOSED_MANUAL") and (p.capital_bucket or "STABLECOIN").upper() == b_name]
+            b_waiting = [
+                wp for wp in waiting_plans_all
+                if resolve_capital_bucket(wp.symbol, wp.asset_class, wp.execution_strategy, wp.direction, trading_mode) == b_name
+            ]
 
             used_margin = sum(float(p.allocated_margin_usd) for p in b_open)
+            pending_margin = round(sum(
+                estimate_plan_ticket_usd(
+                    b_name,
+                    float((wp.entry_low + wp.entry_high) / Decimal("2")) if (wp.entry_low and wp.entry_high) else float(wp.initial_price or 0.0),
+                    float(wp.stop_loss or 0.0),
+                    est_equity,
+                )
+                for wp in b_waiting
+            ), 2)
+            committed_margin = round(used_margin + pending_margin, 2)
+
             unrealized = sum(float(p.unrealized_pnl_usd) for p in b_open)
             realized = sum(float(p.realized_pnl_usd or 0.0) for p in b_closed)
             net_profit = round(realized + unrealized, 4)
+            # Pending plans no longer reserve cash (checked at fill time); pending_margin is informational only
             avail_cash = round(max(0.0, b_cap + realized - used_margin), 4)
             curr_equity = round(b_cap + net_profit, 4)
             b_roi = round((net_profit / b_cap * 100.0), 2) if b_cap > 0 else 0.0
@@ -753,7 +970,10 @@ class PaperTradingSimulator:
 
             buckets_summary[b_name] = {
                 "allocated_capital_usd": round(b_cap, 2),
-                "used_margin_usd": round(used_margin, 2),
+                "used_margin_usd": round(committed_margin, 2),
+                "active_margin_usd": round(used_margin, 2),
+                "pending_margin_usd": pending_margin,
+                "waiting_orders_count": len(b_waiting),
                 "available_cash_usd": round(avail_cash, 2),
                 "realized_pnl_usd": round(realized, 4),
                 "unrealized_pnl_usd": round(unrealized, 4),
@@ -771,7 +991,7 @@ class PaperTradingSimulator:
         combined_realized = round(sum(b["realized_pnl_usd"] for b in buckets_summary.values()), 4)
         combined_unrealized = round(sum(b["unrealized_pnl_usd"] for b in buckets_summary.values()), 4)
         combined_net_profit = round(combined_realized + combined_unrealized, 4)
-        combined_used_margin = round(sum(float(p.allocated_margin_usd) for p in open_positions), 2)
+        combined_used_margin = round(sum(b["used_margin_usd"] for b in buckets_summary.values()), 2)
 
         total_closed = combined_wins + combined_losses
         winrate = round((combined_wins / total_closed * 100), 2) if total_closed > 0 else 0.0
@@ -789,7 +1009,7 @@ class PaperTradingSimulator:
         init_bal = float(portfolio.initial_balance_usd)
         roi_pct = round(((float(portfolio.total_equity_usd) - init_bal) / init_bal * 100), 2) if init_bal > 0 else 0.0
         combined_net_profit = round(combined_realized + combined_unrealized, 4)
-        combined_used_margin = round(sum(float(p.allocated_margin_usd) for p in open_positions), 2)
+        combined_used_margin = round(sum(b["used_margin_usd"] for b in buckets_summary.values()), 2)
 
         # Compute worst-case SL risk (excluding free-rolled positions where SL >= Entry)
         open_sl_risk_usd = 0.0
@@ -797,13 +1017,7 @@ class PaperTradingSimulator:
         for op in open_positions:
             op_entry = float(op.entry_price or 0.0)
             op_sl = float(op.stop_loss_price or 0.0)
-            is_free_rolled = (
-                op_entry > 0 and op_sl > 0 and (
-                    (op.direction == "LONG" and op_sl >= op_entry)
-                    or (op.direction == "SHORT" and op_sl <= op_entry)
-                )
-            )
-            if is_free_rolled:
+            if is_risk_free_position(op):
                 free_rolled_count += 1
             else:
                 op_sl_dist = abs(op_entry - op_sl) / op_entry if (op_entry > 0 and op_sl > 0) else 0.04

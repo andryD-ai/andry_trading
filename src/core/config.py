@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     telegram_admin_chat_id: int | None = Field(default=None)
     telegram_kill_switch_secret: str = Field(default="ChangeThisSecretKillSwitch")
 
+    # Official macro data sources (actual values of US releases). Keys live only in env files, never in the DB.
+    bls_api_key: str = Field(default="")
+    bea_api_key: str = Field(default="")
+
     # Cloudflare Domain & Tunnel
     cloudflare_domain: str = Field(default="")
     cloudflare_tunnel_token: str = Field(default="")
@@ -118,8 +122,8 @@ class Settings(BaseSettings):
         return int(v)
 
     # Risk Defaults
-    max_daily_loss_pct: float = Field(default=3.0)
-    max_drawdown_pct: float = Field(default=7.0)
+    max_daily_loss_pct: float = Field(default=2.0)
+    max_drawdown_pct: float = Field(default=10.0)
     max_weight_per_asset_pct: float = Field(default=15.0)
     max_allowed_spread_pct: float = Field(default=0.15)
     mandatory_stop_loss: bool = Field(default=True)

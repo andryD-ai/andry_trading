@@ -19,19 +19,33 @@ async def get_macro_and_etf_news(
     category: Optional[str] = Query("ALL", description="ALL | MACRO_ECONOMIC | ETF_FLOW | CRYPTO_NEWS | ONCHAIN_FLOW"),
     impact: Optional[str] = Query("ALL", description="ALL | HIGH | MEDIUM | LOW"),
     only_high_value: bool = Query(False, description="Filter only high-value items"),
+    date: Optional[str] = Query(None, description="Filter by published date YYYY-MM-DD (UTC+7)"),
+    sort: str = Query("HOT", description="HOT | LATEST"),
     limit: int = Query(40, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Get scraped Macro economic calendar (ForexFactory), ETF flows, and mainstream news."""
+    """Get scraped Macro economic calendar (ForexFactory), ETF flows, and mainstream news sorted by hotness."""
     service = ScraperService(session=db)
     await service.seed_demo_data_if_empty()
     articles = await service.get_macro_and_etf_news(
         category=category,
         impact_level=impact,
         only_high_value=only_high_value,
+        date_str=date,
+        sort_by=sort,
         limit=limit,
     )
-    return {"articles": articles, "total": len(articles)}
+    return {"articles": articles, "total": len(articles), "date": date}
+
+
+@router.get("/upcoming_macro")
+async def get_upcoming_macro_events(
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Get upcoming high-impact macro/ETF events and market forecast for investment planning."""
+    service = ScraperService(session=db)
+    await service.seed_demo_data_if_empty()
+    return await service.get_upcoming_macro_and_forecast()
 
 
 @router.get("/meme_signals")
@@ -58,12 +72,19 @@ async def get_meme_signals(
 
 @router.get("/community_directory")
 async def get_community_alpha_directory(
+    date: Optional[str] = Query(None, description="Filter signals by date YYYY-MM-DD (UTC+7)"),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Get list of active meme coin forums, Telegram alpha channels, Reddit, 4chan and Twitter radar targets."""
+    """Get active community alpha channels and top hot forum posts ranked by hotness and date."""
     service = ScraperService(session=db)
-    communities = service.get_community_directory()
-    return {"communities": communities, "total": len(communities)}
+    await service.seed_demo_data_if_empty()
+    res = await service.get_community_directory(date_str=date)
+    return {
+        "communities": res["communities"],
+        "hot_posts": res["hot_posts"],
+        "total": len(res["communities"]),
+        "date": date,
+    }
 
 
 @router.get("/stats")

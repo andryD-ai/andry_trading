@@ -5,9 +5,14 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database.session import get_db
+from src.modules.auth.dependencies import require_user
 from src.modules.plan_tracking.service import PlanTrackingService
 
-router = APIRouter(prefix="/api/v1/plan_tracking", tags=["Plan Tracking & Accuracy"])
+router = APIRouter(
+    prefix="/api/v1/plan_tracking",
+    tags=["Plan Tracking & Accuracy"],
+    dependencies=[Depends(require_user)],
+)
 
 
 class CreatePlanRequest(BaseModel):

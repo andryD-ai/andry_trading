@@ -396,9 +396,13 @@ class TelegramCommandHandler:
         """View or manually manage Market Health Circuit Breaker."""
         # Subcommand: reset
         if args and args[0].lower() in ("reset", "clear", "unpause", "resume"):
-            circuit_breaker.reset()
+            # Clears Circuit Breaker, Macro storm lockout and Kill Switch freeze (persisted to DB)
+            from src.modules.risk.risk_state import clear_locks
+            async with self.session_maker() as session:
+                await clear_locks(session, ("CB", "MACRO", "KILL"))
             msg = (
                 "✅ <b>ĐÃ RESET CIRCUIT BREAKER THÀNH CÔNG!</b>\n"
+                "• Đã gỡ cả Storm Lockout và khóa Kill Switch (lưu vào DB).\n"
                 "━━━━━━━━━━━━━━━━━━━━\n"
                 "• Trạng thái: 🟢 <b>ĐÃ GỠ BỎ TẠM DỪNG (RESUMED)</b>\n"
                 "• Ân hạn can thiệp: <b>30 phút</b> miễn cưỡng ngắt lại.\n"
