@@ -127,7 +127,7 @@ async def test_routing_and_caps():
         print("✅ [3] Rounded prices sent: entry 101.00, TP 110.00, stop trigger 95.00 / limit 93.57")
         short = await make_plan(s, symbol="OP/USDT", direction="BEARISH", entry_low=99.0, entry_high=101.0, stop_loss=105.0, take_profit_1=90.0)
         allowed, reason = await be2.entries_allowed(short)
-        assert not allowed and reason == "LIVE_SPOT_LONG_ONLY", (allowed, reason)
+        assert not allowed and reason in ("LIVE_SHORTS_DISABLED", "LIVE_SPOT_LONG_ONLY"), (allowed, reason)
         n_before = len([c for c in fake.calls if c[0] == "place"])
         for i in range(6):
             pl = await make_plan(s, symbol=f"T{i}X/USDT", entry_low=99.0, entry_high=101.0, stop_loss=95.0, take_profit_1=110.0)

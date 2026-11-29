@@ -55,6 +55,19 @@ class ProtectiveOrders:
     tp_client_id: Optional[str] = None
 
 
+@dataclass
+class LinearPosition:
+    """Normalized isolated linear perpetual position snapshot."""
+    symbol: str
+    side: str               # "Sell" | "Buy" | ""
+    size: Decimal
+    avg_price: Decimal
+    leverage: Decimal
+    is_isolated: bool
+    unrealized_pnl: Decimal = Decimal("0")
+    funding_rate: Decimal = Decimal("0")
+
+
 class ExchangeError(Exception):
     def __init__(self, message: str, code: Optional[str] = None, retryable: bool = False):
         super().__init__(message)
@@ -63,9 +76,10 @@ class ExchangeError(Exception):
 
 
 class LiveSpotClient(ABC):
-    """Spot client used by the live execution backend. Long-only (shorts arrive with margin in phase C)."""
+    """Exchange client used by the live execution backend (spot longs + optional isolated 1x linear shorts)."""
 
     exchange: str = ""
+    supports_isolated_linear_shorts: bool = False
 
     @abstractmethod
     def venue_symbol(self, symbol: str) -> str:
@@ -123,3 +137,44 @@ class LiveSpotClient(ABC):
     async def cancel_all_open_orders(self) -> int:
         """Cancel every open spot order incl. TP / SL / conditional orders. Returns the number cancelled (best effort)."""
         raise NotImplementedError
+
+    # ------------------------------------------------------------------ optional isolated 1x linear short methods
+
+    async def ensure_isolated_1x_short(self, symbol: str) -> None:
+        raise NotImplementedError
+
+    async def get_linear_symbol_rules(self, symbol: str) -> SymbolRules:
+        raise NotImplementedError
+
+    async def place_linear_short_with_protection(
+        self, symbol: str, price: Decimal, qty: Decimal,
+        take_profit: Decimal, stop_trigger: Decimal, client_order_id: str,
+    ) -> OrderState:
+        raise NotImplementedError
+
+    async def get_linear_order(self, symbol: str, order_id: Optional[str] = None,
+                               client_order_id: Optional[str] = None) -> OrderState:
+        raise NotImplementedError
+
+    async def cancel_linear_order(self, symbol: str, order_id: Optional[str] = None,
+                                  client_order_id: Optional[str] = None) -> bool:
+        raise NotImplementedError
+
+    async def amend_linear_tpsl(self, symbol: str, take_profit: Optional[Decimal] = None,
+                                stop_loss: Optional[Decimal] = None) -> bool:
+        raise NotImplementedError
+
+    async def close_linear_short_market(self, symbol: str, qty: Decimal, client_order_id: str) -> OrderState:
+        raise NotImplementedError
+
+    async def get_linear_position(self, symbol: str) -> Optional[LinearPosition]:
+        raise NotImplementedError
+
+    async def list_linear_positions(self) -> List[LinearPosition]:
+        return []
+
+    async def get_linear_funding_rate(self, symbol: str) -> Decimal:
+        return Decimal("0")
+
+    async def cancel_all_linear_orders(self) -> int:
+        return 0

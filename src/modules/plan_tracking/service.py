@@ -594,6 +594,20 @@ class PlanTrackingService:
             gross_profit = float((pos.entry_price - curr_price) * pos.quantity)
         max_pct = TradeSettingsService.get_cached_float("MARGIN_MAX_INTEREST_PCT_OF_PROFIT", 50.0)
         interest = accrued_margin_interest_usd(pos, now)
+        # In LIVE mode on Bybit Linear, use real funding rate if available:
+        # Negative fundingRate means shorts pay longs every 8h; positive means shorts receive funding (0 cost).
+        if (self.portfolio_name or "").startswith("LIVE_") and pos.direction == "SHORT":
+            try:
+                from src.modules.execution.backend import RoutingExecutionBackend
+                backend = RoutingExecutionBackend(self.session, portfolio_name=self.portfolio_name)
+                live_b = await backend._for_plan(plan)
+                client = getattr(live_b, "client", None)
+                if client is not None and getattr(client, "supports_isolated_linear_shorts", False):
+                    fr = float(await client.get_linear_funding_rate(plan.symbol))
+                    hourly_cost_rate = max(0.0, -fr) / 8.0
+                    interest = float(pos.allocated_margin_usd or 0.0) * hourly_cost_rate * hours
+            except Exception:
+                pass
         if gross_profit > 0 and max_pct > 0 and interest >= gross_profit * max_pct / 100.0:
             return "MARGIN_INTEREST_EROSION_EXIT"
         return None

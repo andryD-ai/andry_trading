@@ -41,7 +41,10 @@ async def reconcile_account(session: AsyncSession, account: ExchangeAccount,
     )).scalars().all()
     for o in resting:
         try:
-            st = await client.get_order(o.symbol, order_id=o.exchange_order_id, client_order_id=o.client_order_id)
+            if o.side == "SELL":
+                st = await client.get_linear_order(o.symbol, order_id=o.exchange_order_id, client_order_id=o.client_order_id)
+            else:
+                st = await client.get_order(o.symbol, order_id=o.exchange_order_id, client_order_id=o.client_order_id)
         except ExchangeError as exc:
             logger.warning("reconcile_order_query_failed", client_order_id=o.client_order_id, error=str(exc))
             continue
@@ -59,10 +62,40 @@ async def reconcile_account(session: AsyncSession, account: ExchangeAccount,
         )).scalars().all()
         by_asset: Dict[str, Decimal] = {}
         symbols: Dict[str, str] = {}
+        short_positions: List[PaperPosition] = []
         for p in positions:
+            if (p.direction or "").upper() == "SHORT":
+                short_positions.append(p)
+                continue
             asset = p.symbol.replace("$", "").split("/")[0].upper()
             by_asset[asset] = by_asset.get(asset, Decimal("0")) + Decimal(str(p.quantity))
             symbols[asset] = p.symbol
+        for p in short_positions:
+            if not getattr(client, "supports_isolated_linear_shorts", False):
+                continue
+            try:
+                lp = await client.get_linear_position(p.symbol)
+            except ExchangeError as exc:
+                logger.warning("reconcile_linear_position_failed", symbol=p.symbol, error=str(exc))
+                continue
+            ledger_qty = Decimal(str(p.quantity))
+            if ledger_qty <= 0:
+                continue
+            if lp is None or lp.side != "Sell":
+                if not symbol_paused(p.symbol):
+                    issues.append(f"{p.symbol}: vị thế short trên sàn không khớp (thiếu vị thế Sell)")
+                    pause_symbol(p.symbol, "linear short missing on exchange")
+                continue
+            if not lp.is_isolated or lp.leverage != Decimal("1"):
+                if not symbol_paused(p.symbol):
+                    issues.append(f"{p.symbol}: short không ở chế độ ISOLATED 1x (iso={lp.is_isolated}, lev={lp.leverage})")
+                    pause_symbol(p.symbol, "linear short not ISOLATED 1x")
+                continue
+            diff = (lp.size - ledger_qty) / ledger_qty
+            if abs(diff) > QTY_TOLERANCE and not symbol_paused(p.symbol):
+                kind = "ít hơn" if diff < 0 else "nhiều hơn"
+                issues.append(f"{p.symbol}: short sàn giữ {lp.size} {kind} sổ lệnh {ledger_qty}")
+                pause_symbol(p.symbol, f"linear short size {lp.size} vs ledger {ledger_qty}")
         for asset, ledger_qty in by_asset.items():
             if asset in protected:
                 continue

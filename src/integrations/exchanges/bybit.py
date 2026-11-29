@@ -24,6 +24,7 @@ import httpx
 from src.core.logging import get_logger
 from src.integrations.exchanges.base import (
     ExchangeError,
+    LinearPosition,
     LiveSpotClient,
     OrderState,
     ProtectiveOrders,
@@ -50,6 +51,7 @@ Transport = Callable[[str, str, Dict[str, str], str], Awaitable[Dict[str, Any]]]
 
 class BybitSpotClient(LiveSpotClient):
     exchange = "BYBIT"
+    supports_isolated_linear_shorts = True
 
     def __init__(self, api_key: str, api_secret: str, environment: str = "testnet",
                  base_url: Optional[str] = None, transport: Optional[Transport] = None, timeout: float = 8.0):
@@ -162,8 +164,8 @@ class BybitSpotClient(LiveSpotClient):
         return OrderState(order_id=str(res.get("orderId", "")), client_order_id=str(res.get("orderLinkId", client_order_id)),
                           status="NEW", raw=res)
 
-    async def _executions_fee_quote(self, symbol: str, order_id: str) -> Decimal:
-        res = await self._request("GET", "/v5/execution/list", {"category": "spot", "symbol": self.venue_symbol(symbol),
+    async def _executions_fee_quote(self, symbol: str, order_id: str, category: str = "spot") -> Decimal:
+        res = await self._request("GET", "/v5/execution/list", {"category": category, "symbol": self.venue_symbol(symbol),
                                                                 "orderId": order_id, "limit": 100})
         total = Decimal("0")
         quote = "USDT"
@@ -302,4 +304,169 @@ class BybitSpotClient(LiveSpotClient):
             except ExchangeError as exc:
                 logger.warning("bybit_cancel_all_failed", order_filter=flt, error=str(exc))
         return n
+
+    # ------------------------------------------------------------------ isolated 1x linear perpetual shorts
+
+    async def ensure_isolated_1x_short(self, symbol: str) -> None:
+        """Force account margin mode to ISOLATED_MARGIN and symbol leverage to 1x (never cross)."""
+        vs = self.venue_symbol(symbol)
+        try:
+            await self._request("POST", "/v5/account/set-margin-mode", body={"setMarginMode": "ISOLATED_MARGIN"})
+        except ExchangeError as exc:
+            # 110026 / already ISOLATED_MARGIN is fine; any other failure blocks entry
+            if "ISOLATED" not in str(exc).upper() and exc.code not in ("110026", "3400045"):
+                raise
+        try:
+            await self._request("POST", "/v5/position/set-leverage", body={
+                "category": "linear", "symbol": vs, "buyLeverage": "1", "sellLeverage": "1",
+            })
+        except ExchangeError as exc:
+            if exc.code != "110043":  # leverage not modified
+                raise
+
+    async def get_linear_symbol_rules(self, symbol: str) -> SymbolRules:
+        vs = self.venue_symbol(symbol)
+        res = await self._request("GET", "/v5/market/instruments-info", {"category": "linear", "symbol": vs})
+        items = res.get("list") or []
+        if not items:
+            raise ExchangeError(f"Bybit linear symbol {vs} not found", code="SYMBOL")
+        it = items[0]
+        lot, price = it.get("lotSizeFilter") or {}, it.get("priceFilter") or {}
+        step = Decimal(str(lot.get("qtyStep") or "0.001"))
+        min_qty = Decimal(str(lot.get("minOrderQty") or step))
+        return SymbolRules(
+            symbol=vs,
+            tick_size=Decimal(str(price.get("tickSize") or "0.01")),
+            qty_step=step,
+            min_qty=min_qty,
+            min_notional=Decimal(str(lot.get("minNotionalValue") or "5")),
+        )
+
+    async def place_linear_short_with_protection(
+        self, symbol: str, price: Decimal, qty: Decimal,
+        take_profit: Decimal, stop_trigger: Decimal, client_order_id: str,
+    ) -> OrderState:
+        body = {
+            "category": "linear",
+            "symbol": self.venue_symbol(symbol),
+            "side": "Sell",
+            "orderType": "Limit",
+            "qty": str(qty),
+            "price": str(price),
+            "timeInForce": "PostOnly",
+            "positionIdx": 0,
+            "orderLinkId": client_order_id[:36],
+            "takeProfit": str(take_profit),
+            "stopLoss": str(stop_trigger),
+            "tpslMode": "Full",
+        }
+        res = await self._request("POST", "/v5/order/create", body=body)
+        return OrderState(
+            order_id=str(res.get("orderId", "")),
+            client_order_id=str(res.get("orderLinkId", client_order_id)),
+            status="NEW",
+            raw=res,
+        )
+
+    async def get_linear_order(self, symbol: str, order_id: Optional[str] = None,
+                               client_order_id: Optional[str] = None) -> OrderState:
+        params = {"category": "linear", "symbol": self.venue_symbol(symbol), "orderId": order_id, "orderLinkId": client_order_id}
+        items = (await self._request("GET", "/v5/order/realtime", params)).get("list") or []
+        if not items:
+            items = (await self._request("GET", "/v5/order/history", params)).get("list") or []
+        if not items:
+            return OrderState(order_id=order_id or "", client_order_id=client_order_id or "", status="UNKNOWN")
+        state = self._parse_order(items[0])
+        if state.filled_qty > 0 and state.order_id:
+            state.fee_quote = await self._executions_fee_quote(symbol, state.order_id, category="linear")
+        return state
+
+    async def cancel_linear_order(self, symbol: str, order_id: Optional[str] = None,
+                                  client_order_id: Optional[str] = None) -> bool:
+        try:
+            await self._request("POST", "/v5/order/cancel", body={
+                "category": "linear", "symbol": self.venue_symbol(symbol),
+                **({"orderId": order_id} if order_id else {"orderLinkId": client_order_id}),
+            })
+            return True
+        except ExchangeError as exc:
+            if exc.code in ("110001", "170213"):
+                return False
+            raise
+
+    async def amend_linear_tpsl(self, symbol: str, take_profit: Optional[Decimal] = None,
+                                stop_loss: Optional[Decimal] = None) -> bool:
+        body: Dict[str, Any] = {
+            "category": "linear",
+            "symbol": self.venue_symbol(symbol),
+            "positionIdx": 0,
+            "tpslMode": "Full",
+        }
+        if take_profit is not None:
+            body["takeProfit"] = str(take_profit)
+        if stop_loss is not None:
+            body["stopLoss"] = str(stop_loss)
+        await self._request("POST", "/v5/position/trading-stop", body=body)
+        return True
+
+    async def close_linear_short_market(self, symbol: str, qty: Decimal, client_order_id: str) -> OrderState:
+        res = await self._request("POST", "/v5/order/create", body={
+            "category": "linear",
+            "symbol": self.venue_symbol(symbol),
+            "side": "Buy",
+            "orderType": "Market",
+            "qty": str(qty),
+            "reduceOnly": True,
+            "positionIdx": 0,
+            "orderLinkId": client_order_id[:36],
+        })
+        return OrderState(order_id=str(res.get("orderId", "")), client_order_id=client_order_id, status="NEW", raw=res)
+
+    def _parse_linear_position(self, it: Dict[str, Any]) -> Optional[LinearPosition]:
+        size = Decimal(str(it.get("size") or "0"))
+        if size <= 0:
+            return None
+        # Unified ISOLATED_MARGIN returns tradeMode=1 (isolated) or isIsolated=True
+        is_iso = it.get("tradeMode") in (1, "1") or bool(it.get("isIsolated", True))
+        return LinearPosition(
+            symbol=str(it.get("symbol") or ""),
+            side=str(it.get("side") or ""),
+            size=size,
+            avg_price=Decimal(str(it.get("avgPrice") or "0")),
+            leverage=Decimal(str(it.get("leverage") or "1")),
+            is_isolated=is_iso,
+            unrealized_pnl=Decimal(str(it.get("unrealisedPnl") or "0")),
+        )
+
+    async def get_linear_position(self, symbol: str) -> Optional[LinearPosition]:
+        res = await self._request("GET", "/v5/position/list", {"category": "linear", "symbol": self.venue_symbol(symbol)})
+        for it in res.get("list") or []:
+            pos = self._parse_linear_position(it)
+            if pos:
+                return pos
+        return None
+
+    async def list_linear_positions(self) -> List[LinearPosition]:
+        res = await self._request("GET", "/v5/position/list", {"category": "linear", "settleCoin": "USDT"})
+        out: List[LinearPosition] = []
+        for it in res.get("list") or []:
+            pos = self._parse_linear_position(it)
+            if pos:
+                out.append(pos)
+        return out
+
+    async def get_linear_funding_rate(self, symbol: str) -> Decimal:
+        res = await self._request("GET", "/v5/market/tickers", {"category": "linear", "symbol": self.venue_symbol(symbol)})
+        items = res.get("list") or []
+        if not items:
+            return Decimal("0")
+        return Decimal(str(items[0].get("fundingRate") or "0"))
+
+    async def cancel_all_linear_orders(self) -> int:
+        try:
+            res = await self._request("POST", "/v5/order/cancel-all", body={"category": "linear", "settleCoin": "USDT"})
+            return len(res.get("list") or [])
+        except ExchangeError as exc:
+            logger.warning("bybit_cancel_all_linear_failed", error=str(exc))
+            return 0
 

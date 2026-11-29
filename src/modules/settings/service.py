@@ -623,6 +623,13 @@ DEFAULT_TRADE_SETTINGS: List[Dict[str, Any]] = [
         "description": "Live: cancel the rest of a partially filled entry after this many seconds so the filled part gets its stop",
     },
     {
+        "key": "LIVE_SHORTS_ENABLED",
+        "value": "false",
+        "data_type": "bool",
+        "category": "execution",
+        "description": "Allow live short trades via Bybit USDT linear perpetuals (ISOLATED_MARGIN 1x only); default off",
+    },
+    {
         "key": "BYBIT_MAKER_FEE_PCT",
         "value": "0.10",
         "data_type": "float",
