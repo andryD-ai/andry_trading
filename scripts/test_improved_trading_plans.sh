@@ -54,10 +54,11 @@ bear_features = {
     "volume_spike_ratio": 1.5,
     "trigger_signal_type": "BREAKDOWN_EMA",
 }
-dual_res = asyncio.run(synth.generate_dual_scenario("BTC/USDT", bear_features, ["Whale dumps on Binance"]))
-assert dual_res.primary_direction == "BEARISH", f"Expected BEARISH primary_direction, got {dual_res.primary_direction}"
-assert dual_res.bearish.probability >= 0.50, "Expected high bearish probability in downtrend"
-print(f"  ✓ Model & Scenario OK: Model={settings.gemini_default_model}, Primary Direction={dual_res.primary_direction}, Bearish Prob={dual_res.bearish.probability}")
+async def _run_dual():
+    dual_res = await synth.generate_dual_scenario("BTC/USDT", bear_features, ["Whale dumps on Binance"])
+    assert dual_res.primary_direction == "BEARISH", f"Expected BEARISH primary_direction, got {dual_res.primary_direction}"
+    assert dual_res.bearish.probability >= 0.50, "Expected high bearish probability in downtrend"
+    print(f"  ✓ Model & Scenario OK: Model={settings.gemini_default_model}, Primary Direction={dual_res.primary_direction}, Bearish Prob={dual_res.bearish.probability}")
 
 # 2. Test Bullish Plan Geometry
 print("\n[2/5] Testing Bullish Plan Geometry (Dip Discount & Safe SL Buffer) ...")
@@ -167,8 +168,6 @@ async def test_tracking_lifecycle():
         assert short_loss_plan.realized_pnl_pct < Decimal("0.0"), "Expected negative PnL for stopped out Short"
         print(f"  ✓ Bearish Short SL Lifecycle OK: Status={short_loss_plan.status}, Result={short_loss_plan.prediction_result}, PnL={short_loss_plan.realized_pnl_pct:.2f}%")
 
-asyncio.run(test_tracking_lifecycle())
-
 # 5. Test REST Endpoints & Dashboard Delivery
 print("\n[5/5] Testing REST API Endpoints & Dashboard Direction Badges ...")
 async def test_api():
@@ -205,7 +204,12 @@ async def test_api():
             assert "VÙNG CANH BÁN" in html
             print("  ✓ Dashboard HTML OK: Direction badge & 2-way UI elements verified.")
 
-asyncio.run(test_api())
+async def _run_all():
+    await _run_dual()
+    await test_tracking_lifecycle()
+    await test_api()
+
+asyncio.run(_run_all())
 
 print("\n======================================================================")
 print("🎉 ALL 5 IMPROVED TRADING PLAN & STRATEGY TESTS PASSED 100%!")
