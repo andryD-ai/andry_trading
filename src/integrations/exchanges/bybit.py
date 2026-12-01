@@ -307,9 +307,10 @@ class BybitSpotClient(LiveSpotClient):
 
     # ------------------------------------------------------------------ isolated 1x linear perpetual shorts
 
-    async def ensure_isolated_1x_short(self, symbol: str) -> None:
-        """Force account margin mode to ISOLATED_MARGIN and symbol leverage to 1x (never cross)."""
+    async def ensure_isolated_1x_short(self, symbol: str, leverage: int = 1) -> None:
+        """Force account margin mode to ISOLATED_MARGIN and symbol leverage to `leverage` (1..10, never cross)."""
         vs = self.venue_symbol(symbol)
+        lev = str(max(1, min(10, int(leverage))))
         try:
             await self._request("POST", "/v5/account/set-margin-mode", body={"setMarginMode": "ISOLATED_MARGIN"})
         except ExchangeError as exc:
@@ -318,7 +319,7 @@ class BybitSpotClient(LiveSpotClient):
                 raise
         try:
             await self._request("POST", "/v5/position/set-leverage", body={
-                "category": "linear", "symbol": vs, "buyLeverage": "1", "sellLeverage": "1",
+                "category": "linear", "symbol": vs, "buyLeverage": lev, "sellLeverage": lev,
             })
         except ExchangeError as exc:
             if exc.code != "110043":  # leverage not modified

@@ -92,6 +92,51 @@ class DualScenarioResult(BaseModel):
     reasoning: Optional[ThreePillarReasoning] = None
     raw_response: Optional[dict] = None
 
+def _compute_dynamic_tp_levels(
+    entry_mid: float,
+    sl_dist: float,
+    atr: float,
+    is_bearish: bool,
+    quant_features: Dict[str, Any],
+    min_rr: float,
+    decimals: int,
+) -> tuple[float, float, float]:
+    """Compute per-coin TP1/TP2/TP3 dynamically from regime, volume momentum, and candle structure."""
+    regime_up = str(quant_features.get("market_regime", "")).upper()
+    vol_spike = float(quant_features.get("volume_spike_ratio") or 1.0)
+    is_breakout = bool(quant_features.get("is_breakout_bearish" if is_bearish else "is_breakout_bullish"))
+
+    if "TRENDING" in regime_up and (is_breakout or vol_spike >= 1.5):
+        rr_mult = max(min_rr, 2.4)
+    elif "RANGING" in regime_up or "CHOPPY" in regime_up:
+        rr_mult = max(min_rr, 1.8)
+    else:
+        rr_mult = max(min_rr, 2.0)
+
+    min_tp_dist = sl_dist * min_rr
+    tp1_dist = sl_dist * rr_mult
+
+    if not is_breakout:
+        struct_keys = ("rolling_low_20", "ema_50", "ema_200") if is_bearish else ("rolling_high_20", "ema_50", "ema_200")
+        barriers = []
+        for k in struct_keys:
+            val = float(quant_features.get(k) or 0.0)
+            if val <= 0:
+                continue
+            dist = (entry_mid - val) if is_bearish else (val - entry_mid)
+            if min_tp_dist <= dist <= tp1_dist:
+                barriers.append(dist)
+        if barriers:
+            nearest_dist = min(barriers)
+            tp1_dist = max(min_tp_dist, nearest_dist - atr * 0.15)
+
+    tp_sign = -1.0 if is_bearish else 1.0
+    tp1 = round(entry_mid + tp_sign * tp1_dist, decimals)
+    tp2 = round(entry_mid + tp_sign * (tp1_dist * 1.75), decimals)
+    tp3 = round(entry_mid + tp_sign * (tp1_dist * 2.6), decimals)
+    return tp1, tp2, tp3
+
+
 class ScenarioSynthesizer:
     """Orchestrates LLM calls to generate dual-scenario advisory."""
 
@@ -354,6 +399,11 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                 self.key_pool.report_failure(active_key, str(exc))
 
         logger.warning("all_llm_retries_failed_using_heuristic", symbol=symbol)
+        try:
+            from src.modules.telegram.router import telegram_service
+            await telegram_service.notify_system_error("GEMINI_LLM_API", "All Gemini API retries failed; using heuristic fallback", symbol=symbol, cooldown_seconds=600)
+        except Exception:
+            pass
         return self._fallback_heuristic(symbol, quant_features, news_headlines)
 
     def generate_investment_plan(
@@ -565,6 +615,33 @@ Return ONLY valid JSON. No markdown fences, no conversational text."""
                     "Áp lực chốt lời ngắn hạn của các quỹ phái sinh tại vùng kháng cự kỹ thuật lớn",
                 ]
 
+            # Clamp SL for leveraged MARGIN setups so SL avoids noise (< min_pct) and stays inside liquidation (< max_pct)
+            margin_lev = max(1, min(10, int(TradeSettingsService.get_cached_float("MARGIN_LEVERAGE", default=1.0))))
+            is_margin_setup = (strategy == "SWING_SHORT") or (strategy == "SWING_TRADE" and trading_mode == "MARGIN_1X")
+            if margin_lev > 1 and is_margin_setup and entry_mid > 0:
+                sl_min_pct = max(0.2, TradeSettingsService.get_cached_float("MARGIN_SL_MIN_PCT", default=1.5)) / 100.0
+                sl_max_pct_cfg = max(sl_min_pct * 100.0, TradeSettingsService.get_cached_float("MARGIN_SL_MAX_PCT", default=4.5)) / 100.0
+                sl_max_pct = min(sl_max_pct_cfg, 0.70 / margin_lev)
+                raw_sl_dist = abs(stop_loss - entry_mid)
+                clamped_sl_dist = max(entry_mid * sl_min_pct, min(raw_sl_dist, entry_mid * sl_max_pct))
+                if abs(clamped_sl_dist - raw_sl_dist) > 1e-12:
+                    sign = 1.0 if is_bearish else -1.0
+                    stop_loss = round(entry_mid + sign * clamped_sl_dist, n)
+                    inval_price = round(stop_loss + sign * (atr * 0.4), n)
+
+            # Dynamic per-coin TP1/TP2/TP3 based on regime, volume momentum, and candle structure
+            if entry_mid > 0:
+                min_rr_cfg = TradeSettingsService.get_cached_float("ADVISORY_MIN_RR_RATIO", default=1.8)
+                final_sl_dist = max(abs(entry_mid - stop_loss), 1e-12)
+                tp1, tp2, tp3 = _compute_dynamic_tp_levels(
+                    entry_mid=entry_mid,
+                    sl_dist=final_sl_dist,
+                    atr=atr,
+                    is_bearish=is_bearish,
+                    quant_features=quant_features,
+                    min_rr=min_rr_cfg,
+                    decimals=n,
+                )
             actual_rr = round(abs(tp1 - entry_mid) / max(abs(entry_mid - stop_loss), 1e-12), 2)
 
             tech_reason = (

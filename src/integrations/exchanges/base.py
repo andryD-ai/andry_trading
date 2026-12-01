@@ -140,7 +140,7 @@ class LiveSpotClient(ABC):
 
     # ------------------------------------------------------------------ optional isolated 1x linear short methods
 
-    async def ensure_isolated_1x_short(self, symbol: str) -> None:
+    async def ensure_isolated_1x_short(self, symbol: str, leverage: int = 1) -> None:
         raise NotImplementedError
 
     async def get_linear_symbol_rules(self, symbol: str) -> SymbolRules:

@@ -39,6 +39,13 @@ def round_trip_cost_pct(bucket: Optional[str]) -> float:
     return float((taker_fee_rate() + slippage_rate(bucket)) * Decimal("2") * Decimal("100"))
 
 
+def margin_leverage_for_bucket(bucket: Optional[str]) -> int:
+    """Isolated leverage multiplier for MARGIN bucket (1..10); other buckets remain 1x."""
+    if (bucket or "").upper() != "MARGIN":
+        return 1
+    return max(1, min(10, int(TradeSettingsService.get_cached_float("MARGIN_LEVERAGE", 1.0))))
+
+
 def margin_borrow_rate_hourly() -> float:
     """Borrow interest per hour as a fraction of notional (MARGIN_BORROW_RATE_HOURLY_PCT)."""
     return max(0.0, TradeSettingsService.get_cached_float("MARGIN_BORROW_RATE_HOURLY_PCT", 0.0025)) / 100.0
@@ -52,11 +59,19 @@ def position_hours_held(pos: PaperPosition, now: Optional[datetime] = None) -> f
     return max(0.0, (now - opened).total_seconds() / 3600.0)
 
 
+def position_notional_usd(pos: PaperPosition) -> float:
+    """Actual position notional at entry (margin * leverage), falling back to allocated_margin_usd."""
+    entry_notional = float(pos.entry_price or 0.0) * float(pos.quantity or 0.0)
+    if entry_notional > 0.0:
+        return entry_notional
+    return float(pos.allocated_margin_usd or 0.0)
+
+
 def accrued_margin_interest_usd(pos: PaperPosition, now: Optional[datetime] = None) -> float:
     """Borrow interest accrued so far on a MARGIN bucket position (0 for spot buckets)."""
     if (pos.capital_bucket or "").upper() != "MARGIN":
         return 0.0
-    return float(pos.allocated_margin_usd or 0.0) * margin_borrow_rate_hourly() * position_hours_held(pos, now)
+    return position_notional_usd(pos) * margin_borrow_rate_hourly() * position_hours_held(pos, now)
 
 
 def is_risk_free_position(pos: PaperPosition, now: Optional[datetime] = None) -> bool:
@@ -84,15 +99,17 @@ def estimate_plan_ticket_usd(
     stop_loss: float,
     equity_usd: float,
     risk_pct: Optional[float] = None,
+    leverage: int = 1,
 ) -> float:
     """
     Risk-based notional: the amount whose loss at Stop Loss (incl. round-trip costs)
-    equals risk_pct of equity, capped by the per-asset weight and meme ticket limits.
+    equals risk_pct of equity, capped by the per-asset margin weight and meme ticket limits.
     """
     if risk_pct is None:
         risk_pct = TradeSettingsService.get_cached_float("RISK_PER_TRADE_PCT_NORMAL", 0.5)
     entry_f = float(entry_price or 0.0)
     sl_f = float(stop_loss or 0.0)
+    lev = max(1, int(leverage))
     if entry_f <= 0 or sl_f <= 0 or equity_usd <= 0 or risk_pct <= 0:
         return 0.0
     sl_dist = max(abs(entry_f - sl_f) / entry_f, 0.005)
@@ -100,7 +117,7 @@ def estimate_plan_ticket_usd(
     notional = (equity_usd * risk_pct / 100.0) / per_unit_loss
 
     max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
-    notional = min(notional, equity_usd * max_weight_pct / 100.0)
+    notional = min(notional, (equity_usd * max_weight_pct / 100.0) * lev)
     if (bucket or "").upper() == "MEMECOIN":
         meme_usd_cap = TradeSettingsService.get_cached_float("MEME_MAX_ORDER_TICKET_USD", 20.0)
         meme_pct_cap = TradeSettingsService.get_cached_float("MEME_MAX_TICKET_PCT_NAV", 0.30)
@@ -358,14 +375,16 @@ class PaperTradingSimulator:
         if consec_losses >= throttle_count > 0:
             risk_pct *= 0.5
 
-        target_usd = estimate_plan_ticket_usd(bucket, entry_f, sl_price_f, equity_f, risk_pct)
+        lev = margin_leverage_for_bucket(bucket)
+        target_notional = estimate_plan_ticket_usd(bucket, entry_f, sl_price_f, equity_f, risk_pct, leverage=lev)
         if notional_cap is not None:
-            target_usd = min(target_usd, notional_cap)
+            target_notional = min(target_notional, notional_cap * lev)
 
         # Absolute single-trade SL risk ceiling
         sl_dist_pct = max(abs(entry_f - sl_price_f) / entry_f, 0.005) if sl_valid else 0.04
         max_single_risk_pct = TradeSettingsService.get_cached_float("MAX_SINGLE_TRADE_SL_RISK_PCT", 1.5)
-        max_single_margin = (equity_f * (max_single_risk_pct / 100.0)) / sl_dist_pct
+        max_single_notional = (equity_f * (max_single_risk_pct / 100.0)) / sl_dist_pct
+        target_margin = min(target_notional, max_single_notional) / lev
 
         all_open = (await self.session.execute(
             select(PaperPosition).where(PaperPosition.portfolio_id == portfolio.id, PaperPosition.status == "OPEN")
@@ -384,15 +403,16 @@ class PaperTradingSimulator:
         max_weight_pct = TradeSettingsService.get_cached_float("MAX_WEIGHT_PER_ASSET_PCT", 15.0)
         weight_room = equity_f * max_weight_pct / 100.0 - symbol_exposure
 
-        allocated_f = min(target_usd, max_single_margin, weight_room, float(bucket_deployable_cash), float(portfolio_deployable_cash))
+        allocated_f = min(target_margin, weight_room, float(bucket_deployable_cash), float(portfolio_deployable_cash))
         allocated_usd = Decimal(str(round(max(0.0, allocated_f), 2)))
 
         from src.modules.execution.accounts import exchange_for_bucket, min_notional_usd
         min_order = max(10.0, min_notional_usd(exchange_for_bucket(bucket))) if not is_meme else min_notional_usd(exchange_for_bucket(bucket))
-        if allocated_usd < Decimal(str(min_order)):
+        min_margin = max(1.0, min_order / lev) if lev > 1 else min_order
+        if allocated_usd < Decimal(str(round(min_margin, 2))):
             logger.warning(
                 "paper_entry_skipped_insufficient_deployable_cash",
-                symbol=plan.symbol, bucket=bucket, target=target_usd, weight_room=round(weight_room, 2),
+                symbol=plan.symbol, bucket=bucket, target=target_margin, leverage=lev, weight_room=round(weight_room, 2),
                 bucket_deployable=float(bucket_deployable_cash), portfolio_deployable=float(portfolio_deployable_cash),
                 reserved_on_book=float(reserved_total),
             )
@@ -407,7 +427,7 @@ class PaperTradingSimulator:
             op_entry = float(op.entry_price or 0.0)
             op_sl = float(op.stop_loss_price or 0.0)
             op_sl_dist = abs(op_entry - op_sl) / op_entry if (op_entry > 0 and op_sl > 0) else 0.04
-            open_sl_risk_usd += float(op.allocated_margin_usd or 0.0) * op_sl_dist
+            open_sl_risk_usd += position_notional_usd(op) * op_sl_dist
         for pid, orders in on_book_by_plan.items():
             bp = on_book_plans.get(pid)
             if bp is None:
@@ -416,12 +436,13 @@ class PaperTradingSimulator:
                 o_price = float(o.price)
                 o_sl = float(bp.stop_loss or 0.0)
                 o_dist = abs(o_price - o_sl) / o_price if (o_price > 0 and o_sl > 0) else 0.04
-                open_sl_risk_usd += float(o.notional_usd) * o_dist
+                o_lev = margin_leverage_for_bucket(o.capital_bucket)
+                open_sl_risk_usd += float(o.notional_usd) * o_lev * o_dist
             if pid not in open_plan_ids:
                 committed_dirs.append("LONG" if bp.direction.upper() == "BULLISH" else "SHORT")
                 committed_buckets.append((orders[0].capital_bucket or "").upper())
 
-        new_trade_sl_risk_usd = float(allocated_usd) * sl_dist_pct
+        new_trade_sl_risk_usd = float(allocated_usd) * lev * sl_dist_pct
         max_port_sl_risk_pct = gate.max_portfolio_sl_risk_pct or TradeSettingsService.get_cached_float("MAX_PORTFOLIO_SL_RISK_PCT", 3.0)
         max_port_sl_risk_usd = equity_f * (max_port_sl_risk_pct / 100.0)
         if (open_sl_risk_usd + new_trade_sl_risk_usd) > max_port_sl_risk_usd:
@@ -489,11 +510,13 @@ class PaperTradingSimulator:
         px = Decimal(str(round(float(fill_price), 8)))
         slip = slippage_rate(bucket) if liquidity.upper() == "TAKER" else Decimal("0")
         exec_price = px * (Decimal("1.0") + slip) if is_bullish else px * (Decimal("1.0") - slip)
-        notional = Decimal(str(notional_usd))
+        margin = Decimal(str(notional_usd))
+        lev = Decimal(str(margin_leverage_for_bucket(bucket)))
+        notional = margin * lev
         quantity = notional / exec_price
         fee_usd = notional * fee_rate_for_bucket(bucket, liquidity)
 
-        portfolio.cash_balance_usd -= (notional + fee_usd)
+        portfolio.cash_balance_usd -= (margin + fee_usd)
         side = "BUY" if is_bullish else "SELL"
         order_code = f"ORD-{plan.symbol.replace('/', '').replace('$', '')[:4]}-{int(datetime.now(timezone.utc).timestamp())}-{uuid.uuid4().hex[:4].upper()}"
         self.session.add(PaperOrder(
@@ -518,7 +541,7 @@ class PaperTradingSimulator:
             total_qty = position.quantity + quantity
             position.entry_price = ((position.entry_price * position.quantity) + (exec_price * quantity)) / total_qty
             position.quantity = total_qty
-            position.allocated_margin_usd = position.allocated_margin_usd + notional
+            position.allocated_margin_usd = position.allocated_margin_usd + margin
             position.fees_paid_usd = (position.fees_paid_usd or Decimal("0")) + fee_usd
             position.current_price = px
         else:
@@ -533,7 +556,7 @@ class PaperTradingSimulator:
                 current_price=px,
                 stop_loss_price=plan.stop_loss,
                 take_profit_price=plan.take_profit_1,
-                allocated_margin_usd=notional,
+                allocated_margin_usd=margin,
                 capital_bucket=bucket,
                 realized_pnl_usd=Decimal("0.0000"),
                 unrealized_pnl_usd=Decimal("0.0000"),
@@ -560,6 +583,7 @@ class PaperTradingSimulator:
             PaperPosition.status == "OPEN",
         )
         positions = (await self.session.execute(stmt)).scalars().all()
+        to_liquidate: List[PaperPosition] = []
         for pos in positions:
             pos.current_price = curr_dec
             if pos.direction == "LONG":
@@ -571,6 +595,13 @@ class PaperTradingSimulator:
 
             pos.unrealized_pnl_usd = gross_unpnl - Decimal(str(round(accrued_margin_interest_usd(pos), 8)))
             pos.unrealized_pnl_pct = pct
+            if pos.allocated_margin_usd > Decimal("0") and pos.unrealized_pnl_usd <= -(pos.allocated_margin_usd * Decimal("0.95")):
+                to_liquidate.append(pos)
+
+        for liq_pos in to_liquidate:
+            logger.warning("paper_position_isolated_liquidation", symbol=liq_pos.symbol, margin=float(liq_pos.allocated_margin_usd),
+                           unpnl=float(liq_pos.unrealized_pnl_usd), price=current_price)
+            await self.close_open_position(liq_pos, current_price, reason="LIQUIDATED_ISOLATED", portfolio=portfolio)
 
         # Recompute total equity and portfolio unrealized PnL
         stmt_all_open = select(PaperPosition).where(
@@ -687,8 +718,11 @@ class PaperTradingSimulator:
                 if entry_fees_total:
                     total_trade_fees = Decimal(str(entry_fees_total)) + Decimal(str(prior_partial_exit_fees)) + exit_fee
 
-        # Return capital + gross pnl - exit fee (incl. borrow interest) to cash balance
+        # Return capital + gross pnl - exit fee (incl. borrow interest) to cash balance;
+        # isolated margin caps realized loss at the position's collateral + entry fees.
         returned_cash = pos.allocated_margin_usd + gross_pnl - exit_fee
+        if returned_cash < Decimal("0.0"):
+            net_pnl = max(net_pnl, -(pos.allocated_margin_usd + remaining_entry_fees))
         portfolio.cash_balance_usd += max(Decimal("0.0"), returned_cash)
         portfolio.realized_pnl_usd += net_pnl
 
@@ -697,7 +731,7 @@ class PaperTradingSimulator:
             status = "CLOSED_TP"
         else:
             portfolio.loss_trades += 1
-            status = "CLOSED_SL" if any(k in reason.upper() for k in ("SL", "STOP", "LOSS")) else "CLOSED_MANUAL"
+            status = "CLOSED_SL" if any(k in reason.upper() for k in ("SL", "STOP", "LOSS", "LIQUIDAT")) else "CLOSED_MANUAL"
 
         pos.status = status
         pos.closed_at = datetime.now(timezone.utc)
@@ -954,8 +988,19 @@ class PaperTradingSimulator:
         reserve_ratio = max(0.0, min(0.80, reserve_pct / 100.0))
         est_equity = float(portfolio.total_equity_usd or portfolio.initial_balance_usd or 0.0)
 
+        from src.database.models import ExchangeOrder
+        trading_mode = TradeSettingsService.get_cached_str("TRADING_MODE", "HYBRID_BOTH").upper()
+        est_equity = float(portfolio.total_equity_usd or portfolio.initial_balance_usd or 0.0)
+
         waiting_plans_all = (await self.session.execute(
             select(TrackedTradingPlan).where(TrackedTradingPlan.status == "WAITING_ENTRY")
+        )).scalars().all()
+        resting_orders_all = (await self.session.execute(
+            select(ExchangeOrder).where(
+                ExchangeOrder.portfolio_name == portfolio.name,
+                ExchangeOrder.purpose == "ENTRY",
+                ExchangeOrder.status.in_(["NEW", "PARTIALLY_FILLED"]),
+            )
         )).scalars().all()
 
         buckets_summary: Dict[str, Dict[str, Any]] = {}
@@ -966,8 +1011,20 @@ class PaperTradingSimulator:
                 wp for wp in waiting_plans_all
                 if resolve_capital_bucket(wp.symbol, wp.asset_class, wp.execution_strategy, wp.direction, trading_mode) == b_name
             ]
+            b_resting = [
+                eo for eo in resting_orders_all
+                if (eo.capital_bucket or "STABLECOIN").upper() == b_name
+            ]
 
             used_margin = sum(float(p.allocated_margin_usd) for p in b_open)
+            resting_margin = sum(
+                float(eo.notional_usd or 0.0) * (
+                    max(0.0, (float(eo.quantity or 0.0) - float(eo.filled_qty or 0.0)) / float(eo.quantity))
+                    if float(eo.quantity or 0.0) > 0 else 1.0
+                )
+                for eo in b_resting
+            )
+            resting_plan_ids = {eo.plan_id for eo in b_resting if eo.plan_id is not None}
             pending_margin = round(sum(
                 estimate_plan_ticket_usd(
                     b_name,
@@ -976,14 +1033,15 @@ class PaperTradingSimulator:
                     est_equity,
                 )
                 for wp in b_waiting
+                if wp.id not in resting_plan_ids
             ), 2)
-            committed_margin = round(used_margin + pending_margin, 2)
+            invested_and_placed = round(used_margin + resting_margin + pending_margin, 2)
 
             unrealized = sum(float(p.unrealized_pnl_usd) for p in b_open)
             realized = sum(float(p.realized_pnl_usd or 0.0) for p in b_closed)
             net_profit = round(realized + unrealized, 4)
-            # Pending plans no longer reserve cash (checked at fill time); pending_margin is informational only
-            avail_cash = round(max(0.0, b_cap + realized - used_margin), 4)
+            # Active positions + resting orders + WAITING_ENTRY plans all count against invested/available capital
+            avail_cash = round(max(0.0, b_cap + realized - invested_and_placed), 4)
             curr_equity = round(b_cap + net_profit, 4)
             b_roi = round((net_profit / b_cap * 100.0), 2) if b_cap > 0 else 0.0
             b_wins = sum(1 for p in b_closed if float(p.realized_pnl_usd or 0.0) >= 0.0)
@@ -993,8 +1051,9 @@ class PaperTradingSimulator:
 
             buckets_summary[b_name] = {
                 "allocated_capital_usd": round(b_cap, 2),
-                "used_margin_usd": round(committed_margin, 2),
+                "used_margin_usd": invested_and_placed,
                 "active_margin_usd": round(used_margin, 2),
+                "resting_margin_usd": round(resting_margin, 2),
                 "pending_margin_usd": pending_margin,
                 "waiting_orders_count": len(b_waiting),
                 "available_cash_usd": round(avail_cash, 2),

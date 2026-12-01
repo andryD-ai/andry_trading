@@ -1953,52 +1953,66 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setChartFitMode(currentChartFitMode);
       updateAuthUI();
 
-      // FAST INITIAL LOAD: Priority 1 - Current Terminal view & Watchlist sync (< 300ms)
+      // PROGRESSIVE INITIAL LOAD: stagger requests so UI renders immediately without spiking server
       loadMarketData();
       loadPlans();
-      loadRiskStatus();
-      loadWatchlistData();
 
-      // Priority 2 - Secondary terminal cards after short delay (100ms)
+      setTimeout(() => {
+        loadRiskStatus();
+        loadWatchlistData();
+      }, 250);
+
       setTimeout(() => {
         loadOrderbook();
         loadRecentTrades();
+      }, 600);
+
+      setTimeout(() => {
         loadSentiment();
+        loadAccuracyBucketPreferences();
+      }, 1000);
+
+      setTimeout(() => {
         loadDOM();
         loadHeatmap();
         pollLiveAlerts();
-        loadAccuracyBucketPreferences();
-      }, 100);
+      }, 1400);
 
-      // Smart background auto-refreshes: ONLY refresh active tab to save CPU & bandwidth
+      // Staggered round-robin auto-refreshes: 1 API call per tick so server is never slammed
+      let fastTick = 0;
       setInterval(() => {
+        if (document.hidden) return;
+        const step = fastTick % 4;
+        fastTick += 1;
         if (currentMainTab === 'TERMINAL') {
-          loadMarketData();
-          loadOrderbook();
-          loadRecentTrades();
-          loadWatchlistData();
+          if (step === 0) loadMarketData();
+          else if (step === 1) loadOrderbook();
+          else if (step === 2) loadRecentTrades();
+          else loadWatchlistData();
         } else if (currentMainTab === 'WATCHLIST') {
-          loadWatchlistData();
+          if (step === 0) loadWatchlistData();
         } else if (currentMainTab === 'ACCURACY') {
-          loadAccuracyReport();
-          loadTrackedPlans();
+          if (step === 0) loadAccuracyReport();
+          else if (step === 2) loadTrackedPlans();
         } else if (currentMainTab === 'MACRO') {
-          loadMacroNews();
+          if (step === 0) loadMacroNews();
         } else if (currentMainTab === 'MEME') {
-          loadMemeSignals();
+          if (step === 0) loadMemeSignals();
         }
-      }, 4000);
+      }, 2500);
 
-      // Infrequent global checks (DOM, Heatmap, Sentiment, Alerts, Risk)
+      // Infrequent global checks rotated 1 at a time every 4s (DOM, Heatmap, Sentiment, Alerts, Risk)
+      let slowTick = 0;
       setInterval(() => {
-        if (currentMainTab === 'TERMINAL') {
-          loadDOM();
-          loadHeatmap();
-          loadSentiment();
-        }
-        pollLiveAlerts();
-        loadRiskStatus();
-      }, 15000);
+        if (document.hidden) return;
+        const step = slowTick % 5;
+        slowTick += 1;
+        if (step === 0) loadRiskStatus();
+        else if (step === 1) pollLiveAlerts();
+        else if (step === 2 && currentMainTab === 'TERMINAL') loadDOM();
+        else if (step === 3 && currentMainTab === 'TERMINAL') loadHeatmap();
+        else if (step === 4 && currentMainTab === 'TERMINAL') loadSentiment();
+      }, 4000);
     });
 
     // CHART SIZING FIT MODE & QUICK ACTIONS

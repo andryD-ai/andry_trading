@@ -289,9 +289,12 @@ class PlanTrackingService:
         port_eq = (await self.session.execute(stmt_port_eq)).scalars().first()
         equity_est = float(port_eq.total_equity_usd) if (port_eq and port_eq.total_equity_usd) else TradeSettingsService.get_cached_float("TRADING_CAPITAL_USD", 10000.0)
 
+        from src.modules.execution.paper_simulator import margin_leverage_for_bucket
+        lev_bucket = margin_leverage_for_bucket(bucket)
+
         def _plan_ticket(e_low: float, e_high: float, init_p: float, sl: float) -> float:
             mid = ((e_low + e_high) / 2.0) if (e_low > 0 and e_high > 0) else init_p
-            return estimate_plan_ticket_usd(bucket, mid, sl, equity_est)
+            return estimate_plan_ticket_usd(bucket, mid, sl, equity_est, leverage=lev_bucket) / lev_bucket
 
         new_est_usd = _plan_ticket(entry_low, entry_high, initial_price, stop_loss)
         est_ticket = new_est_usd
@@ -356,19 +359,66 @@ class PlanTrackingService:
             if resolve_capital_bucket(wp.symbol, wp.asset_class, wp.execution_strategy, wp.direction, trading_mode) == bucket
         ]
 
-        # Pending queue: plans no longer reserve capital or position slots. Capital, risk slots and the
-        # risk gate are checked when the execution backend places the resting entry orders (size_new_entry).
-        max_pending = int(TradeSettingsService.get_cached_float("MAX_PENDING_PLANS", 8))
-        queue_full = len(all_waiting_plans) >= max_pending
-        if new_est_usd < 10.0:
+        # WAITING_ENTRY plans reserve bucket capital so total active + waiting stays under the bucket cap.
+        pending_bucket_total = sum(
+            _plan_ticket(
+                float(wp.entry_low or 0),
+                float(wp.entry_high or 0),
+                float(wp.initial_price or 0),
+                float(wp.stop_loss or 0),
+            )
+            for wp in waiting_plans
+        )
+        min_margin_floor = max(1.0, 10.0 / lev_bucket) if lev_bucket > 1 else 10.0
+        if new_est_usd < min_margin_floor:
             logger.info("plan_rejected_ticket_below_exchange_minimum", symbol=symbol, est_usd=round(new_est_usd, 2), free_cash=round(available_cash, 2))
             return False, None
-        if not queue_full:
+
+        # Treat WAITING_ENTRY plans identically to OPEN positions for slot & same-direction caps
+        # (since in live mode every WAITING_ENTRY places a real resting order on the exchange).
+        from src.modules.execution.paper_simulator import is_risk_free_position
+        risk_free_plan_ids = set()
+        if portfolio:
+            all_open_pos = (await self.session.execute(
+                select(PaperPosition).where(PaperPosition.portfolio_id == portfolio.id, PaperPosition.status == "OPEN")
+            )).scalars().all()
+            for op in all_open_pos:
+                if op.plan_id is not None and is_risk_free_position(op):
+                    risk_free_plan_ids.add(op.plan_id)
+
+        committed_dirs = [ap.direction for ap in all_active_plans if ap.id not in risk_free_plan_ids] + [
+            wp.direction for wp in all_waiting_plans
+        ]
+        max_open_slots = int(regime_info.get("max_open_positions") or TradeSettingsService.get_cached_float("MAX_OPEN_POSITIONS_NORMAL", 3))
+        max_same_dir = int(TradeSettingsService.get_cached_float("MAX_SAME_DIRECTION_POSITIONS", 2))
+        slots_full = len(committed_dirs) >= max_open_slots
+        dir_full = max_same_dir > 0 and sum(1 for d in committed_dirs if d == direction) >= max_same_dir
+
+        max_pending = int(TradeSettingsService.get_cached_float("MAX_PENDING_PLANS", 8))
+        queue_full = len(all_waiting_plans) >= max_pending
+        bucket_cash_ok = available_cash >= (pending_bucket_total + new_est_usd)
+
+        if not slots_full and not dir_full and not queue_full and bucket_cash_ok:
             return True, None
 
-        # Queue full: the new setup may replace the weakest pending plan if it is clearly safer
-        waiting_plans = list(all_waiting_plans)
+        # At least one cap reached: may replace the weakest WAITING_ENTRY plan if clearly safer (+5 pts)
+        if not bucket_cash_ok:
+            # Must free capital in the same bucket
+            candidate_waiting = list(waiting_plans)
+        else:
+            candidate_waiting = list(all_waiting_plans)
+        if dir_full:
+            candidate_waiting = [wp for wp in candidate_waiting if wp.direction == direction]
+        waiting_plans = candidate_waiting
         if not waiting_plans:
+            logger.info(
+                "plan_rejected_bucket_capital_full",
+                symbol=symbol,
+                bucket=bucket,
+                available_cash=round(available_cash, 2),
+                pending_bucket_total=round(pending_bucket_total, 2),
+                needed=round(new_est_usd, 2),
+            )
             return False, None
 
         new_score = self.compute_setup_safety_score(
@@ -955,6 +1005,11 @@ class PlanTrackingService:
                             if _is_high_vol:
                                 # High volatility: protect open profit earlier
                                 be_threshold = min(be_threshold, _vol_be_progress)
+                            if p_bucket == "MARGIN" and int(_TSS.get_cached_float("MARGIN_LEVERAGE", 1.0)) > 1:
+                                be_r = _TSS.get_cached_float("MARGIN_BREAKEVEN_R_TRIGGER", 1.0)
+                                if be_r > 0 and p.take_profit_1 > entry_p and entry_p > p.stop_loss:
+                                    r_prog = Decimal(str(round(be_r, 4))) * (entry_p - p.stop_loss) / (p.take_profit_1 - entry_p)
+                                    be_threshold = min(be_threshold, max(Decimal("0.10"), r_prog))
                             progress = (curr_dec - entry_p) / (p.take_profit_1 - entry_p)
                             fee_be = (entry_p * (Decimal("1") + be_cost / Decimal("100"))).quantize(Decimal("0.00000001"))
                             if progress >= be_threshold and curr_dec > fee_be and p.stop_loss < fee_be:
@@ -1043,6 +1098,11 @@ class PlanTrackingService:
                             be_threshold = self._resolve_breakeven_threshold(p.direction, p_trend, rsi_14, p.asset_class)
                             if _is_high_vol:
                                 be_threshold = min(be_threshold, _vol_be_progress)
+                            if p_bucket == "MARGIN" and int(_TSS.get_cached_float("MARGIN_LEVERAGE", 1.0)) > 1:
+                                be_r = _TSS.get_cached_float("MARGIN_BREAKEVEN_R_TRIGGER", 1.0)
+                                if be_r > 0 and entry_p > p.take_profit_1 and p.stop_loss > entry_p:
+                                    r_prog = Decimal(str(round(be_r, 4))) * (p.stop_loss - entry_p) / (entry_p - p.take_profit_1)
+                                    be_threshold = min(be_threshold, max(Decimal("0.10"), r_prog))
                             progress = (entry_p - curr_dec) / (entry_p - p.take_profit_1)
                             fee_be = (entry_p * (Decimal("1") - be_cost / Decimal("100"))).quantize(Decimal("0.00000001"))
                             if progress >= be_threshold and curr_dec < fee_be and p.stop_loss > fee_be:
@@ -1229,6 +1289,23 @@ class PlanTrackingService:
             "MARGIN": TradeSettingsService.get_cached_float("CAPITAL_MARGIN_USD", 300.0),
         }
 
+        from src.database.models import ExchangeOrder
+        from src.modules.execution.paper_simulator import estimate_plan_ticket_usd, margin_leverage_for_bucket
+        resting_margin_by_plan: Dict[int, float] = {}
+        resting_qty_by_plan: Dict[int, float] = {}
+        plan_ids = [p.id for p in plans if p.id is not None]
+        if plan_ids:
+            resting_rows = (await self.session.execute(
+                select(ExchangeOrder).where(
+                    ExchangeOrder.plan_id.in_(plan_ids),
+                    ExchangeOrder.purpose == "ENTRY",
+                    ExchangeOrder.status.in_(("NEW", "PARTIALLY_FILLED")),
+                )
+            )).scalars().all()
+            for ro in resting_rows:
+                resting_margin_by_plan[ro.plan_id] = resting_margin_by_plan.get(ro.plan_id, 0.0) + float(ro.notional_usd or 0.0)
+                resting_qty_by_plan[ro.plan_id] = resting_qty_by_plan.get(ro.plan_id, 0.0) + float(ro.quantity or 0.0)
+
         output = []
         for p in plans:
             bucket = resolve_capital_bucket(
@@ -1243,16 +1320,24 @@ class PlanTrackingService:
                 order_volume_usd = round(float(pos.allocated_margin_usd), 2)
                 order_quantity = float(pos.quantity)
                 is_actual_pos = True
+            elif p.id in resting_margin_by_plan:
+                order_volume_usd = round(resting_margin_by_plan[p.id], 2)
+                order_quantity = round(resting_qty_by_plan.get(p.id, 0.0), 6)
+                is_actual_pos = False
             else:
                 b_cap = bucket_caps.get(bucket, 1000.0)
+                ref_price = float(p.entry_executed_price or ((p.entry_low + p.entry_high) / Decimal("2")) or p.initial_price)
+                lev = margin_leverage_for_bucket(bucket)
+                sl_val = float(p.stop_loss or 0.0)
                 if bucket == "MEMECOIN":
                     est_usd = min(meme_ticket, b_cap * 0.5) if b_cap > 0 else meme_ticket
+                elif ref_price > 0 and sl_val > 0:
+                    est_usd = estimate_plan_ticket_usd(bucket, ref_price, sl_val, b_cap, leverage=lev) / lev
                 else:
                     eff_pct = min(float(p.allocation_pct or 5.0), max_weight_pct)
                     est_usd = b_cap * (eff_pct / 100.0)
-                ref_price = float(p.entry_executed_price or ((p.entry_low + p.entry_high) / Decimal("2")) or p.initial_price)
                 order_volume_usd = round(est_usd, 2)
-                order_quantity = round(est_usd / ref_price, 6) if ref_price > 0 else 0.0
+                order_quantity = round((est_usd * lev) / ref_price, 6) if ref_price > 0 else 0.0
                 is_actual_pos = False
 
             # Resolve actual entry & exit/TP legs (coin price, coin quantity, coin value USD)

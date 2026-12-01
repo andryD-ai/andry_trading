@@ -53,7 +53,7 @@ class AutonomousTradingWorker:
 
         # Default fallback intervals (in seconds)
         self.default_scan_interval = 30  # Scan open plans every 30 seconds
-        self.default_predict_interval = 3600  # Generate fresh plans every 1 hour (3600s)
+        self.default_predict_interval = 300  # Generate fresh plans every 5 minutes (300s)
         self.default_radar_interval = 60  # Scan for new market opportunities every 60 seconds
 
     async def _get_worker_setting(self, key: str, default_val: Any) -> Any:
@@ -327,8 +327,8 @@ class AutonomousTradingWorker:
                 if str(enabled).lower() in ["true", "1", "yes"] and str(auto_predict).lower() in ["true", "1", "yes"]:
                     await self._generate_periodic_plans()
 
-                # Dynamic prediction interval (default 3600s = 1 hour)
-                interval_min = float(await self._get_worker_setting("worker.prediction_interval_minutes", 60.0))
+                # Dynamic prediction interval (default 5 minutes)
+                interval_min = float(await self._get_worker_setting("worker.prediction_interval_minutes", 5.0))
                 interval_sec = max(int(interval_min * 60), 60)
                 await asyncio.sleep(interval_sec)
             except asyncio.CancelledError:
@@ -769,6 +769,11 @@ class AutonomousTradingWorker:
                         total_symbols=len(symbols),
                         success_count=success_count,
                     )
+                    await telegram_service.notify_system_error(
+                        "MARKET_API_CONGESTION",
+                        f"Nghẽn API giá thị trường ({len(failed_evals)}/{len(symbols)} coin lỗi): giữ nguyên các vị thế đang mở.",
+                        cooldown_seconds=300,
+                    )
                     # Cap streaks below 3 so congestion doesn't accumulate into a mass false-exit
                     for sym, _ in failed_evals:
                         self._price_fail_streaks[sym] = min(self._price_fail_streaks.get(sym, 1), 2)
@@ -1076,6 +1081,7 @@ class AutonomousTradingWorker:
 
                 except Exception as exc:
                     logger.warning("worker_coin_predict_failed", symbol=sym, error=str(exc))
+                    await telegram_service.notify_system_error("WORKER_PREDICT", str(exc), symbol=sym, cooldown_seconds=600)
 
     async def _fetch_live_price_with_retry(
         self,

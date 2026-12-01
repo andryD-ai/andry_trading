@@ -18,6 +18,7 @@ class TelegramBotService:
         self._polling_task: Optional[asyncio.Task] = None
         self._is_running = False
         self._recent_broadcast_hashes: Dict[str, float] = {}
+        self._error_alert_last_sent: Dict[str, float] = {}
 
     async def initialize_commands_menu(self) -> bool:
         """Register the official bot commands menu with Telegram UI."""
@@ -128,4 +129,36 @@ class TelegramBotService:
             return bool(res)
         except Exception as exc:
             logger.warning("telegram_broadcast_failed", error=str(exc))
+            return False
+
+    async def notify_system_error(
+        self,
+        source: str,
+        error: str,
+        symbol: Optional[str] = None,
+        cooldown_seconds: int = 300,
+    ) -> bool:
+        """Send rate-limited system / API error alerts to Telegram Admin (never raises)."""
+        import html
+        import time
+
+        key = f"{source}:{symbol or ''}"
+        now_ts = time.time()
+        last = self._error_alert_last_sent.get(key)
+        if last is not None and (now_ts - last) < cooldown_seconds:
+            return False
+        self._error_alert_last_sent[key] = now_ts
+
+        safe_src = html.escape(str(source or "SYSTEM"))
+        safe_err = html.escape(str(error or "Unknown error")[:400])
+        sym_line = f"\n• Coin: <b>{html.escape(symbol)}</b>" if symbol else ""
+        msg = (
+            f"🚨 <b>[CẢNH BÁO LỖI HỆ THỐNG / API]</b>\n"
+            f"• Nguồn: <code>{safe_src}</code>"
+            f"{sym_line}\n"
+            f"• Chi tiết: <code>{safe_err}</code>"
+        )
+        try:
+            return await self.broadcast_alert(msg)
+        except Exception:
             return False

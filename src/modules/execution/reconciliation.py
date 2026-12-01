@@ -47,6 +47,11 @@ async def reconcile_account(session: AsyncSession, account: ExchangeAccount,
                 st = await client.get_order(o.symbol, order_id=o.exchange_order_id, client_order_id=o.client_order_id)
         except ExchangeError as exc:
             logger.warning("reconcile_order_query_failed", client_order_id=o.client_order_id, error=str(exc))
+            try:
+                from src.modules.telegram.router import telegram_service
+                await telegram_service.notify_system_error("RECONCILE_ORDER_API", str(exc), symbol=o.symbol)
+            except Exception:
+                pass
             continue
         if st.status == "UNKNOWN":
             o.status, o.cancel_reason = "CANCELED", "RECONCILE_NOT_ON_EXCHANGE"
@@ -77,6 +82,11 @@ async def reconcile_account(session: AsyncSession, account: ExchangeAccount,
                 lp = await client.get_linear_position(p.symbol)
             except ExchangeError as exc:
                 logger.warning("reconcile_linear_position_failed", symbol=p.symbol, error=str(exc))
+                try:
+                    from src.modules.telegram.router import telegram_service
+                    await telegram_service.notify_system_error("RECONCILE_LINEAR_API", str(exc), symbol=p.symbol)
+                except Exception:
+                    pass
                 continue
             ledger_qty = Decimal(str(p.quantity))
             if ledger_qty <= 0:

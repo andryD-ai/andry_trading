@@ -107,6 +107,17 @@ async def liquidate_live_account(client: LiveSpotClient, protected_assets) -> Di
     return {"sold": sold, "skipped": skipped, "failed": failed}
 
 
+def _notify_live_error_bg(source: str, error: str, symbol: Optional[str] = None) -> None:
+    """Schedule a rate-limited Telegram error alert without blocking or failing live execution."""
+    import asyncio
+    try:
+        from src.modules.telegram.router import telegram_service
+        loop = asyncio.get_running_loop()
+        loop.create_task(telegram_service.notify_system_error(source, error, symbol=symbol, cooldown_seconds=300))
+    except Exception:
+        pass
+
+
 class LiveExecutionBackend:
     mode = "LIVE"
 
@@ -196,25 +207,30 @@ class LiveExecutionBackend:
             logger.info("live_entry_not_placed", plan_code=plan.plan_code, reason=reason)
             return []
         # Never exceed what is really free on the exchange account
+        from src.modules.execution.paper_simulator import margin_leverage_for_bucket
+        lev = margin_leverage_for_bucket(sizing.bucket)
         try:
             if is_short:
-                await self.client.ensure_isolated_1x_short(plan.symbol)
+                await self.client.ensure_isolated_1x_short(plan.symbol, leverage=lev)
                 rules = await self.client.get_linear_symbol_rules(plan.symbol)
             else:
                 rules = await self.client.get_symbol_rules(plan.symbol)
             free_usdt = await self.client.get_free_balance("USDT")
         except ExchangeError as exc:
             logger.warning("live_entry_precheck_failed", plan_code=plan.plan_code, error=str(exc))
+            _notify_live_error_bg(f"{self.exchange}_PRECHECK", str(exc), symbol=plan.symbol)
             return []
         total = min(sizing.allocated_usd, free_usdt)
-        if len(prices) == 2 and total / 2 < rules.min_notional * Decimal("1.05"):
+        effective_lev = Decimal(str(lev)) if is_short else Decimal("1")
+        if len(prices) == 2 and (total / 2) * effective_lev < rules.min_notional * Decimal("1.05"):
             prices = [prices[0]]
         parts = [total] if len(prices) == 1 else [(total / 2).quantize(Decimal("0.01")), total - (total / 2).quantize(Decimal("0.01"))]
 
         orders: List[ExchangeOrder] = []
-        for idx, (px_f, notional) in enumerate(zip(prices, parts), start=1):
+        for idx, (px_f, margin_part) in enumerate(zip(prices, parts), start=1):
             price = rules.round_price(px_f, "SELL" if is_short else "BUY")
-            qty = rules.round_qty(float(notional / price))
+            order_notional = margin_part * effective_lev
+            qty = rules.round_qty(float(order_notional / price))
             if not rules.valid(qty, price):
                 logger.info("live_tranche_below_exchange_minimum", plan_code=plan.plan_code, qty=str(qty), price=str(price))
                 continue
@@ -226,9 +242,9 @@ class LiveExecutionBackend:
                 execution_mode="LIVE", account_group=self.account_group, exchange=self.exchange,
                 portfolio_name=self.portfolio_name, plan_id=plan.id, capital_bucket=sizing.bucket, purpose="ENTRY",
                 tranche=idx, symbol=plan.symbol, side="SELL" if is_short else "BUY",
-                order_type="LIMIT_MAKER_LINEAR_1X_ISO" if is_short else "LIMIT_MAKER",
+                order_type=f"LIMIT_MAKER_LINEAR_{lev}X_ISO" if is_short else "LIMIT_MAKER",
                 price=price, quantity=qty,
-                notional_usd=(qty * price).quantize(Decimal("0.0001")), status="NEW", client_order_id=cid,
+                notional_usd=margin_part.quantize(Decimal("0.0001")), status="NEW", client_order_id=cid,
             )
             try:
                 if is_short:
@@ -243,6 +259,7 @@ class LiveExecutionBackend:
                 row.status, row.cancel_reason = "REJECTED", str(exc)[:128]
                 self.session.add(row)
                 logger.warning("live_entry_rejected", plan_code=plan.plan_code, error=str(exc), code=exc.code)
+                _notify_live_error_bg(f"{self.exchange}_ORDER_REJECTED", str(exc), symbol=plan.symbol)
                 continue
             row.exchange_order_id = state.order_id
             self.session.add(row)
@@ -413,6 +430,7 @@ class LiveExecutionBackend:
                                             rules.round_price(float(Decimal(str(new_stop)) * (Decimal("1") - STOP_LIMIT_BUFFER)), "BUY"))
         except ExchangeError as exc:
             logger.error("live_stop_move_failed_flattening", plan_code=plan.plan_code, error=str(exc))
+            _notify_live_error_bg(f"{self.exchange}_STOP_AMEND_FAILED", str(exc), symbol=plan.symbol)
             await self._flatten(plan.symbol, qty, f"FLAT{plan.id}", is_short=is_short)
             await self.sim.close_position_by_plan(plan.id, float(new_stop), reason="LIVE_STOP_REPLACE_FAILED")
             return False
