@@ -3917,9 +3917,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const fromEl = document.getElementById('planDateFrom');
       const toEl = document.getElementById('planDateTo');
       const now = new Date();
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      if (fromEl && !fromEl.value) fromEl.value = todayStr;
-      if (toEl && !toEl.value) toEl.value = todayStr;
+      const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const start = new Date(now);
+      start.setDate(start.getDate() - 6);
+      if (fromEl && !fromEl.value) fromEl.value = fmt(start);
+      if (toEl && !toEl.value) toEl.value = fmt(now);
     }
 
     async function loadTrackedPlans() {
@@ -4011,7 +4013,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           } else if (p.status === 'HIT_TP1_TRAILING') {
             statusBadge = '<span class="badge-pill bg-emerald-950 text-emerald-400 border border-emerald-800">TP1 TRAILING</span>';
           } else if (p.status === 'EARLY_EXIT_REVERSAL') {
-            statusBadge = '<span class="badge-pill bg-cyan-950 text-cyan-300 border border-cyan-700">EARLY EXIT</span>';
+            statusBadge = Number(p.pnl_usd || 0) > 0 || isWin
+              ? '<span class="badge-pill bg-emerald-950 text-emerald-300 border border-emerald-700">EARLY EXIT (WIN)</span>'
+              : '<span class="badge-pill bg-rose-950 text-rose-300 border border-rose-700">EARLY EXIT (LOSS)</span>';
           } else if (p.status === 'CANCELLED_TREND_REVERSAL') {
             statusBadge = '<span class="badge-pill bg-amber-950 text-amber-300 border border-amber-800">CANCELLED (REV)</span>';
           } else if (p.status === 'REPLACED_BY_BETTER_SETUP') {

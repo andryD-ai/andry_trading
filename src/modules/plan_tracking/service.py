@@ -984,7 +984,7 @@ class PlanTrackingService:
                             p.status = "EARLY_EXIT_REVERSAL"
                             # Require net profit after round-trip fee + slippage to count as ACCURATE_WIN
                             net_after_fees = pnl_pct - rt_cost
-                            p.prediction_result = "ACCURATE_WIN" if net_after_fees > Decimal("0") else ("INACCURATE_LOSS" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED")
+                            p.prediction_result = "ACCURATE_WIN" if net_after_fees > Decimal("0") else "INACCURATE_LOSS"
                             closed_reason = "EARLY_EXIT_REVERSAL"
                         p.closed_at = now
                         p.realized_pnl_pct = pnl_pct
@@ -1079,7 +1079,7 @@ class PlanTrackingService:
                         else:
                             p.status = "EARLY_EXIT_REVERSAL"
                             net_after_fees = pnl_pct - rt_cost
-                            p.prediction_result = "ACCURATE_WIN" if net_after_fees > Decimal("0") else ("INACCURATE_LOSS" if pnl_pct >= Decimal("0") else "EARLY_EXIT_PROTECTED")
+                            p.prediction_result = "ACCURATE_WIN" if net_after_fees > Decimal("0") else "INACCURATE_LOSS"
                             closed_reason = "EARLY_EXIT_REVERSAL"
                         p.closed_at = now
                         p.realized_pnl_pct = pnl_pct
@@ -1194,14 +1194,16 @@ class PlanTrackingService:
                     TrackedTradingPlan.asset_class.ilike(kw),
                 )
             )
-        # Date range scan in UTC+7 (Vietnam local time)
+        # Date range scan in UTC+7 (Vietnam local time): match either created_at OR closed_at in range
+        from sqlalchemy import and_
         vn_tz = timezone(timedelta(hours=7))
+        d_from = None
+        d_to = None
         if date_from and date_from.strip():
             try:
                 d_from = datetime.strptime(date_from.strip(), "%Y-%m-%d").replace(
                     hour=0, minute=0, second=0, microsecond=0, tzinfo=vn_tz
                 ).astimezone(timezone.utc)
-                query = query.where(TrackedTradingPlan.created_at >= d_from)
             except ValueError:
                 pass
         if date_to and date_to.strip():
@@ -1209,14 +1211,34 @@ class PlanTrackingService:
                 d_to = datetime.strptime(date_to.strip(), "%Y-%m-%d").replace(
                     hour=23, minute=59, second=59, microsecond=999999, tzinfo=vn_tz
                 ).astimezone(timezone.utc)
-                query = query.where(TrackedTradingPlan.created_at <= d_to)
             except ValueError:
                 pass
+        if d_from is not None and d_to is not None:
+            query = query.where(
+                or_(
+                    and_(TrackedTradingPlan.created_at >= d_from, TrackedTradingPlan.created_at <= d_to),
+                    and_(TrackedTradingPlan.closed_at.isnot(None), TrackedTradingPlan.closed_at >= d_from, TrackedTradingPlan.closed_at <= d_to),
+                )
+            )
+        elif d_from is not None:
+            query = query.where(
+                or_(
+                    TrackedTradingPlan.created_at >= d_from,
+                    and_(TrackedTradingPlan.closed_at.isnot(None), TrackedTradingPlan.closed_at >= d_from),
+                )
+            )
+        elif d_to is not None:
+            query = query.where(
+                or_(
+                    TrackedTradingPlan.created_at <= d_to,
+                    and_(TrackedTradingPlan.closed_at.isnot(None), TrackedTradingPlan.closed_at <= d_to),
+                )
+            )
         if status_filter and status_filter.upper() != "ALL":
             if status_filter.upper() == "WIN":
                 query = query.where(TrackedTradingPlan.prediction_result == "ACCURATE_WIN")
             elif status_filter.upper() == "LOSS":
-                query = query.where(TrackedTradingPlan.prediction_result == "INACCURATE_LOSS")
+                query = query.where(TrackedTradingPlan.prediction_result.in_(["INACCURATE_LOSS", "EARLY_EXIT_PROTECTED"]))
             elif status_filter.upper() == "EXPIRED":
                 query = query.where(TrackedTradingPlan.status == "EXPIRED")
             elif status_filter.upper() == "ACTIVE":
