@@ -67,12 +67,12 @@ print(f'   • Database Target: {settings.database_url.split(\"@\")[-1]}')
 
 echo "[3/3] Launching FastAPI Backend with Live Telegram Polling..."
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "🌐 API Server:       http://localhost:8000"
-echo "📚 Swagger Docs:     http://localhost:8000/docs"
+echo "🌐 API Server:       http://localhost:8888"
+echo "📚 Swagger Docs:     http://localhost:8888/docs"
 echo "🤖 Telegram Bot:     https://t.me/andrytradingbot"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "👉 Bây giờ bạn có thể chat trực tiếp với bot trên Telegram!"
 echo "Nhấn Ctrl+C để dừng hệ thống."
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-exec "$UVICORN_BIN" src.main:app --host 0.0.0.0 --port 8000 --reload
+exec "$UVICORN_BIN" src.main:app --host 0.0.0.0 --port 8888 --reload

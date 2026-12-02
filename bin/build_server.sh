@@ -216,11 +216,11 @@ if [ -z "$PUBLIC_DOMAIN" ] && [ "$ENABLE_TUNNEL" = true ]; then
         exit 1
     fi
 
-    echo "   • Initiating Free Cloudflare Quick Tunnel on port 8000..."
+    echo "   • Initiating Free Cloudflare Quick Tunnel on port 8888..."
     TUNNEL_LOG="/tmp/cloudflared_quick_tunnel.log"
     rm -f "$TUNNEL_LOG"
     
-    "$CF_BIN" tunnel --url http://localhost:8000 > "$TUNNEL_LOG" 2>&1 &
+    "$CF_BIN" tunnel --url http://localhost:8888 > "$TUNNEL_LOG" 2>&1 &
     TUNNEL_PID=$!
     
     # Wait up to 20 seconds to capture trycloudflare.com URL AND verify tunnel connection registration
@@ -263,7 +263,7 @@ fi
 
 # Fallback default only when tunnel is explicitly disabled (--no-tunnel)
 if [ -z "$PUBLIC_DOMAIN" ]; then
-    PUBLIC_DOMAIN="http://localhost:8000"
+    PUBLIC_DOMAIN="http://localhost:8888"
     echo "   • Running on local address: $PUBLIC_DOMAIN"
 fi
 
@@ -358,5 +358,5 @@ if [ "$TARGET_MODE" == "pro" ] && command -v docker &> /dev/null; then
     docker compose -f docker-compose.prod.yml up -d
     echo "Production containers running in background. Logs via: docker compose -f docker-compose.prod.yml logs -f"
 else
-    exec "$UVICORN_BIN" src.main:app --host 0.0.0.0 --port 8000 --reload
+    exec "$UVICORN_BIN" src.main:app --host 0.0.0.0 --port 8888 --reload
 fi

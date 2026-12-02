@@ -51,19 +51,19 @@ echo "=========================================================="
 TMP_SQL="${OUT_FILE%.gz}.tmp"
 trap 'rm -f "$TMP_SQL"' EXIT
 
-if command -v pg_dump >/dev/null 2>&1; then
-  PGPASSWORD="${POSTGRES_PASSWORD:-postgres}" pg_dump \
-    -h "${POSTGRES_HOST:-localhost}" -p "${POSTGRES_PORT:-5432}" \
-    -U "$DB_USER" -d "$DB_NAME" \
-    --data-only --column-inserts --no-owner --no-privileges \
-    "${TABLE_ARGS[@]}" > "$TMP_SQL"
-elif command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
+if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
   docker exec -i "$DB_CONTAINER" pg_dump \
     -U "$DB_USER" -d "$DB_NAME" \
     --data-only --column-inserts --no-owner --no-privileges \
     "${TABLE_ARGS[@]}" > "$TMP_SQL"
+elif command -v pg_dump >/dev/null 2>&1; then
+  PGPASSWORD="${POSTGRES_PASSWORD:-postgres}" pg_dump \
+    -h "${POSTGRES_HOST:-localhost}" -p "${POSTGRES_PORT:-5433}" \
+    -U "$DB_USER" -d "$DB_NAME" \
+    --data-only --column-inserts --no-owner --no-privileges \
+    "${TABLE_ARGS[@]}" > "$TMP_SQL"
 else
-  echo "❌ Error: Neither local pg_dump nor running Docker container '$DB_CONTAINER' was found."
+  echo "❌ Error: Neither running Docker container '$DB_CONTAINER' nor local pg_dump was found."
   exit 1
 fi
 

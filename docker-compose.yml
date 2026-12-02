@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: postgres
       TIMESCALEDB_TELEMETRY: "off"
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata_dev:/var/lib/postgresql/data
     healthcheck:
@@ -47,7 +47,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: tw_api_dev
-    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8888 --reload
     env_file:
       - ./env/.env.dev
       - ./env/.env.trade.setting
@@ -58,7 +58,7 @@ services:
       - ./src:/app/src
       - ./env:/app/env
     ports:
-      - "8000:8000"
+      - "8888:8888"
     depends_on:
       timescaledb:
         condition: service_healthy

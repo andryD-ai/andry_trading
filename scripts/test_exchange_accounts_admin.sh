@@ -4,7 +4,7 @@
 # ==============================================================================
 set -euo pipefail
 
-BASE_URL="http://127.0.0.1:8000"
+BASE_URL="http://127.0.0.1:8888"
 PYTHON_BIN="/Users/alex/Documents/trading_warning/.venv/bin/python3"
 
 echo "=== [1/4] Ensuring exchange_accounts Table Exists ==="

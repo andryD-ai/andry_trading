@@ -55,7 +55,7 @@ RETRY_INTERVAL=5
 HEALTHY=0
 
 for i in $(seq 1 $MAX_RETRIES); do
-    if curl -s -f http://localhost:8000/health > /dev/null 2>&1; then
+    if curl -s -f http://localhost:8888/health > /dev/null 2>&1; then
         echo "Healthcheck PASSED on attempt $i!"
         HEALTHY=1
         break

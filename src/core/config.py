@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     log_dir: str = Field(default="logs")
     log_retention_days: int = Field(default=10)
     app_host: str = Field(default="0.0.0.0")
-    app_port: int = Field(default=8000)
+    app_port: int = Field(default=8888)
     debug: bool = Field(default=False)
 
     @field_validator("environment", mode="before")
@@ -90,7 +90,7 @@ class Settings(BaseSettings):
     wallet_encryption_key: str = Field(default="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 
     # Database & Redis
-    database_url: str = Field(default="postgresql+asyncpg://postgres:postgres@localhost:5432/trading_warning")
+    database_url: str = Field(default="postgresql+asyncpg://postgres:postgres@localhost:5433/trading_warning")
     db_pool_size: int = Field(default=20)
     db_max_overflow: int = Field(default=10)
     redis_url: str = Field(default="redis://localhost:6379/0")

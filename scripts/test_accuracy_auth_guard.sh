@@ -78,17 +78,17 @@ with TestClient(app) as client:
     print('✅ /dashboard/accuracy HTML auth gate & JS syntax check passed')
 "
 
-echo "=== [3/3] Checking Live Server (if running on :8000) ==="
+echo "=== [3/3] Checking Live Server (if running on :8888) ==="
 $PYTHON_BIN -c "
 import urllib.request, urllib.error
 try:
-    urllib.request.urlopen('http://127.0.0.1:8000/api/v1/plan_tracking/accuracy_report', timeout=2)
-    print('⚠️ Live server on :8000 returned 200 without auth (needs restart if not auto-reloaded)')
+    urllib.request.urlopen('http://127.0.0.1:8888/api/v1/plan_tracking/accuracy_report', timeout=2)
+    print('⚠️ Live server on :8888 returned 200 without auth (needs restart if not auto-reloaded)')
 except urllib.error.HTTPError as e:
-    assert e.code == 401, f'Unexpected status on :8000: {e.code}'
-    print('✅ Live server on :8000 also enforces 401 on /api/v1/plan_tracking/accuracy_report')
+    assert e.code == 401, f'Unexpected status on :8888: {e.code}'
+    print('✅ Live server on :8888 also enforces 401 on /api/v1/plan_tracking/accuracy_report')
 except Exception as e:
-    print(f'ℹ️ Live server on :8000 not reachable ({e}), skipped live check')
+    print(f'ℹ️ Live server on :8888 not reachable ({e}), skipped live check')
 "
 
 echo "=========================================================="

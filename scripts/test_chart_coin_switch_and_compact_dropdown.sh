@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BASE_URL="http://127.0.0.1:8000"
+BASE_URL="http://127.0.0.1:8888"
 echo "=================================================================="
 echo "TEST: CANDLESTICK CHART REAL-TIME ADJUSTMENT & COMPACT DROPDOWN"
 echo "=================================================================="

@@ -29,7 +29,7 @@ echo "[2/6] Testing Settings loading & defaults..."
 "$VENV_PYTHON" -c "
 from src.core.config import settings
 assert settings.environment is not None
-assert settings.app_port == 8000
+assert settings.app_port == 8888
 assert settings.max_daily_loss_pct == 3.0
 assert settings.max_drawdown_pct == 7.0
 assert settings.meme_portfolio_total_cap == 500.0

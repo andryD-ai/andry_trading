@@ -72,20 +72,34 @@ if [ ! -f "$PYTHON_BIN" ]; then
   fi
 fi
 
-# 0b. Ensure PostgreSQL is reachable (auto-start Docker timescaledb if needed)
-if ! command -v psql >/dev/null 2>&1; then
-  if command -v docker >/dev/null 2>&1; then
-    if ! docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
-      echo "🐘 Starting Docker TimescaleDB container ($DB_CONTAINER)..."
-      docker compose up -d timescaledb
-      for _ in $(seq 1 15); do
-        if docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
-          break
-        fi
-        sleep 1
-      done
+# 0b. Read DB connection details from settings.database_url (respects env/.env.dev or .env.pro)
+eval "$("$PYTHON_BIN" -c "
+from urllib.parse import urlparse
+from src.core.config import settings
+u = urlparse(settings.database_url.replace('+asyncpg', ''))
+print(f'DB_HOST=\"\${{POSTGRES_HOST:-{u.hostname or \"localhost\"}}}\"')
+print(f'DB_PORT=\"\${{POSTGRES_PORT:-{u.port or 5433}}}\"')
+print(f'DB_USER=\"\${{POSTGRES_USER:-{u.username or \"postgres\"}}}\"')
+print(f'DB_PASSWORD=\"\${{POSTGRES_PASSWORD:-{u.password or \"postgres\"}}}\"')
+print(f'DB_NAME=\"\${{POSTGRES_DB:-{(u.path or \"/trading_warning\").lstrip(\"/\")}}}\"')
+")"
+
+# 0c. Prefer Docker container if running or if local psql cannot authenticate
+USE_DOCKER_DB=false
+if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
+  USE_DOCKER_DB=true
+elif command -v psql >/dev/null 2>&1 && PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -c '\q' >/dev/null 2>&1; then
+  USE_DOCKER_DB=false
+elif command -v docker >/dev/null 2>&1; then
+  echo "🐘 Starting Docker TimescaleDB container ($DB_CONTAINER)..."
+  docker compose up -d timescaledb
+  for _ in $(seq 1 15); do
+    if docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+      break
     fi
-  fi
+    sleep 1
+  done
+  USE_DOCKER_DB=true
 fi
 
 # 1. Ensure schema & default users exist before restoring data
@@ -109,17 +123,17 @@ asyncio.run(prep())
 TRUNCATE_SQL='TRUNCATE TABLE "daily_trade_reports", "exchange_orders", "paper_orders", "paper_positions", "portfolios", "tracked_trading_plans", "token_security_audits", "user_coin_advisories", "market_intelligence_articles", "meme_social_signals", "trade_settings", "watchlist_items", "watchlists" RESTART IDENTITY CASCADE;'
 
 run_psql() {
-  if command -v psql >/dev/null 2>&1; then
-    PGPASSWORD="${POSTGRES_PASSWORD:-postgres}" psql \
-      -v ON_ERROR_STOP=1 \
-      -h "${POSTGRES_HOST:-localhost}" -p "${POSTGRES_PORT:-5432}" \
-      -U "$DB_USER" -d "$DB_NAME"
-  elif command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
+  if [ "$USE_DOCKER_DB" = true ]; then
     docker exec -i "$DB_CONTAINER" psql \
       -v ON_ERROR_STOP=1 \
       -U "$DB_USER" -d "$DB_NAME"
+  elif command -v psql >/dev/null 2>&1; then
+    PGPASSWORD="$DB_PASSWORD" psql \
+      -v ON_ERROR_STOP=1 \
+      -h "$DB_HOST" -p "$DB_PORT" \
+      -U "$DB_USER" -d "$DB_NAME"
   else
-    echo "❌ Error: Neither local psql nor running Docker container '$DB_CONTAINER' was found."
+    echo "❌ Error: Neither running Docker container '$DB_CONTAINER' nor local psql was found."
     exit 1
   fi
 }
