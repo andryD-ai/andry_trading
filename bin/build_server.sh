@@ -13,6 +13,8 @@
 #   --domain <URL>         Override with custom domain instead of free tunnel
 #   --no-tunnel            Disable Cloudflare tunnel (run localhost only)
 #   --no-notify            Skip sending Telegram notification to Admin
+#   --restore-db           Restore DB trade data & settings from snapshot (.sql.gz)
+#   --restore-file <PATH>  Custom snapshot path (default: backups/trading_warning_snapshot.sql.gz)
 #   --dry-run              Build and validate without starting blocking process
 #   --help                 Display usage instructions
 # ==============================================================================
@@ -29,6 +31,8 @@ CUSTOM_DOMAIN=""
 ENABLE_TUNNEL=true
 SKIP_NOTIFY=false
 DRY_RUN=false
+RESTORE_DB=false
+RESTORE_FILE="backups/trading_warning_snapshot.sql.gz"
 TUNNEL_PID=""
 
 # Cleanup handler for background tunnel on script exit
@@ -60,13 +64,22 @@ while [[ $# -gt 0 ]]; do
       SKIP_NOTIFY=true
       shift
       ;;
+    --restore-db)
+      RESTORE_DB=true
+      shift
+      ;;
+    --restore-file)
+      RESTORE_FILE="${2:-backups/trading_warning_snapshot.sql.gz}"
+      RESTORE_DB=true
+      shift 2
+      ;;
     --dry-run)
       DRY_RUN=true
       shift
       ;;
     --help|-h)
       echo "Trading-Warning Standalone Build Server Utility (Free Cloudflare Tunnel)"
-      echo "Usage: ./bin/build_server.sh [--mode dev|pro] [--domain <URL>] [--no-tunnel] [--dry-run] [--no-notify]"
+      echo "Usage: ./bin/build_server.sh [--mode dev|pro] [--domain <URL>] [--no-tunnel] [--restore-db] [--restore-file <PATH>] [--dry-run] [--no-notify]"
       exit 0
       ;;
     *)
@@ -142,6 +155,10 @@ async def setup():
 
 asyncio.run(setup())
 "
+if [ "$RESTORE_DB" = true ] && [ "$DRY_RUN" = false ]; then
+    echo "   • Restoring database from compressed snapshot: $RESTORE_FILE"
+    "$PROJECT_ROOT/bin/db_restore.sh" "$RESTORE_FILE"
+fi
 
 # 4. Resolve Cloudflare Free Tunnel Domain
 echo "[4/5] Resolving Free Cloudflare Domain (Quick Tunnel)..."

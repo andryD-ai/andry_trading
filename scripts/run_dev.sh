@@ -8,6 +8,30 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
+RESTORE_DB=false
+RESTORE_FILE="backups/trading_warning_snapshot.sql.gz"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --restore-db)
+      RESTORE_DB=true
+      shift
+      ;;
+    --restore-file)
+      RESTORE_FILE="${2:-backups/trading_warning_snapshot.sql.gz}"
+      RESTORE_DB=true
+      shift 2
+      ;;
+    --help|-h)
+      echo "Usage: ./scripts/run_dev.sh [--restore-db] [--restore-file <PATH>]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown flag: $1. Run with --help for options."
+      exit 1
+      ;;
+  esac
+done
+
 echo "=========================================================="
 echo "🚀 STARTING TRADING-WARNING FULL PLATFORM SERVICES"
 echo "=========================================================="
@@ -18,6 +42,11 @@ if command -v docker &> /dev/null; then
     docker compose up -d timescaledb redis || echo "Docker containers already running or standalone mode."
 else
     echo "⚠️ Docker not detected, using locally installed PostgreSQL and Redis."
+fi
+
+if [ "$RESTORE_DB" = true ]; then
+    echo "♻️  Restoring DB snapshot (--restore-db): $RESTORE_FILE"
+    "$PROJECT_ROOT/bin/db_restore.sh" "$RESTORE_FILE"
 fi
 
 # 2. Select Python virtual environment
