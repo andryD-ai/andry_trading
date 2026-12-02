@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     database_url: str = Field(default="postgresql+asyncpg://postgres:postgres@localhost:5433/trading_warning")
     db_pool_size: int = Field(default=20)
     db_max_overflow: int = Field(default=10)
-    redis_url: str = Field(default="redis://localhost:6379/0")
+    redis_url: str = Field(default="redis://localhost:6381/0")
 
     # LLM & Key Rotation Pool
     gemini_api_keys: str = Field(default="")
