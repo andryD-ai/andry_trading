@@ -41,9 +41,6 @@ DB_NAME="${POSTGRES_DB:-trading_warning}"
 DB_USER="${POSTGRES_USER:-postgres}"
 DB_CONTAINER="${POSTGRES_CONTAINER:-tw_timescaledb_dev}"
 PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"
-if [ ! -f "$PYTHON_BIN" ]; then
-  PYTHON_BIN="python3"
-fi
 
 echo "=========================================================="
 echo "♻️  RESTORING TRADING-WARNING DB FROM SNAPSHOT"
@@ -59,6 +56,36 @@ if [ "$DRY_RUN" = true ]; then
   fi
   echo "✅ [DRY-RUN] Snapshot integrity OK ($LINES SQL lines). Skipping DB mutation."
   exit 0
+fi
+
+# 0. Bootstrap Python .venv if missing on a fresh machine
+if [ ! -f "$PYTHON_BIN" ]; then
+  echo "📦 Virtualenv not found at .venv — initializing environment..."
+  if command -v uv >/dev/null 2>&1; then
+    uv sync
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -m venv "$PROJECT_ROOT/.venv"
+    "$PROJECT_ROOT/.venv/bin/pip" install -e .
+  else
+    echo "❌ Error: Neither 'uv' nor 'python3' found to create .venv."
+    exit 1
+  fi
+fi
+
+# 0b. Ensure PostgreSQL is reachable (auto-start Docker timescaledb if needed)
+if ! command -v psql >/dev/null 2>&1; then
+  if command -v docker >/dev/null 2>&1; then
+    if ! docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
+      echo "🐘 Starting Docker TimescaleDB container ($DB_CONTAINER)..."
+      docker compose up -d timescaledb
+      for _ in $(seq 1 15); do
+        if docker exec "$DB_CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+      done
+    fi
+  fi
 fi
 
 # 1. Ensure schema & default users exist before restoring data
