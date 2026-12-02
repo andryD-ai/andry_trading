@@ -119,8 +119,12 @@ async def prep():
 asyncio.run(prep())
 " >/dev/null
 
-# 2. Truncate target snapshot tables cleanly before restoring
-TRUNCATE_SQL='TRUNCATE TABLE "daily_trade_reports", "exchange_orders", "paper_orders", "paper_positions", "portfolios", "tracked_trading_plans", "token_security_audits", "user_coin_advisories", "market_intelligence_articles", "meme_social_signals", "trade_settings", "watchlist_items", "watchlists" RESTART IDENTITY CASCADE;'
+# 2. Ensure wide TEXT columns (for legacy DBs) & truncate target snapshot tables cleanly before restoring
+TRUNCATE_SQL='
+ALTER TABLE IF EXISTS "trade_settings" ALTER COLUMN "value" TYPE TEXT;
+ALTER TABLE IF EXISTS "daily_trade_reports" ALTER COLUMN "trade_details" TYPE TEXT;
+ALTER TABLE IF EXISTS "daily_trade_reports" ALTER COLUMN "ai_summary_critique" TYPE TEXT;
+TRUNCATE TABLE "daily_trade_reports", "exchange_orders", "paper_orders", "paper_positions", "portfolios", "tracked_trading_plans", "token_security_audits", "user_coin_advisories", "market_intelligence_articles", "meme_social_signals", "trade_settings", "watchlist_items", "watchlists" RESTART IDENTITY CASCADE;'
 
 run_psql() {
   if [ "$USE_DOCKER_DB" = true ]; then
